@@ -339,6 +339,44 @@ test("Gameflow's score readout shows each team's win chance", async ({ page }, i
   await expect(tip.locator(".is-win")).toHaveText([/^Win (<1|>99|\d+)%$/, /^Win (<1|>99|\d+)%$/]);
 });
 
+// The touch ticker (user 2026-12-05, gameflowTicker.ts): a finger dragged
+// along a margin chart -- the whole-game strip or a quarter's chart -- carries
+// the readout clear of the hand, and the game opens at 50/50 (win probability
+// v3). Playwright's mouse never takes the touch path, hence CDP touches.
+test.describe("touch", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  for (const [where, band] of [
+    ["the whole-game strip", ".gf-m-head [aria-label='Hover or tap to see the score']"],
+    ["a quarter's chart", ".ibpl-ribbon-margin-hit"],
+  ] as const)
+    test(`a finger on ${where} carries the score ticker`, async ({ page }, info) => {
+      test.skip(!isPhone(info), "phone layout only");
+      await routeFixture(page, 673);
+      const hit = page.locator(band).first();
+      // Mid-screen, clear of the bottom panel and tab bar (the strip is sticky).
+      await hit.evaluate((e) => e.scrollIntoView({ block: "center" }));
+      const box = (await hit.boundingBox())!,
+        y = box.y + box.height / 2,
+        cdp = await page.context().newCDPSession(page),
+        touch = (type: "touchStart" | "touchMove" | "touchEnd", x?: number) =>
+          cdp.send("Input.dispatchTouchEvent", {
+            type,
+            touchPoints: x == null ? [] : [{ x, y, id: 1 }],
+          });
+      const ticker = page.locator(".ibpl-ribbon-score-tooltip.is-ticker");
+      await touch("touchStart", box.x + 1);
+      await expect(ticker).toContainText(/Win 50%.*50%/s);
+      for (let i = 1; i <= 8; i++) await touch("touchMove", box.x + 1 + (i * (box.width - 4)) / 8);
+      await expect(ticker).not.toContainText(/Win 50%.*50%/s);
+      await expect(page.locator(".gf-score-cursor")).toHaveCount(1);
+      // Above the chart or below it, never over it.
+      const t = (await ticker.boundingBox())!;
+      expect(t.y + t.height <= box.y || t.y >= box.y + box.height).toBe(true);
+      await touch("touchEnd");
+      await expect(ticker).toHaveCount(0);
+    });
+});
+
 // Runs (shared_definitions.md, Gameflow run): a band per run over the chart
 // and the rows, a chip naming it, and a tooltip that explains it.
 test("Gameflow marks game 673's runs and explains the defining one", async ({
