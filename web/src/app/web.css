@@ -68,6 +68,15 @@ body.ibpl-mobile .ibpl-lineup-modal .modal-content { max-height: 100vh; max-heig
 .ibpl-react-gameflow .ibpl-ribbon-detail-members { text-align: left; }
 .ibpl-react-gameflow .ibpl-ribbon-detail-meta { text-align: left; }
 .ibpl-react-gameflow .ibpl-ribbon-score-tooltip { white-space: pre-line; }
+/* The touch ticker (user 2026-12-05, gameflowTicker.ts): above the margin
+   chart, centred on the finger, so the hand never covers the score. Left/top
+   are its bottom centre. */
+.ibpl-ribbon-score-tooltip.is-ticker { transform: translate(-50%, -100%); max-width: min(360px, calc(100vw - 16px)); text-align: center; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); border-color: var(--ibpl-accent); }
+.ibpl-ribbon-score-tooltip.is-ticker .ibpl-gameflow-score-grid { justify-content: center; }
+/* Under the chart when there is no room above it (the phones' strip at the top of the screen). */
+.ibpl-ribbon-score-tooltip.is-ticker.is-below { transform: translate(-50%, 0); }
+.gf-score-cursor line { stroke: var(--ibpl-text); stroke-opacity: 0.45; stroke-width: 1; stroke-dasharray: 3 3; }
+.gf-score-cursor circle { fill: var(--ibpl-accent); stroke: var(--ibpl-bg); stroke-width: 2; }
 .ibpl-react-gameflow .ibpl-ribbon-quarter-card:focus-within { outline: 1px solid var(--ibpl-accent); }
 .ibpl-react-gameflow .ibpl-ribbon-lane[role="button"]:focus rect { stroke: var(--ibpl-accent); stroke-width: 2; }
 /* Each team's ORtg under its own score in the Gameflow score tooltip, and the

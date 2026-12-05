@@ -28,6 +28,8 @@ import {
   type Window,
 } from "@/rules/gameflow";
 import geometry from "@/data/gameflowLayout.json";
+import { winLabels } from "@/rules/gameflowWinProb";
+import { claimSideways, tickerClass, tickerPlace, type TickerPlace } from "./gameflowTicker";
 import type { BarWindow } from "@/rules/gameflowSelection";
 import type { Run } from "@/rules/gameflowRuns";
 
@@ -238,6 +240,9 @@ export default function GameflowChart({
     x: number;
     y: number;
     elapsed: number;
+    /** A finger: the readout is a ticker placed clear of the hand
+     *  (gameflowTicker.ts, user 2026-12-05). */
+    ticker: TickerPlace | null;
   } | null>(null);
   const showScore = (event: PointerEvent<SVGRectElement>) => {
     const rect = event.currentTarget.getBoundingClientRect(),
@@ -245,12 +250,18 @@ export default function GameflowChart({
         start +
         Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)) *
           (Math.min(end, data.margin[data.margin.length - 1]?.elapsed ?? end) -
-            start);
-    setScoreTip({
-      x: Math.min(innerWidth - 270, Math.max(8, event.clientX + 12)),
-      y: Math.max(8, event.clientY - 70),
-      elapsed,
-    });
+            start),
+      ticker = event.pointerType === "touch" ? tickerPlace(rect, event.clientX) : null;
+    setScoreTip(
+      ticker
+        ? { ...ticker, elapsed, ticker }
+        : {
+            x: Math.min(innerWidth - 270, Math.max(8, event.clientX + 12)),
+            y: Math.max(8, event.clientY - 70),
+            elapsed,
+            ticker,
+          },
+    );
   };
   const clipped = (windows: Window[]) =>
     windows.flatMap((w) =>
@@ -707,10 +718,38 @@ export default function GameflowChart({
             fill="transparent"
             pointerEvents="all"
             aria-label="Hover or tap to see the score"
+            ref={claimSideways}
             onPointerMove={showScore}
-            onPointerDown={showScore}
+            onPointerDown={(e) => {
+              if (e.pointerType === "touch") {
+                // The finger scrubs the score here, so it must not also
+                // count as a swipe to the next quarter.
+                e.stopPropagation();
+                e.currentTarget.setPointerCapture(e.pointerId);
+              }
+              showScore(e);
+            }}
+            onPointerUp={(e) => e.pointerType === "touch" && setScoreTip(null)}
+            onPointerCancel={() => setScoreTip(null)}
             onPointerLeave={() => setScoreTip(null)}
           />
+        )}
+        {scoreTip && scoreTip.elapsed >= start && scoreTip.elapsed <= end && (
+          // The moment the readout describes: a line across the chart and a
+          // dot on the margin line.
+          <g className="gf-score-cursor" pointerEvents="none" aria-hidden="true">
+            <line
+              x1={x(scoreTip.elapsed)}
+              x2={x(scoreTip.elapsed)}
+              y1={geometry.padTop}
+              y2={totalH}
+            />
+            <circle
+              cx={x(scoreTip.elapsed)}
+              cy={marginY(scoreAt(data.steps, scoreTip.elapsed))}
+              r={scoreTip.ticker ? 5 : 4}
+            />
+          </g>
         )}
         {runBands.flatMap((r) =>
           [r.start, r.end]
@@ -758,12 +797,13 @@ export default function GameflowChart({
       </svg>
       {scoreTip && (
         <div
-          className="ibpl-ribbon-score-tooltip"
+          className={`ibpl-ribbon-score-tooltip${scoreTip.ticker ? tickerClass(scoreTip.ticker) : ""}`}
           role="tooltip"
           style={{ left: scoreTip.x, top: scoreTip.y }}
         >
           {(() => {
-            const p = data.bounds.findIndex((b) => b > scoreTip.elapsed),
+            // A period's last second reads "Q1 0:00", not "Q2 10:00".
+            const p = data.bounds.findIndex((b) => b >= scoreTip.elapsed),
               period = p < 0 ? data.bounds.length - 1 : p,
               when = `${period < 4 ? `Q${period + 1}` : `OT${period - 3}`} ${clock(Math.ceil(data.bounds[period] - scoreTip.elapsed))}`,
               own = scoreAt(data.steps, scoreTip.elapsed, "own"),
@@ -771,8 +811,11 @@ export default function GameflowChart({
               r =
                 ratingMode !== "off" && data.ratings
                   ? ratingAt(data.ratings[ratingMode], scoreTip.elapsed)
-                  : null;
-            if (!r)
+                  : null,
+              // Each team's chance of winning at this moment (shared
+              // definitions, Win probability), whatever the ORtg mode.
+              w = winLabels(data.winProb ?? [], scoreTip.elapsed);
+            if (!r && !w)
               return withTeams(
                 `${when}\n${data.meta.ownTeam} ${own} – ${opp} ${data.meta.oppTeam}`,
                 data.meta,
@@ -781,7 +824,8 @@ export default function GameflowChart({
             return (
               <>
                 {when}
-                {ratingMode === "window" &&
+                {r &&
+                  ratingMode === "window" &&
                   ` · ORtg over the last ${RATING_WINDOW} possessions`}
                 <span className="ibpl-gameflow-score-grid">
                   <span>
@@ -793,9 +837,20 @@ export default function GameflowChart({
                     {opp}{" "}
                     <span className="gf-team is-opp">{data.meta.oppTeam}</span>
                   </span>
-                  <span className="is-rtg">ORtg {ratingLabel(r.own)}</span>
-                  <span />
-                  <span className="is-rtg">ORtg {ratingLabel(r.opp)}</span>
+                  {r && (
+                    <>
+                      <span className="is-rtg">ORtg {ratingLabel(r.own)}</span>
+                      <span />
+                      <span className="is-rtg">ORtg {ratingLabel(r.opp)}</span>
+                    </>
+                  )}
+                  {w && (
+                    <>
+                      <span className="is-rtg is-win">Win {w.own}</span>
+                      <span />
+                      <span className="is-rtg is-win">Win {w.opp}</span>
+                    </>
+                  )}
                 </span>
               </>
             );
