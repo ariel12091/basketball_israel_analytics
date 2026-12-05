@@ -50,6 +50,16 @@ credits a free throw to the lineup that drew the foul too since migration 062
   live spec fails if any league's answer lacks the series. The score readout shows "Win N%" per team. Fixtures carry
   `win_prob` (`scripts/save_gameflow_fixture.R`); fixture 1147 is page team
   9 (away). Not on players or lineups: the player WPA winner is backlog.
+  Since v3 (fit_id 9, 2026-12-05) every game opens at exactly 50% (no
+  pre-game strength or home edge, user).
+- Touch ticker (2026-12-05, `components/shiny/gameflowTicker.ts`): a finger
+  dragged along a margin chart (the phones' whole-game strip, a quarter's
+  chart) carries the readout above the chart, or under it when there is no
+  room (the sticky strip), plus a cursor line and dot. Chrome ignores
+  `touch-action` on SVG shapes, so `claimSideways()` (a native non-passive
+  touchmove) claims sideways drags; vertical drags still scroll. A sideways
+  drag on the margin chart no longer swipes the quarter. CDP touches in
+  e2e (`gameflow.spec.ts` "touch"); emulated quarter swipes never register.
 - Every moment/window reads "Q3 2:25 – Q4 2:31" (`windowLabel`); durations
   stay m:ss.
 - Phones (`GameflowView` compact): sticky header (strip + quarter tabs +
