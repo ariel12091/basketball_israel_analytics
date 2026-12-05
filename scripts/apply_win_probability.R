@@ -1,15 +1,14 @@
-# Apply the win-probability owner: by default its v2 migration
-# (sql/migrations/2026-11-24_win_probability_v2.sql: regular-season ratings,
-# a minimum of games before the rating counts, a EuroLeague home advantage) on
-# top of 2026-11-24_win_probability.sql (applied 2026-11-24). WIN_PROB_SQL
-# names another file.
+# Apply the win-probability owner: by default its v3 migration
+# (sql/migrations/2026-12-05_win_probability_v3.sql: an even tip-off), on top
+# of 2026-11-24_win_probability.sql and _v2.sql (both applied 2026-11-24).
+# WIN_PROB_SQL names another file.
 #
 # Dry run by default: one transaction, every gate, then ROLLBACK. Set
 # CONFIRM_WIN_PROBABILITY=1 to COMMIT. Then write a fit with
-# scripts/fit_win_probability.R --write (the active v1 fit still runs, with
-# no minimum and one shared home advantage), then re-apply
-# sql/security/enable_readonly_rls.sql (scripts/apply_db_security.R) so
-# app_readonly can call the functions.
+# scripts/fit_win_probability.R --write. v1 and v2 drop and recreate the
+# functions: after either, re-apply sql/security/enable_readonly_rls.sql
+# (scripts/apply_db_security.R) so app_readonly can call them; v3 replaces in
+# place and keeps the grant.
 #
 # Gates:
 #   1. every game's final row equals the official final score (Israeli games
@@ -39,7 +38,7 @@ ok <- FALSE
 tryCatch({
   x("SET LOCAL lock_timeout = '5s'")
   x("SET LOCAL statement_timeout = '300s'")
-  mig <- Sys.getenv("WIN_PROB_SQL", "sql/migrations/2026-11-24_win_probability_v2.sql")
+  mig <- Sys.getenv("WIN_PROB_SQL", "sql/migrations/2026-12-05_win_probability_v3.sql")
   x(paste(readLines(mig, encoding = "UTF-8"), collapse = "\n"))
   cat("objects created\n")
 
@@ -86,7 +85,7 @@ tryCatch({
     r <- 100 * (s$home_prior_net / (s$home_prior_poss + k$K) - s$away_prior_net / (s$away_prior_poss + k$K))
     r <- ifelse(pmin(s$home_prior_games, s$away_prior_games) >= k$n0, r, 0)
     mu <- ifelse(s$neutral, 0, if (lg == "euro") k$he else k$h) + k$kw * r
-    z <- (s$home_score - s$away_score + k$b * ifelse(s$home_has_ball %in% TRUE, 1, -1) + mu * s$seconds_left / 2400) /
+    z <- (s$home_score - s$away_score + k$b * ifelse(s$possession_no == 1L, 0, ifelse(s$home_has_ball %in% TRUE, 1, -1)) + mu * s$seconds_left / 2400) /
          (k$sigma * sqrt((s$seconds_left + k$c) / 2400))
     p <- ifelse(s$is_final, as.numeric(s$home_won), pnorm(z))
     if (nrow(w) != nrow(s)) stop("game ", g, ": row count differs")
