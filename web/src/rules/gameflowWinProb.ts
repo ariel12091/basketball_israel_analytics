@@ -38,7 +38,7 @@ export function winSeries(rows: RawWinProb[] | null | undefined, team: number): 
 }
 
 /** The chance at a moment: the last possession that began at or before it
- *  (tip-off reads the pre-game chance, the end reads the result). */
+ *  (tip-off reads 50% since v3, the end reads the result). */
 export function winChanceAt(series: WinPoint[], t: number): WinPoint | null {
   if (!series.length) return null;
   let at = series[0];
