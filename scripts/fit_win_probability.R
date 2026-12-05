@@ -8,6 +8,11 @@
 # have a home advantage, and the rating term counts only once both teams have
 # played RATING_MIN_GAMES regular-season games (win_prob_states reports them).
 # The rating's shrinkage K is fixed at RATING_SHRINK_POSS, not fitted (2026-11-25).
+# v3 (2026-12-05, user): every game starts even. No home advantage and no rating
+# term (h, h euro and k are stored as 0), and the opening possession carries no
+# ball term, so tip-off reads 50% and the chance moves with the game only. Only
+# sigma, c and b are fitted. Pre-game strength did help out of sample (log loss
+# 0.438 vs 0.469 on a full season) but its opening odds looked arbitrary.
 #
 # Usage (from the repo root):
 #   Rscript scripts/fit_win_probability.R           read-only, prints the fit
@@ -38,7 +43,7 @@ ps <- rbindlist(lapply(names(league_label), function(lg) {
        else as.data.table(dbGetQuery(con, "SELECT * FROM basketball_test.win_prob_states($1, NULL)", params = list(lg)))
   s[is_final == FALSE, .(season = trimws(paste(league_label[[lg]], season)), game_id, euro = lg == "euro", quarter = period,
                          t = as.numeric(seconds_left), m = as.numeric(home_score - away_score),
-                         s = ifelse(home_has_ball, 1, -1), neutral, home_won,
+                         s = ifelse(possession_no == 1L, 0, ifelse(home_has_ball, 1, -1)), neutral, home_won,
                          cnH = as.numeric(home_prior_net), cpH = as.numeric(home_prior_poss),
                          cnA = as.numeric(away_prior_net), cpA = as.numeric(away_prior_poss),
                          rated = pmin(home_prior_games, away_prior_games) >= RATING_MIN_GAMES)]
@@ -51,11 +56,11 @@ wp <- function(p, d) {
   pmin(pmax(pnorm(z), 1e-6), 1 - 1e-6)
 }
 fit <- function(d) {
-  start <- c(sigma = 16, c = 30, h = 2, k = 1, b = 0.5, he = 3)
-  full <- function(par) c(par, K = RATING_SHRINK_POSS)
+  start <- c(sigma = 16, c = 30, b = 0.5)
+  full <- function(par) c(par, h = 0, k = 0, he = 0, K = RATING_SHRINK_POSS)
   f <- function(par) { q <- wp(full(par), d); -sum(ifelse(d$home_won, log(q), log(1 - q))) }
-  o <- optim(start, f, method = "L-BFGS-B", lower = c(5, 1, -10, 0, -3, -10), upper = c(40, 600, 10, 5, 3, 10),
-             control = list(parscale = c(10, 30, 2, 1, 0.5, 2)))
+  o <- optim(start, f, method = "L-BFGS-B", lower = c(5, 1, -3), upper = c(40, 600, 3),
+             control = list(parscale = c(10, 30, 0.5)))
   if (o$convergence != 0) stop("fit did not converge: ", o$message)
   full(o$par)
 }
