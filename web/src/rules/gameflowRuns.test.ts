@@ -4,6 +4,7 @@ import {
   periodClock,
   windowLabel,
   runExplanation,
+  runWpa,
   runLineupGroups,
   runLineups,
   runStandouts,
@@ -361,10 +362,23 @@ describe("detectRuns with win probability", () => {
     expect(pick(model673)).toEqual([["own", 375, 552, false], ["opp", 1030, 1542, false], ["own", 1655, 2249, true]]);
     expect(pick(model440)).toEqual([["opp", 184, 290, true], ["opp", 1124, 1271, false], ["opp", 1520, 1631, false]]);
   });
-  it("says the swing on the run's first line", () => {
+  it("says the WPA on the run's first line and what it is on the second", () => {
     const run = { ...detectRuns(model673.steps, model673.winProb)[0], wpFrom: 0.41, wpTo: 0.78 };
-    expect(runExplanation(model673, run, { own: "A", opp: "B" })[0]).toMatch(/ · win chance 41% → 78%$/);
-    const bare = { ...run, wpFrom: null, wpTo: null };
-    expect(runExplanation(model673, bare, { own: "A", opp: "B" })[0]).not.toContain("win chance");
+    const lines = runExplanation(model673, run, { own: "A", opp: "B" });
+    expect(lines[0]).toMatch(/ · WPA \+37%$/);
+    expect(lines[1]).toBe(
+      "Win probability added (WPA): A's chance of winning went from 41% to 78% over the run. Runs are ranked by it. The chance reads the score, the time left and who has the ball; every game starts at 50%.",
+    );
+    const bare = { ...run, wpFrom: null, wpTo: null },
+      plain = runExplanation(model673, bare, { own: "A", opp: "B" });
+    expect(plain.join(" ")).not.toContain("WPA");
+    expect(plain).toHaveLength(lines.length - 1);
+  });
+  it("rounds both ends before taking the WPA", () => {
+    const run = detectRuns(model673.steps, model673.winProb)[0];
+    expect(runWpa({ ...run, wpFrom: 0.414, wpTo: 0.786 }, "")).toBe("WPA +38%");
+    expect(runWpa({ ...run, wpFrom: 0.5, wpTo: 0.5 }, "")).toBe("WPA 0%");
+    expect(runWpa({ ...run, wpFrom: 0.6, wpTo: 0.55 }, " · ")).toBe(" · WPA −5%");
+    expect(runWpa({ ...run, wpFrom: null, wpTo: null }, " · ")).toBe("");
   });
 });

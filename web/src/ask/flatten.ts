@@ -3,7 +3,7 @@
 import { homeDashboard, type HomeFrames } from "@/rules/home";
 import type { League } from "@/rules/gameLogs";
 import type { ExplainedRun, PlayerRating } from "@/rules/gameflowSummary";
-import { periodClock, runWinChance } from "@/rules/gameflowRuns";
+import { periodClock, runWinChance, runWpa } from "@/rules/gameflowRuns";
 import type { ToolName } from "./registry";
 
 type Cells = Record<string, unknown>;
@@ -60,6 +60,7 @@ function gameflowRows(payload: unknown): Cells[] {
     defining: r.defining ? "yes" : "no",
     // The run team's win chance before and after (Win probability, WPA).
     ...(runWinChance(r, "") ? { win_chance: runWinChance(r, "") } : {}),
+    ...(runWpa(r, "") ? { wpa: runWpa(r, "") } : {}),
     explanation: r.lines.join(" | "),
   }));
   const players = [...(p.players ?? [])]
