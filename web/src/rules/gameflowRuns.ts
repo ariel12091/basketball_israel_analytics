@@ -390,21 +390,14 @@ function standoutLine(team: string, s: Standout) {
 export const runWinChance = (run: Run, lead: string) =>
   run.wpFrom == null || run.wpTo == null ? "" : `${lead}${pctLabel(run.wpFrom)} → ${pctLabel(run.wpTo)}`;
 
-/** "WPA +37%" (with the given lead): the run's win probability added, in
- *  whole percent from the run team's side; "" with no series. Both ends are
- *  rounded first, so it is the difference of the two chances shown. */
-export const runWpa = (run: Run, lead: string) => {
-  if (run.wpFrom == null || run.wpTo == null) return "";
-  const v = Math.round(100 * run.wpTo) - Math.round(100 * run.wpFrom);
-  return `${lead}WPA ${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v)}%`;
-};
-
-/** What a run's WPA is, in words (user 2026-12-06: say what the figure means
- *  rather than only putting it out there); "" with no series. */
-export const runWpaLine = (run: Run, team: string) =>
+/** What the headline's win chance is, in words (user 2026-12-06: say what
+ *  the figures mean rather than only putting them out there; the two chances
+ *  matter more than their difference, so the line repeats neither and adds
+ *  no delta); "" with no series. */
+export const runWinChanceLine = (run: Run, team: string) =>
   run.wpFrom == null || run.wpTo == null
     ? ""
-    : `Win probability added (WPA): ${team}'s chance of winning went from ${pctLabel(run.wpFrom)} to ${pctLabel(run.wpTo)} over the run. Runs are ranked by it. The chance reads the score, the time left and who has the ball; every game starts at 50%.`;
+    : `Win chance: ${team}'s chance of winning just before the run and at its end. It reads the score, the time left and who has the ball; every game starts at 50%. Runs are ranked by how much they moved it (WPA, win probability added).`;
 
 /**
  * The run's tooltip, line by line (spec: window and swing, then both teams'
@@ -422,8 +415,8 @@ export function runExplanation(
     since = (t: number) => periodClock(t, model.bounds, true),
     sign = run.side === "own" ? 1 : -1;
   const lines = [
-    `${names[run.side]} ${run.pts}-${run.oppPts} · ${at(run.start)} – ${at(run.end)} · from ${swing(sign * run.fromMargin)} to ${swing(sign * run.toMargin)}${runWpa(run, " · ")}`,
-    ...(runWpaLine(run, names[run.side]) ? [runWpaLine(run, names[run.side])] : []),
+    `${names[run.side]} ${run.pts}-${run.oppPts} · ${at(run.start)} – ${at(run.end)} · from ${swing(sign * run.fromMargin)} to ${swing(sign * run.toMargin)}${runWinChance(run, " · win chance ")}`,
+    ...(runWinChanceLine(run, names[run.side]) ? [runWinChanceLine(run, names[run.side])] : []),
     ...lineups.map((l) => {
       const change = l.cameIn.length
         ? ` (${l.cameIn.join(", ")} in for ${l.wentOut.join(", ")})`

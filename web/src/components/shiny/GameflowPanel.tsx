@@ -56,7 +56,7 @@ import GameflowChart, { type RunTrigger, withTeams } from "./GameflowChart";
 import {
   periodClock,
   runLineupGroups,
-  runWpa,
+  runWinChance,
   windowLabel,
   type Run,
 } from "@/rules/gameflowRuns";
@@ -968,7 +968,7 @@ function PhonePanel({
   if (showRuns) {
     title = "Runs in this game";
     // Ranked by WPA when the game has win probabilities: say so, and what it is.
-    sub = `${data.runs.length} · ${data.runs.some((r) => r.wpFrom != null) ? "ranked by WPA (win chance added) · " : ""}tap one to see why it happened`;
+    sub = `${data.runs.length} · ${data.runs.some((r) => r.wpFrom != null) ? "ranked by how much each moved the win chance · " : ""}tap one to see why it happened`;
     body = data.runs.map((r) => (
       <button
         key={`${r.side}:${r.start}`}
@@ -983,7 +983,7 @@ function PhonePanel({
         </b>
         <span className="gf-m-when">
           {window(r)}
-          {runWpa(r, " · ")}
+          {runWinChance(r, " · win chance ")}
         </span>
       </button>
     ));
