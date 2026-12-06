@@ -11,6 +11,7 @@ import {
   useState,
   useSyncExternalStore,
   type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -25,6 +26,7 @@ import {
   lineupsRoom,
   marginArea,
   marginPath,
+  marginScale,
   pmLabel,
   RATING_WINDOW,
   ratingAt,
@@ -54,6 +56,7 @@ import GameflowChart, { type RunTrigger, withTeams } from "./GameflowChart";
 import {
   periodClock,
   runLineupGroups,
+  runWinChance,
   windowLabel,
   type Run,
 } from "@/rules/gameflowRuns";
@@ -67,6 +70,8 @@ import {
   type SelectionAction,
 } from "@/rules/gameflowSelection";
 import { text as labels } from "@/data/gameflowLayout.json";
+import { winLabels } from "@/rules/gameflowWinProb";
+import { claimSideways, tickerClass, tickerPlace, type TickerPlace } from "./gameflowTicker";
 function subscribeNarrow(notify: () => void) {
   const q = matchMedia(NARROW);
   q.addEventListener("change", notify);
@@ -134,7 +139,13 @@ export function GameflowView({
     [nameHover, setNameHover] = useState<Bar | null>(null),
     [full, setFull] = useState(false),
     [quarter, setQuarter] = useState(1),
-    [score, setScore] = useState(""),
+    // The whole-game strip's readout (phones): its text, the moment, and
+    // where a finger's ticker goes (gameflowTicker.ts).
+    [score, setScore] = useState<{
+      text: string;
+      elapsed: number;
+      ticker: TickerPlace | null;
+    } | null>(null),
     // Each team's ORtg in the score readouts (user 2026-11-07): since tip-off
     // by default, or over its last RATING_WINDOW possessions.
     [ratingMode, setRatingMode] = useState<RatingMode | "off">("game"),
@@ -155,6 +166,25 @@ export function GameflowView({
       run: ExplainedRun;
       box: DOMRect;
     } | null>(null);
+  // The whole-game strip's readout at the pointer: the score, ORtg (when on)
+  // and each team's win chance; a finger's readout is a ticker.
+  const showStripScore = (e: ReactPointerEvent<SVGRectElement>) => {
+    const r = e.currentTarget.getBoundingClientRect(),
+      elapsed =
+        Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) *
+        data.margin.at(-1)!.elapsed,
+      rtg =
+        ratingMode !== "off" && data.ratings
+          ? ratingAt(data.ratings[ratingMode], elapsed)
+          : null,
+      win = winLabels(data.winProb ?? [], elapsed),
+      strip = e.currentTarget.ownerSVGElement?.getBoundingClientRect() ?? r;
+    setScore({
+      text: `${periodClock(elapsed, data.bounds)} · ${data.meta.ownTeam} ${scoreAt(data.steps, elapsed, "own")} – ${scoreAt(data.steps, elapsed, "own") - scoreAt(data.steps, elapsed)} ${data.meta.oppTeam}${rtg ? ` · ORtg${ratingMode === "window" ? ` (last ${RATING_WINDOW})` : ""} ${ratingLabel(rtg.own)} – ${ratingLabel(rtg.opp)}` : ""}${win ? ` · Win ${win.own} – ${win.opp}` : ""}`,
+      elapsed,
+      ticker: e.pointerType === "touch" ? tickerPlace(strip, e.clientX) : null,
+    });
+  };
   const detail = useRef<HTMLElement>(null),
     chartBox = useRef<HTMLDivElement>(null),
     lineupsBox = useRef<HTMLDivElement>(null),
@@ -567,6 +597,22 @@ export function GameflowView({
                   </>
                 );
               })()}
+              {score && (
+                // The moment the readout describes (as on the quarter charts).
+                <g className="gf-score-cursor" pointerEvents="none" aria-hidden="true">
+                  <line
+                    x1={(score.elapsed / data.bounds.at(-1)!) * 320}
+                    x2={(score.elapsed / data.bounds.at(-1)!) * 320}
+                    y1={0}
+                    y2={56}
+                  />
+                  <circle
+                    cx={(score.elapsed / data.bounds.at(-1)!) * 320}
+                    cy={26 - (scoreAt(data.steps, score.elapsed) / marginScale(data.margin).maxAbs) * 22}
+                    r={3}
+                  />
+                </g>
+              )}
               {/* Which way is which (user 2026-11-12): the team whose Gameflow
                   this is on top, the other below, in the lanes' colours. */}
               <text className="gf-m-side is-own" x={4} y={9}>
@@ -584,20 +630,17 @@ export function GameflowView({
                 height={44}
                 fill="transparent"
                 aria-label="Hover or tap to see the score"
-                onPointerMove={(e) => {
-                  const r = e.currentTarget.getBoundingClientRect(),
-                    elapsed =
-                      ((e.clientX - r.left) / r.width) *
-                      data.margin.at(-1)!.elapsed;
-                  const rtg =
-                    ratingMode !== "off" && data.ratings
-                      ? ratingAt(data.ratings[ratingMode], elapsed)
-                      : null;
-                  setScore(
-                    `${periodClock(elapsed, data.bounds)} · ${data.meta.ownTeam} ${scoreAt(data.steps, elapsed, "own")} – ${scoreAt(data.steps, elapsed, "own") - scoreAt(data.steps, elapsed)} ${data.meta.oppTeam}${rtg ? ` · ORtg${ratingMode === "window" ? ` (last ${RATING_WINDOW})` : ""} ${ratingLabel(rtg.own)} – ${ratingLabel(rtg.opp)}` : ""}`,
-                  );
+                ref={claimSideways}
+                onPointerDown={(e) => {
+                  // A finger scrubs the strip (the ticker), user 2026-12-05.
+                  if (e.pointerType !== "touch") return;
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  showStripScore(e);
                 }}
-                onPointerLeave={() => setScore("")}
+                onPointerMove={(e) => showStripScore(e)}
+                onPointerUp={(e) => e.pointerType === "touch" && setScore(null)}
+                onPointerCancel={() => setScore(null)}
+                onPointerLeave={() => setScore(null)}
                 // A tap opens the run under it (user 2026-11-12), or else
                 // shows the quarter tapped.
                 onClick={(e) => {
@@ -620,7 +663,18 @@ export function GameflowView({
                 }}
               />
             </svg>
-            {score && <output role="tooltip">{withTeams(score, data.meta)}</output>}
+            {score &&
+              (score.ticker ? (
+                <div
+                  className={`ibpl-ribbon-score-tooltip${tickerClass(score.ticker)}`}
+                  role="tooltip"
+                  style={{ left: score.ticker.x, top: score.ticker.y }}
+                >
+                  {withTeams(score.text, data.meta)}
+                </div>
+              ) : (
+                <output role="tooltip">{withTeams(score.text, data.meta)}</output>
+              ))}
           </div>
           <div className="gf-m-tabs" role="tablist" aria-label="Quarter">
             {data.bounds.map((_, i) => (
@@ -926,7 +980,10 @@ function PhonePanel({
           {team(r)} {r.pts}-{r.oppPts}
           {r.defining ? " · defining" : ""}
         </b>
-        <span className="gf-m-when">{window(r)}</span>
+        <span className="gf-m-when">
+          {window(r)}
+          {runWinChance(r, " · ")}
+        </span>
       </button>
     ));
   } else if (run) {
