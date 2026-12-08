@@ -1,11 +1,93 @@
 import "server-only";
-import { withSnapshot, Deadline } from "./db";
-import type { League, Row } from "../rules/gameLogs";
+import { withSnapshot, Deadline, type Query } from "./db";
+import { filterGames, type League, type Row } from "../rules/gameLogs";
+import { parseContext, needsFilteredPath, type Context } from "./contextParams";
 import { rate, zero, pivotLineupGames } from "../rules/lineups";
 import { rRound } from "../rules/round";
 import { ParamError } from "./api";
-/** The existing Tab 2 / Tab 10 modal queries. These are season game logs,
- * intentionally independent of the filters on the parent table, as in Shiny. */
+/** The games a lineup row's game-level filters keep for `team` (dates, game
+ * type / phase, opponents, home/away, outcome, opponent rank, GN or round
+ * range, Last N), or null when none is set. Twin of the readers' game CTEs
+ * (fetch_lineups_all / fetch_lineups_four_factors `games_base` ..
+ * `games_filtered`; euroleague.fetch_lineups_direct `games`): Last N counts
+ * each team's schedule, not the lineup's games, and the bottom-N opponent
+ * bound is the Israeli `max_rank - n + 1` over the kept games against
+ * EuroLeague's `team_count - n`. Pinned in e2e/live-smoke.spec.ts (a lineup's
+ * filtered game log sums to its row). Clutch and starters filters are not
+ * applied: they change numbers inside a game, which these readers cannot. */
+async function contextGames(
+  q: Query,
+  c: Context,
+  team: number,
+): Promise<Set<string> | null> {
+  const noStarters = {
+    offMin: null,
+    offMax: null,
+    defMin: null,
+    defMax: null,
+  };
+  if (!needsFilteredPath({ ...c, starters: noStarters })) return null;
+  const euro = c.league !== "il",
+    comp = c.league === "eurocup" ? "U" : "E";
+  const schedule = euro
+    ? await q<Row>(
+        "SELECT game_id,team_id,opp_team_id,game_date,phase,round_number,is_home,has_won FROM euroleague.final_schedule_mv WHERE competition=$1::text AND game_year=$2::int4",
+        [comp, c.season],
+      )
+    : await q<Row>(
+        "SELECT game_id,team_id,opp_team_id,game_date,game_type,gn,is_home,has_won FROM basketball_test.final_schedule_mv WHERE game_year=$1::int4",
+        [c.season],
+      );
+  let kept = filterGames(
+    schedule,
+    {
+      league: c.league,
+      season: c.season,
+      view: "summary",
+      dates: [c.start, c.end],
+      game_type: c.gameTypes,
+      phase: c.phases,
+      opponents: c.opponents.map(String),
+      home_away: c.homeAway,
+      outcome: c.outcome,
+      gn: { min_gn: c.minGn, max_gn: c.maxGn, last_n: c.lastN },
+    },
+    c.league,
+  );
+  if (c.rankSide && c.rankN != null) {
+    const metric = c.rankMetric || "net";
+    const ranks = euro
+      ? await q<Row>(
+          `SELECT team_id,${metric}_rank AS rank FROM euroleague.team_ppp_ratings_mv WHERE competition=$1::text AND game_year=$2::int4`,
+          [comp, c.season],
+        )
+      : await q<Row>(
+          `SELECT team_id,${{ off: "rank_off_ppp", def: "rank_def_ppp", net: "rank_net_rtg" }[metric]} AS rank FROM basketball_test.team_ppp_ratings_mv WHERE game_year=$1::int4`,
+          [c.season],
+        );
+    const rankOf = new Map(ranks.map((r) => [String(r.team_id), r.rank]));
+    const opp = (r: Row) => {
+      const v = rankOf.get(String(r.opp_team_id));
+      return v == null ? null : Number(v);
+    };
+    const n = c.rankN,
+      floor = euro
+        ? ranks.length - n
+        : Math.max(...kept.map((r) => opp(r) ?? -Infinity)) - n + 1;
+    kept = kept.filter((r) => {
+      const v = opp(r);
+      if (v == null) return false;
+      return c.rankSide === "top" ? v <= n : euro ? v > floor : v >= floor;
+    });
+  }
+  return new Set(
+    kept
+      .filter((r) => Number(r.team_id) === team)
+      .map((r) => String(r.game_id)),
+  );
+}
+/** A lineup's game log (Tab 2 / Tab 10's modal queries), limited to the games
+ * the table's game-level filters keep (`contextGames`). */
 export function lineupGames(league: League, s: URLSearchParams) {
   const season = Number(s.get("season")),
     team = Number(s.get("team")),
@@ -17,11 +99,13 @@ export function lineupGames(league: League, s: URLSearchParams) {
     throw new ParamError("team", "Invalid team");
   if (!/^[a-zA-Z0-9_,{}-]{1,500}$/.test(hash))
     throw new ParamError("hash", "Invalid lineup identity");
+  const c = parseContext(s, league);
   return withSnapshot(new Deadline(25000, 20000), async (q) => {
+    const games = await contextGames(q, c, team);
     let rows: Row[];
     if (league !== "il") {
       rows = await q<Row>(
-        `SELECT f.game_date,f.round_number,f.opp_team_name,f.is_home,
+        `SELECT f.game_id,f.game_date,f.round_number,f.opp_team_name,f.is_home,
         sum(l.possessions) FILTER(WHERE l.type_lineup='offense') AS off_poss,
         sum(l.points) FILTER(WHERE l.type_lineup='offense') AS off_pts,
         sum(l.possessions) FILTER(WHERE l.type_lineup='defense') AS def_poss,
@@ -32,7 +116,7 @@ export function lineupGames(league: League, s: URLSearchParams) {
           ON l.competition=sl.competition AND l.game_year=sl.game_year AND l.team_id=sl.team_id AND l.lineup_key=sl.lineup_key
         JOIN euroleague.final_schedule_mv f ON f.game_id=l.game_id AND f.team_id=l.team_id
         WHERE sl.competition=$1::text AND sl.game_year=$2::int4 AND sl.unit_key=$3::text
-        GROUP BY f.game_date,f.round_number,f.opp_team_name,f.is_home ORDER BY f.game_date`,
+        GROUP BY f.game_id,f.game_date,f.round_number,f.opp_team_name,f.is_home ORDER BY f.game_date`,
         [league === "eurocup" ? "U" : "E", season, hash],
       );
     } else {
@@ -75,6 +159,7 @@ export function lineupGames(league: League, s: URLSearchParams) {
         })
         .sort((a, b) => zero(a.gn) - zero(b.gn));
     }
+    if (games) rows = rows.filter((r) => games.has(String(r.game_id)));
     const roundRate = (num: unknown, den: unknown) => {
       const v = rate(num, den);
       return v == null ? null : rRound(v, 1);

@@ -210,6 +210,43 @@ for (const [league, season, filter] of [
       expect(over, "groups showing more starters than players").toEqual([]);
     });
 
+// A lineup's game log follows the table's game-level filters: its games sum
+// to the lineup's row. Pins lineupGamesRepo.ts contextGames() against the
+// readers' own game filters (fetch_lineups_all, euroleague.fetch_lineups_direct).
+for (const [league, season, filter] of [
+  ["il", 2026, "&home_away=home&last_n=10"],
+  ["il", 2026, "&opp_rank_side=bottom&opp_rank_n=4&outcome=win"],
+  ["euroleague", 2025, "&home_away=away&last_n=12"],
+  ["euroleague", 2025, "&opp_rank_side=top&opp_rank_n=6&opp_rank_metric=def"],
+] as const)
+  test(`live ${league}: lineup game log sums to its row under ${filter}`, async ({ page }, info) => {
+    test.skip(process.env.LIVE_DB_SMOKE !== "1", "Read-only database smoke is opt-in");
+    test.skip(info.project.name !== "desktop", "API check, once per run");
+    // The request client skips the page routes, so it sends the Preview
+    // bypass itself (as "EuroLeague Compare sides equal their tabs" does).
+    const secret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
+    const get = async (path: string) => {
+      const r = await page.request.get(`/api/v1/${league}/${path}`, {
+        headers: secret ? { "x-vercel-protection-bypass": secret } : {},
+      });
+      expect(r.status(), path).toBe(200);
+      return ((await r.json()) as { rows: Record<string, unknown>[] }).rows;
+    };
+    const rows = (await get(`lineups?season=${season}&size=5&auto=false&min_poss=0${filter}`))
+      .filter((r) => r.sub_lineup_hash !== "TOTAL")
+      .sort((a, b) => Number(b.off_poss) - Number(a.off_poss))
+      .slice(0, 3);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      const games = await get(
+        `lineup-games?season=${season}&team=${row.team_id}&hash=${encodeURIComponent(String(row.sub_lineup_hash))}${filter}`,
+      );
+      const sum = (k: string) => games.reduce((a, g) => a + Number(g[k] ?? 0), 0);
+      for (const k of ["off_poss", "def_poss", "off_pts", "def_pts"])
+        expect(sum(k), `${row.sub_lineup_hash} ${k}`).toBe(Number(row[k]));
+    }
+  });
+
 // shape=table (docs/superpowers/plans/2026-11-15-web-api-complete.md): the
 // API serves the page's finished table. Rule checks against the live data;
 // the page and the API run the same options function (lib/pageState/).
