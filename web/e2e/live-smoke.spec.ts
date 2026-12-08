@@ -222,8 +222,13 @@ for (const [league, season, filter] of [
   test(`live ${league}: lineup game log sums to its row under ${filter}`, async ({ page }, info) => {
     test.skip(process.env.LIVE_DB_SMOKE !== "1", "Read-only database smoke is opt-in");
     test.skip(info.project.name !== "desktop", "API check, once per run");
+    // The request client skips the page routes, so it sends the Preview
+    // bypass itself (as "EuroLeague Compare sides equal their tabs" does).
+    const secret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
     const get = async (path: string) => {
-      const r = await page.request.get(`/api/v1/${league}/${path}`);
+      const r = await page.request.get(`/api/v1/${league}/${path}`, {
+        headers: secret ? { "x-vercel-protection-bypass": secret } : {},
+      });
       expect(r.status(), path).toBe(200);
       return ((await r.json()) as { rows: Record<string, unknown>[] }).rows;
     };
