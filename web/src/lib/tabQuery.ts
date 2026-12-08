@@ -227,6 +227,33 @@ export function lineupsPath(league: League, query: Query): string {
     if (query[k]) q.set(k, query[k]);
   return `/api/v1/${league}/lineups?${q}`;
 }
+/** A lineup's game log under the table's game-level filters. Clutch and
+ * starters change numbers inside a game, which the log cannot follow, so they
+ * stay out (server/lineupGamesRepo.ts `contextGames`). */
+export function lineupGamesPath(
+  league: League,
+  query: Query,
+  team: string,
+  hash: string,
+  view: string,
+): string {
+  const q = contextParams(query, league);
+  for (const k of ["team", "teams", "stats", "own_starters", "opp_starters"])
+    q.delete(k);
+  q.set("team", team);
+  q.set("hash", hash);
+  q.set("view", view);
+  return `/api/v1/${league}/lineup-games?${q}`;
+}
+/** True when a filter the game log cannot apply is set: its numbers are
+ * then the lineup's whole games. */
+export function lineupLogWholeGame(query: Query): boolean {
+  return (
+    query.clutch === "true" ||
+    /^(gte|lte):[0-5]$/.test(query.own_starters ?? "") ||
+    /^(gte|lte):[0-5]$/.test(query.opp_starters ?? "")
+  );
+}
 /** The Lineups page's own state on top of the population address: the server
  * filters by team/players, applies the auto (`auto`) or slider minimum and
  * the stat filters, and returns only the table (server/lineupsApi.ts). */

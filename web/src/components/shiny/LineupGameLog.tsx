@@ -13,18 +13,21 @@ import { useTabData } from "./TabKit";
 import LineupNames from "./LineupNames";
 export default function LineupGameLog({
   league,
-  season,
+  url,
+  wholeGame,
   row,
   view,
   onClose,
 }: {
   league: League;
-  season: string;
+  /** lineupGamesPath(): the log under the table's game-level filters. */
+  url: string;
+  /** Clutch or starters is on: the log shows whole games. */
+  wholeGame: boolean;
   row: Row;
   view: LineupView;
   onClose: () => void;
 }) {
-  const url = `/api/v1/${league}/lineup-games?${new URLSearchParams({ season, team: String(row.team_id), hash: String(row.sub_lineup_hash), view })}`;
   const { data, error, loading, retry } = useTabData<{
     rows: Row[];
     meta: { version: string };
@@ -164,8 +167,15 @@ export default function LineupGameLog({
           </button>
         </div>
       ) : !rows.length ? (
-        <p>No games found for this lineup.</p>
+        <p>No games for this lineup under the current filters.</p>
       ) : (
+        <>
+        {wholeGame && (
+          <p className="ibpl-lineup-games-note">
+            Games follow the filters; numbers are for the whole game (the
+            clutch and starters filters do not apply here).
+          </p>
+        )}
         <DataTable
           rows={rows}
           columns={cols}
@@ -184,6 +194,7 @@ export default function LineupGameLog({
               : undefined
           }
         />
+        </>
       )}
     </section>
   );
