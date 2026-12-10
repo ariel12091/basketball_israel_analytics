@@ -233,7 +233,7 @@ function playerPageOperation() {
       operationId: "playerPage",
       summary: "player page",
       description:
-        "One player's page: every season he played in the league, newest first, each with his rows (a traded player's TOTAL first) ranked against that season's whole league exactly as the Player Stats table ranks them, and that season's On/Off summary and Four Factors rows (unavailable under clutch). person is the person key from Player Stats rows (.person_id). 404 for an unknown person.",
+        "One player's page: every season he played in the league, newest first, each with his rows (a traded player's TOTAL first) ranked against that season's whole league exactly as the Player Stats table ranks them, and that season's On/Off summary and Four Factors rows for each team he played for (unavailable under clutch; starters are not applied, as Player Stats does not take them). Season-scoped keys (dates, last N, game numbers, opponents, phase) apply only to the season named by from; without from they apply to no season. teams and players are accepted but ignored: ranks are league-wide and the page always shows the person. person is the person key from Player Stats rows (.person_id). 404 for an unknown person.",
       parameters: [
         op.get.parameters[0],
         { name: "person", in: "path", required: true, description: "The person key: a number, or s<season>-<identity> for a player with no person key.", schema: { type: "string" } as Schema },
@@ -241,7 +241,7 @@ function playerPageOperation() {
       ],
       responses: {
         ...op.get.responses,
-        200: { description: "{ person, mode, seasons: [{ season, scoped, rows, rankCounts, threshold, baseline, onoff }], meta }" },
+        200: { description: "{ person, mode, seasons: [{ season, scoped, rows, rankCounts, threshold, baseline, onoff: { teams: [{ team_id, team_name, summary, fourFactors }] } or { unavailable } }], meta }" },
         404: error("No such player in this league."),
       },
     },

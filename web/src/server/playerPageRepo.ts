@@ -38,9 +38,15 @@ export type PlayerPageSeason = {
   threshold: number;
   /** adaptiveBaseline used for ranking. */
   baseline: number;
-  onoff:
-    | { summary: Row | null; fourFactors: Row | null }
-    | { unavailable: string };
+  /** One entry per team he played for that season, in his team rows'
+   * order, each the On/Off tab's own rows for that (team, player). */
+  onoff: { teams: PlayerPageOnOffTeam[] } | { unavailable: string };
+};
+export type PlayerPageOnOffTeam = {
+  team_id: number;
+  team_name: string;
+  summary: Row | null;
+  fourFactors: Row | null;
 };
 export type PlayerPageAnswer = {
   person: {
@@ -56,8 +62,9 @@ export type PlayerPageAnswer = {
   meta: { league: League; version: string };
 };
 
-// Team and player choices never apply on the page: ranks are league-wide
-// and the page always shows the person.
+// Team and player choices (`teams`, `players`) are accepted but never apply
+// on the page: ranks are league-wide and the page always shows the person.
+// Without `from`, the season-scoped keys apply to no season.
 const PAGE_IGNORED = new Set(["teams", "players"]);
 const api = (path: string) => new URL(path, "http://page.local").searchParams;
 const notFound = () => new ParamError("person", "Unknown player", 404);
@@ -75,37 +82,44 @@ export function seasonQuery(query: Query, season: number) {
   return { query: out, scoped };
 }
 
-/** On/Off's rows for the person: the On/Off tab's answer, picked by his
- * (team, player) pairs; with two teams, the team he was on the floor for
- * most. Clutch is a filter the On/Off readers do not take. */
+type Pair = { team_id: number; player_id: number; team_name: string };
+const pairKey = (r: { team_id?: unknown; player_id?: unknown }) =>
+  `${Number(r.team_id)}:${Number(r.player_id)}`;
+/** On/Off's rows for the person: the On/Off tab's answer, one entry per team,
+ * each picked by that team's (team, player). Clutch is a filter the On/Off
+ * readers do not take; starters are one Player Stats does not take, so
+ * neither box score nor On/Off applies them. */
 async function onoffFor(
   league: League,
   query: Query,
-  pairs: Set<string>,
+  pairs: Pair[],
 ): Promise<PlayerPageSeason["onoff"]> {
   if (query.clutch === "true") return { unavailable: "clutch" };
-  const q = { ...query, teams: "", stats: "" };
-  try {
-    const [summary, ff] = await Promise.all(
-      (["summary", "four_factors"] as const).map((view) =>
-        onoffAnswer(league, api(onoffPath(league, { ...q, view }))),
-      ),
-    );
-    const key = (r: Row) => `${Number(r.team_id)}:${Number(r.player_id)}`;
-    const mine = (rows: Row[]) => rows.filter((r) => pairs.has(key(r)));
-    const s =
-      mine(summary.rows).sort(
-        (a, b) => Number(b.off_on_poss ?? 0) - Number(a.off_on_poss ?? 0),
-      )[0] ?? null;
-    const f = mine(ff.rows);
-    return {
-      summary: s,
-      fourFactors: (s ? f.find((r) => key(r) === key(s)) : f[0]) ?? null,
-    };
-  } catch (e) {
-    if (e instanceof ParamError) return { unavailable: e.param };
-    throw e;
-  }
+  const q = {
+    ...query,
+    teams: "",
+    stats: "",
+    own_starters: "",
+    opp_starters: "",
+  };
+  const [summary, ff] = await Promise.all(
+    (["summary", "four_factors"] as const).map((view) =>
+      onoffAnswer(league, api(onoffPath(league, { ...q, view }))),
+    ),
+  );
+  const pick = (rows: Row[], p: Pair) =>
+    rows.find((r) => pairKey(r) === pairKey(p)) ?? null;
+  return {
+    teams: pairs.map((p) => {
+      const s = pick(summary.rows, p);
+      return {
+        team_id: p.team_id,
+        team_name: p.team_name || String(s?.team_name ?? ""),
+        summary: s,
+        fourFactors: pick(ff.rows, p),
+      };
+    }),
+  };
 }
 
 async function build(
@@ -135,15 +149,6 @@ async function build(
       api(playerStatsPath(league, sq)),
     );
     const identityRows = answer.identities as Identity[];
-    const onoff = await onoffFor(
-      league,
-      sq,
-      new Set(
-        identityRows
-          .filter((i) => mineIds.has(String(i.identity_id)))
-          .map((i) => `${Number(i.team_id)}:${Number(i.player_id)}`),
-      ),
-    );
     const options = playerStatsPageOptions(sq, answer.rows);
     const display = playerDisplay(answer.rows, identityRows, {
       ...options,
@@ -156,6 +161,25 @@ async function build(
     mode = options.mode;
     if (version === "unknown") version = answer.meta.version;
     const rows = display.rows.filter((r) => r[".person_id"] === canonical);
+    const mine = identityRows.filter((i) => mineIds.has(String(i.identity_id)));
+    // His teams in his team rows' order; teams no row survived the filters
+    // for follow in the identities' order.
+    const teamRows = rows.filter((r) => r.is_multi_team_total !== true);
+    const pairs: Pair[] = [
+      ...teamRows.map((r) => ({
+        team_id: Number(r.team_id),
+        player_id: Number(r.player_id),
+        team_name: String(r.team_name ?? ""),
+      })),
+      ...mine
+        .filter((i) => !teamRows.some((r) => pairKey(r) === pairKey(i)))
+        .map((i) => ({
+          team_id: Number(i.team_id),
+          player_id: Number(i.player_id),
+          team_name: "",
+        })),
+    ];
+    const onoff = await onoffFor(league, sq, pairs);
     out.push({
       season,
       scoped,
@@ -169,7 +193,7 @@ async function build(
       baseline: display.baseline,
       onoff,
     });
-    idents.push(identityRows.filter((i) => mineIds.has(String(i.identity_id))));
+    idents.push(mine);
   }
   // The header: the newest season he has an identity in.
   const at = idents.findIndex((i) => i.length > 0);
@@ -210,7 +234,10 @@ export function playerPageAnswer(
   search: URLSearchParams,
 ): Promise<PlayerPageAnswer> {
   const query = pageQuery(league, search, PLAYER_PAGE_QUERY_DEFAULTS);
-  return cache.get(league, JSON.stringify([slug, query]), () =>
+  const ref = parsePersonSlug(slug);
+  if (!ref) return Promise.reject(notFound());
+  // One entry per person whatever the slug's spelling ("007" is "7").
+  return cache.get(league, JSON.stringify([personSlug(ref), query]), () =>
     build(league, slug, query),
   );
 }

@@ -67,6 +67,7 @@ const SEASONS: Record<number, { raw: Row[]; identities: Identity[] }> = {
 
 const statsCalls: string[] = [];
 const onoffCalls: string[] = [];
+const onoffFails = { on: false };
 vi.mock("./playerStatsRepo", async () => {
   const { playerPopulation } = await import("../rules/playerStatsTable");
   return {
@@ -88,19 +89,27 @@ vi.mock("./playerStatsRepo", async () => {
     },
   };
 });
-vi.mock("./onoffApi", () => ({
+vi.mock("./onoffApi", async () => {
+  const { ParamError } = await import("./paramError");
+  return {
   onoffAnswer: async (_league: string, s: URLSearchParams) => {
     onoffCalls.push(s.toString());
+    // A ParamError: the page must not turn it into "unavailable".
+    if (onoffFails.on) throw new ParamError("view", "on/off read failed");
+    const view = s.get("view") ?? "summary";
     return {
       rows: [
-        { team_id: 1, player_id: 7, off_on_poss: 300, view: s.get("view") ?? "summary" },
-        { team_id: 2, player_id: 8, off_on_poss: 200, view: s.get("view") ?? "summary" },
+        { team_id: 1, player_id: 7, off_on_poss: 300, view },
+        { team_id: 2, player_id: 8, off_on_poss: 200, view },
+        { team_id: 1, player_id: 6, off_on_poss: 250, view },
+        { team_id: 2, player_id: 6, off_on_poss: 150, view },
       ],
       league3p: null,
       meta: { version: "v1" },
     };
   },
-}));
+  };
+});
 vi.mock("./personKeys", () => ({
   readPersonKeys: async () => new Map(),
   readPersonSeasons: async (
@@ -165,11 +174,19 @@ describe("playerPageAnswer", () => {
       position: "F",
     });
     expect(a.seasons[0].onoff).toMatchObject({
-      summary: { team_id: 1, player_id: 7, view: "summary" },
-      fourFactors: { team_id: 1, player_id: 7, view: "four_factors" },
+      teams: [
+        {
+          team_id: 1,
+          team_name: "T1",
+          summary: { team_id: 1, player_id: 7, view: "summary" },
+          fourFactors: { team_id: 1, player_id: 7, view: "four_factors" },
+        },
+      ],
     });
     // 2026: On/Off has no row for (2, 7): null, not an error.
-    expect(a.seasons[1].onoff).toEqual({ summary: null, fourFactors: null });
+    expect(a.seasons[1].onoff).toEqual({
+      teams: [{ team_id: 2, team_name: "T2", summary: null, fourFactors: null }],
+    });
     expect(typeof a.seasons[0].baseline).toBe("number");
     expect(a.seasons[0].rankCounts.PTS).toBeGreaterThan(0);
   });
@@ -180,6 +197,42 @@ describe("playerPageAnswer", () => {
     expect(rows).toHaveLength(3);
     expect(rows[0].is_multi_team_total).toBe(true);
     expect(rows.slice(1).map((r) => r.team_id).sort()).toEqual([1, 2]);
+    // On/Off: one entry per team, in his team rows' order, none dropped.
+    const onoff = a.seasons[0].onoff as { teams: { team_id: number; summary: Row | null; fourFactors: Row | null }[] };
+    expect(onoff.teams.map((t) => t.team_id)).toEqual(rows.slice(1).map((r) => r.team_id));
+    expect(onoff.teams).toHaveLength(2);
+    for (const t of onoff.teams) {
+      expect(t.summary).toMatchObject({ team_id: t.team_id, player_id: 6, view: "summary" });
+      expect(t.fourFactors).toMatchObject({ team_id: t.team_id, player_id: 6, view: "four_factors" });
+    }
+  });
+
+  it("starters never reach On/Off (Player Stats does not take them)", async () => {
+    onoffCalls.length = 0;
+    await page("5", "own_starters=gte:3&opp_starters=lte:2");
+    expect(onoffCalls.length).toBeGreaterThan(0);
+    for (const c of onoffCalls) {
+      expect(new URLSearchParams(c).has("own_starters")).toBe(false);
+      expect(new URLSearchParams(c).has("opp_starters")).toBe(false);
+    }
+  });
+
+  it("an On/Off failure is an error, not an unavailable section", async () => {
+    onoffFails.on = true;
+    try {
+      await expect(page("5", "home_away=home")).rejects.toThrow("on/off read failed");
+    } finally {
+      onoffFails.on = false;
+    }
+  });
+
+  it("one cache entry per person, whatever the slug's spelling", async () => {
+    statsCalls.length = 0;
+    const a = await page("5", "outcome=win");
+    const n = statsCalls.length;
+    const b = await page("005", "outcome=win");
+    expect(statsCalls.length).toBe(n);
+    expect(b).toBe(a);
   });
 
   it("values equal the table", async () => {
