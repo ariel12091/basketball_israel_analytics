@@ -1048,6 +1048,26 @@ assert_profiles_for_takeover <- function(with_profiles, roster_rows) {
   invisible(TRUE)
 }
 
+# --new-profiles-only (2026-12-10): a profile's facts (position, height,
+# nationality, date of birth, past-season links) hardly change, and fetching
+# all ~195 of a season, 3 s apart, took 13 of the refresh's 22 minutes. Fetch
+# one only for a player-season with no stats registration holding a fetched
+# profile. A team-page (roster) row counts as missing: the stats write takes
+# it over and clears its facts for the profile to refill. A full refresh
+# (the flag left off) still re-reads every profile.
+stored_profile_keys <- function(con, seasons) {
+  DBI::dbGetQuery(con, paste(
+    "SELECT game_year, basket_player_id FROM", BASKET_REGISTRATION_TABLE,
+    "WHERE source = 'stats' AND profile_fetched_at IS NOT NULL",
+    "AND game_year = ANY($1::integer[])"
+  ), params = list(paste0("{", paste(as.integer(seasons), collapse = ","), "}")))
+}
+
+players_needing_profiles <- function(players, stored_keys) {
+  have <- paste(stored_keys$game_year, stored_keys$basket_player_id)
+  players[!paste(players$game_year, players$basket_player_id) %in% have, , drop = FALSE]
+}
+
 SHOOTING_KEY_COLUMNS <- c("game_year", "basket_player_id")
 SHOOTING_VALUE_COLUMNS <- c(
   "player_name", "player_name_en", "games", "minutes", "points", "fg2_made", "fg2_attempted",
@@ -1118,7 +1138,11 @@ validate_written_rows <- function(con, run_id, expected, label) {
   )
 }
 
-validate_written_scrape <- function(con, run_id, players, profiles = NULL) {
+# `expected_profiles`: registrations of this run that must hold a profile --
+# the profiles just parsed, or with --new-profiles-only every player (the
+# stored profiles plus the new ones).
+validate_written_scrape <- function(con, run_id, players, profiles = NULL,
+                                    expected_profiles = if (is.null(profiles)) 0L else nrow(profiles)) {
   stored <- DBI::dbGetQuery(con, paste(
     "SELECT count(*)::integer AS rows,",
     "coalesce(sum(fg2_attempted), 0)::numeric AS fg2a,",
@@ -1137,7 +1161,6 @@ validate_written_scrape <- function(con, run_id, players, profiles = NULL) {
     stop("Post-backfill check failed: ", profile_counts$untranslated[[1]],
          " SQL profiles have a Hebrew position but no position_en")
   }
-  expected_profiles <- if (is.null(profiles)) 0L else nrow(profiles)
   # Every parsed player has a stats registration from this run; his names are
   # compared row by row in validate_written_rows().
   registrations <- DBI::dbGetQuery(con, paste(
@@ -1335,7 +1358,8 @@ main <- function() {
     "^--(?:seasons|max-pages|pause-seconds|profile-pause-seconds|cache-dir|",
     "max-attempts|initial-backoff|checkpoint-requests|checkpoint-rows|min-free-disk-mb)="
   ), args) | args %in% c(
-    "--write", "--with-profiles", "--refresh-cache", "--stop-after-checkpoint"
+    "--write", "--with-profiles", "--refresh-cache", "--stop-after-checkpoint",
+    "--new-profiles-only"
   )
   if (any(!known)) stop("Unknown argument(s): ", paste(args[!known], collapse = ", "))
   seasons <- parse_seasons(option_value(args, "seasons", "2022:2026"))
@@ -1352,6 +1376,8 @@ main <- function() {
   with_profiles <- "--with-profiles" %in% args
   refresh_cache <- "--refresh-cache" %in% args
   stop_after_checkpoint <- "--stop-after-checkpoint" %in% args
+  new_profiles_only <- "--new-profiles-only" %in% args
+  if (new_profiles_only && !with_profiles) stop("--new-profiles-only requires --with-profiles")
   if (is.na(max_pages) || max_pages < 1L) stop("--max-pages must be a positive integer")
   if (is.na(pause_seconds) || pause_seconds < 0) stop("--pause-seconds must be non-negative")
   if (is.na(profile_pause_seconds) || profile_pause_seconds < 0) {
@@ -1435,9 +1461,18 @@ main <- function() {
               nrow(players), nrow(pages), paste(seasons, collapse = ", ")))
   profiles <- NULL
   if (with_profiles) {
-    cat("Fetching", nrow(players), "season-player profile pages...\n")
+    profile_players <- players
+    if (new_profiles_only) {
+      keys_con <- connect_etl_db()
+      stored_keys <- tryCatch(stored_profile_keys(keys_con, seasons),
+                              finally = DBI::dbDisconnect(keys_con))
+      profile_players <- players_needing_profiles(players, stored_keys)
+      cat(sprintf("Profiles already stored for %d of %d player-seasons (--new-profiles-only).\n",
+                  nrow(players) - nrow(profile_players), nrow(players)))
+    }
+    cat("Fetching", nrow(profile_players), "season-player profile pages...\n")
     profiles <- scrape_basket_profiles(
-      players, pause_seconds = profile_pause_seconds,
+      profile_players, pause_seconds = profile_pause_seconds,
       fetch_profile = profile_fetcher, monitor = monitor, failures = failures
     )
     cat("Fetched", if (is.null(profiles)) 0L else nrow(profiles),
@@ -1481,7 +1516,11 @@ main <- function() {
       monitor, paste0("SANITY CHECK AFTER FIRST ", n, " SQL ROWS"), lines
     )
   )
-  after_write <- validate_written_scrape(con, run_id, players, profiles)
+  after_write <- validate_written_scrape(
+    con, run_id, players, profiles,
+    expected_profiles = if (new_profiles_only) nrow(players)
+                        else if (is.null(profiles)) 0L else nrow(profiles)
+  )
   write_sanity_report(monitor, "POST-BACKFILL SQL RECONCILIATION", after_write)
   cat("Completed import run", format(run_id, scientific = FALSE), "\n")
   invisible(run_id)
