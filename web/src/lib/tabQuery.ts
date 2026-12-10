@@ -181,6 +181,38 @@ export const PLAYER_QUERY_DEFAULTS = {
   min_gp: "1",
   show_ineligible: "false",
 };
+/** The keys whose values belong to one season: Player Stats' season switch
+ * clears them, and the player page applies them only to the season the link
+ * came from (`from`). */
+export const SEASON_SCOPED_KEYS = [
+  "start",
+  "end",
+  "teams",
+  "players",
+  "opponents",
+  "phase",
+  "min_gn",
+  "max_gn",
+  "last_n",
+] as const;
+/** The player page's query: Player Stats' keys plus `from`, the season the
+ * link came from (page only; never sent to the Player Stats reader). */
+export const PLAYER_PAGE_QUERY_DEFAULTS = { ...PLAYER_QUERY_DEFAULTS, from: "" };
+/** A player's page for the table's query, opened from `originSeason`. Keys
+ * left at the page's default are omitted. */
+export function playerPagePath(
+  league: League,
+  slug: string,
+  query: Query,
+  originSeason: string,
+): string {
+  const defaults: Record<string, string> = PLAYER_QUERY_DEFAULTS;
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(query))
+    if (v && k !== "from" && v !== defaults[k]) q.set(k, v);
+  q.set("from", originSeason);
+  return `/${league}/players/${encodeURIComponent(slug)}?${q}`;
+}
 export function playerStatsPath(league: League, query: Query): string {
   const q = contextParams(query, league);
   for (const k of [

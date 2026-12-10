@@ -391,6 +391,8 @@ export function playerDisplay(
   return {
     rows,
     threshold,
+    /** The possession baseline below which a row gets no positions. */
+    baseline,
     ineligible,
     rankCounts,
     removed: options.showIneligible ? 0 : ineligible,

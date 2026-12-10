@@ -38,8 +38,13 @@ describe("OpenAPI description of /api/v1", () => {
 
   it("has a path for every route the app serves", () => {
     // Internal helpers (the registry's NOT_TOOLS) are left out on purpose.
+    // A route under a dynamic segment ([person]) is documented with it: {person}.
+    const routePath = (dir: string, at: string): string => {
+      const sub = readdirSync(dir).find((s) => /^\[\w+\]$/.test(s) && statSync(path.join(dir, s)).isDirectory());
+      return sub ? routePath(path.join(dir, sub), `${at}/{${sub.slice(1, -1)}}`) : at;
+    };
     for (const d of readdirSync(path.join(api, "[league]")).filter((d) => !(d in NOT_TOOLS)))
-      expect(spec.paths, d).toHaveProperty([`/api/v1/{league}/${d}`]);
+      expect(spec.paths, d).toHaveProperty([routePath(path.join(api, "[league]", d), `/api/v1/{league}/${d}`)]);
     for (const d of readdirSync(api).filter((d) => !["[league]", "ask"].includes(d) && statSync(path.join(api, d)).isDirectory()))
       expect(spec.paths, d).toHaveProperty([`/api/v1/${d}`]);
   });
@@ -57,6 +62,14 @@ describe("OpenAPI description of /api/v1", () => {
     expect(names("player-stats")).toEqual([...pageKeys(PLAYER_QUERY_DEFAULTS), ...RESPONSE_KEYS].sort());
     expect(names("onoff")).toEqual([...pageKeys(onoffQueryDefaults("il")), ...RESPONSE_KEYS].sort());
     expect(names("compare")).toEqual([...pageKeys(compareDefaults), "kind", ...RESPONSE_KEYS].sort());
+  });
+
+  it("lists exactly what the player page route accepts: the page's query, from and v, and the person", () => {
+    const params = spec.paths["/api/v1/{league}/player/{person}"].get.parameters;
+    expect(params.filter((p) => p.in === "query").map((p) => p.name).sort()).toEqual(
+      [...pageKeys(PLAYER_QUERY_DEFAULTS), "from", "v"].sort(),
+    );
+    expect(params.filter((p) => p.in === "path").map((p) => p.name).sort()).toEqual(["league", "person"]);
   });
 
   it("lists exactly the keys the smaller routes take", () => {

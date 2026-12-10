@@ -13,6 +13,7 @@ import { onoffQueryDefaults } from "../lib/pageState/onoff";
 import { TEAM_VIEWS } from "../lib/pageState/teamRatings";
 import {
   LINEUP_QUERY_DEFAULTS,
+  PLAYER_PAGE_QUERY_DEFAULTS,
   PLAYER_QUERY_DEFAULTS,
   TEAM_QUERY_DEFAULTS,
   queryFromSearch,
@@ -75,6 +76,7 @@ const KEYS: Record<string, { description: string; schema: Schema }> = {
   players: str("Player Stats: players to show, as team_id:player_id pairs, comma separated."),
   min_gp: int("Player Stats: the fewest games played; capped at the most anyone played."),
   show_ineligible: bool("Player Stats: show players under the games minimum in gray instead of hiding them."),
+  from: int("Player page: the season the link came from. Dates, last N, game numbers, opponents and phase apply to that season only; every other season is answered whole."),
   min_all: int("On/Off: the fewest possessions on and off the floor (with auto=false; otherwise auto sets it)."),
   min_on: int("On/Off: the fewest possessions on the floor (with auto=false; otherwise auto sets it)."),
   auto: bool("Automatic possession minimum, as a freshly opened page link applies it. On/Off: auto=false keeps min_on / min_all. Lineups: auto=true replaces min_poss, and sending neither means auto."),
@@ -132,6 +134,7 @@ for (const side of ["a", "b"] as const)
 const VIEWS: Partial<Record<string, string[]>> = {
   "team-ratings": TEAM_VIEWS,
   "player-stats": [...PLAYER_MODES],
+  player: [...PLAYER_MODES],
   onoff: ["summary", "four_factors", "shot_profile"],
   lineups: ["summary", "four_factors"],
   "game-logs": ["summary", "four_factors"],
@@ -144,6 +147,7 @@ const keysOf = (defaults: Record<string, string>) => Object.keys(queryFromSearch
 const DEFAULTS: Record<string, Record<string, string>> = {
   "team-ratings": queryFromSearch("il", {}, TEAM_QUERY_DEFAULTS),
   "player-stats": queryFromSearch("il", {}, PLAYER_QUERY_DEFAULTS),
+  player: queryFromSearch("il", {}, PLAYER_PAGE_QUERY_DEFAULTS),
   onoff: queryFromSearch("il", {}, onoffQueryDefaults("il")),
   // No min_poss default: without it (or auto) the minimum is automatic.
   lineups: { ...queryFromSearch("il", {}, LINEUP_QUERY_DEFAULTS), min_poss: "" },
@@ -155,6 +159,7 @@ const CONTEXT = keysOf({});
 const ROUTE_KEYS: Record<string, string[]> = {
   "team-ratings": keysOf(TEAM_QUERY_DEFAULTS),
   "player-stats": keysOf(PLAYER_QUERY_DEFAULTS),
+  player: keysOf(PLAYER_PAGE_QUERY_DEFAULTS),
   onoff: keysOf(onoffQueryDefaults("il")),
   lineups: [...new Set([...keysOf(LINEUP_QUERY_DEFAULTS), "auto"])],
   "game-logs": CONTEXT,
@@ -218,10 +223,36 @@ function operation(route: string) {
   };
 }
 
+/** The player page (no Ask tool): one person's every season, each ranked as
+ * the Player Stats table ranks it, with that season's On/Off rows. */
+function playerPageOperation() {
+  const op = operation("player");
+  return {
+    get: {
+      ...op.get,
+      operationId: "playerPage",
+      summary: "player page",
+      description:
+        "One player's page: every season he played in the league, newest first, each with his rows (a traded player's TOTAL first) ranked against that season's whole league exactly as the Player Stats table ranks them, and that season's On/Off summary and Four Factors rows (unavailable under clutch). person is the person key from Player Stats rows (.person_id). 404 for an unknown person.",
+      parameters: [
+        op.get.parameters[0],
+        { name: "person", in: "path", required: true, description: "The person key: a number, or s<season>-<identity> for a player with no person key.", schema: { type: "string" } as Schema },
+        ...op.get.parameters.slice(1),
+      ],
+      responses: {
+        ...op.get.responses,
+        200: { description: "{ person, mode, seasons: [{ season, scoped, rows, rankCounts, threshold, baseline, onoff }], meta }" },
+        404: error("No such player in this league."),
+      },
+    },
+  };
+}
+
 let cached: object | undefined;
 export function openApiSpec() {
   if (cached) return cached;
-  // Internal helpers (NOT_TOOLS, e.g. player-stat-filters) stay unpublished.
+  // Internal helpers (NOT_TOOLS, e.g. player-stat-filters) stay unpublished;
+  // the player page (also not a chat tool) is listed below by its own path.
   const routes = Object.values(TOOLS).flatMap((t) => (t.route ? [t.route] : []));
   cached = {
     openapi: "3.1.0",
@@ -235,6 +266,7 @@ export function openApiSpec() {
     servers: [{ url: "/" }],
     paths: {
       ...Object.fromEntries(routes.sort().map((r) => [`/api/v1/{league}/${r}`, operation(r)])),
+      "/api/v1/{league}/player/{person}": playerPageOperation(),
       "/api/v1/version": {
         get: {
           operationId: "version",

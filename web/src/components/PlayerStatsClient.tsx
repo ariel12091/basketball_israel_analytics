@@ -15,6 +15,7 @@ import {
   PLAYER_QUERY_DEFAULTS,
   playerStatsPath,
   queryDefaults,
+  SEASON_SCOPED_KEYS,
 } from "@/lib/tabQuery";
 import ui from "@/data/shinyUi.json";
 import { playerStatsPageOptions } from "@/lib/pageState/playerStats";
@@ -201,15 +202,7 @@ export default function PlayerStatsClient({
       onSeason={(season) =>
         set({
           season,
-          start: null,
-          end: null,
-          teams: null,
-          players: null,
-          opponents: null,
-          phase: null,
-          min_gn: null,
-          max_gn: null,
-          last_n: null,
+          ...Object.fromEntries(SEASON_SCOPED_KEYS.map((k) => [k, null])),
         })
       }
       views={[...PLAYER_MODES]}

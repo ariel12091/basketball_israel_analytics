@@ -1,0 +1,232 @@
+import { describe, expect, it, vi } from "vitest";
+import type { Row } from "../rules/gameLogs";
+import type { Identity } from "../rules/playerStatsTable";
+
+// One season's league population, built by the real playerPopulation() the
+// way playerStatsAnswer builds it, with each row's person slug.
+const SLUGS: Record<string, string> = {
+  "100": "5",
+  "300": "6",
+  "200": "s2027-200",
+  "400": "7",
+};
+const raw = (team: number, player: number, pts: number): Row => ({
+  team_id: team,
+  player_id: player,
+  team_name: `T${team}`,
+  Player: `P${player}`,
+  gp: 10,
+  minutes: 200,
+  poss_on_floor: 400 + pts,
+  pts,
+  fgm: pts / 2.5,
+  fga: pts / 1.2,
+  "3pm": 4,
+  "3pa": 12,
+  ftm: 10,
+  fta: 14,
+  ts_att: pts / 1.1,
+  usg_pct: 20,
+  reb: 30,
+  oreb: 10,
+  dreb: 20,
+  ast: pts / 4,
+  stl: 5,
+  blk: 3,
+  dfl: 4,
+  tov: 12,
+});
+const identity = (
+  team_id: number,
+  player_id: number,
+  identity_id: string,
+  display_name: string,
+): Identity => ({ team_id, player_id, identity_id, display_name });
+const SEASONS: Record<number, { raw: Row[]; identities: Identity[] }> = {
+  2027: {
+    raw: [
+      raw(1, 7, 150),
+      raw(1, 6, 90),
+      raw(2, 6, 60),
+      raw(2, 8, 120),
+      raw(3, 9, 40),
+    ],
+    identities: [
+      identity(1, 7, "100", "Alpha"),
+      identity(1, 6, "300", "Traded"),
+      identity(2, 6, "300", "Traded"),
+      identity(2, 8, "200", "Beta"),
+      identity(3, 9, "400", "Gamma"),
+    ],
+  },
+  2026: {
+    raw: [raw(2, 7, 80), raw(3, 9, 100)],
+    identities: [identity(2, 7, "100", "Alpha"), identity(3, 9, "400", "Gamma")],
+  },
+};
+
+const statsCalls: string[] = [];
+const onoffCalls: string[] = [];
+vi.mock("./playerStatsRepo", async () => {
+  const { playerPopulation } = await import("../rules/playerStatsTable");
+  return {
+    playerStatsAnswer: async (_league: string, s: URLSearchParams) => {
+      statsCalls.push(s.toString());
+      const season = SEASONS[Number(s.get("season"))];
+      const rows = playerPopulation(season.raw, season.identities).map(
+        (r): Row => ({
+          ...r,
+          ".person_id": SLUGS[String(r[".identity_id"])] ?? null,
+        }),
+      );
+      return {
+        rows,
+        identities: season.identities,
+        players: [],
+        meta: { version: "v1", population: "league" },
+      };
+    },
+  };
+});
+vi.mock("./onoffApi", () => ({
+  onoffAnswer: async (_league: string, s: URLSearchParams) => {
+    onoffCalls.push(s.toString());
+    return {
+      rows: [
+        { team_id: 1, player_id: 7, off_on_poss: 300, view: s.get("view") ?? "summary" },
+        { team_id: 2, player_id: 8, off_on_poss: 200, view: s.get("view") ?? "summary" },
+      ],
+      league3p: null,
+      meta: { version: "v1" },
+    };
+  },
+}));
+vi.mock("./personKeys", () => ({
+  readPersonKeys: async () => new Map(),
+  readPersonSeasons: async (
+    _q: unknown,
+    _league: string,
+    ref: { kind: string; id?: number },
+  ) =>
+    ref.kind === "person" && ref.id === 5
+      ? [
+          { season: 2027, identities: ["100"] },
+          { season: 2026, identities: ["100"] },
+        ]
+      : ref.kind === "person" && ref.id === 6
+        ? [{ season: 2027, identities: ["300"] }]
+        : [],
+}));
+vi.mock("./db", async (original) => ({
+  ...(await original<typeof import("./db")>()),
+  withSnapshot: async (_d: unknown, fn: (q: unknown) => Promise<unknown>) =>
+    fn(async () => []),
+}));
+vi.mock("./playerNames", async (original) => ({
+  ...(await original<typeof import("./playerNames")>()),
+  readPlayerNames: async () =>
+    new Map([
+      ["1:7", { en: "Alpha", he: "אלפא", height: 2.01, position: "F", photo: "a.png" }],
+    ]),
+}));
+vi.mock("./dataVersion", async (original) => ({
+  ...(await original<typeof import("./dataVersion")>()),
+  requestedVersion: () => undefined,
+  currentDataVersion: async () => "v1",
+}));
+
+const page = async (slug: string, q: string) =>
+  (await import("./playerPageRepo")).playerPageAnswer(
+    "il",
+    slug,
+    new URLSearchParams(q),
+  );
+
+describe("playerPageAnswer", () => {
+  it("season-scoped keys only on the origin season", async () => {
+    statsCalls.length = 0;
+    const a = await page("5", "last_n=5&from=2027&view=Per Game");
+    const call = (season: number) =>
+      statsCalls.find((c) => new URLSearchParams(c).get("season") === String(season))!;
+    expect(new URLSearchParams(call(2027)).get("last_n")).toBe("5");
+    expect(new URLSearchParams(call(2026)).get("last_n")).toBeNull();
+    // `from` is the page's own key: it never reaches the table's cache key.
+    for (const c of statsCalls) expect(new URLSearchParams(c).has("from")).toBe(false);
+    expect(a.seasons.map((s) => s.season)).toEqual([2027, 2026]);
+    expect(a.seasons[0].scoped).toEqual({ last_n: "5" });
+    expect(a.seasons[1].scoped).toEqual({});
+    expect(a.mode).toBe("Per Game");
+    expect(a.person).toMatchObject({
+      slug: "5",
+      name: "Alpha",
+      nameHe: "אלפא",
+      photo: "a.png",
+      heightM: 2.01,
+      position: "F",
+    });
+    expect(a.seasons[0].onoff).toMatchObject({
+      summary: { team_id: 1, player_id: 7, view: "summary" },
+      fourFactors: { team_id: 1, player_id: 7, view: "four_factors" },
+    });
+    // 2026: On/Off has no row for (2, 7): null, not an error.
+    expect(a.seasons[1].onoff).toEqual({ summary: null, fourFactors: null });
+    expect(typeof a.seasons[0].baseline).toBe("number");
+    expect(a.seasons[0].rankCounts.PTS).toBeGreaterThan(0);
+  });
+
+  it("traded player: headline is TOTAL", async () => {
+    const a = await page("6", "season=2027");
+    const rows = a.seasons[0].rows;
+    expect(rows).toHaveLength(3);
+    expect(rows[0].is_multi_team_total).toBe(true);
+    expect(rows.slice(1).map((r) => r.team_id).sort()).toEqual([1, 2]);
+  });
+
+  it("values equal the table", async () => {
+    const { playerStatsPageAnswer } = await import("./pageAnswers");
+    const a = await page("5", "from=2027&last_n=5");
+    const table = await playerStatsPageAnswer(
+      "il",
+      new URLSearchParams("season=2027&last_n=5&players=1:7&show_ineligible=true"),
+    );
+    expect(table.rows).toHaveLength(1);
+    expect(a.seasons[0].rows).toEqual(table.rows);
+    expect(Object.keys(a.seasons[0].rows[0])).toEqual(
+      expect.arrayContaining(["pr_PTS", "rk_PTS"]),
+    );
+  });
+
+  it("clutch: onoff unavailable", async () => {
+    onoffCalls.length = 0;
+    const a = await page("5", "clutch=true");
+    for (const s of a.seasons) expect(s.onoff).toEqual({ unavailable: "clutch" });
+    expect(onoffCalls).toEqual([]);
+  });
+
+  it("unknown slug", async () => {
+    await expect(page("abc", "")).rejects.toMatchObject({ status: 404 });
+    // A well-formed slug with no seasons is unknown too.
+    await expect(page("999", "")).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("a season with no rows under the filters stays, with no rows", async () => {
+    const a = await page("6", "season=2027&from=2027&start=2026-06-01&end=2026-06-02");
+    expect(a.seasons).toHaveLength(1);
+    // The mock ignores dates; the season itself is kept whatever rows return.
+    expect(a.seasons[0].scoped).toEqual({ start: "2026-06-01", end: "2026-06-02" });
+  });
+});
+
+describe("playerPagePath", () => {
+  it("carries the query and the origin season", async () => {
+    const { playerPagePath } = await import("../lib/tabQuery");
+    expect(
+      playerPagePath(
+        "il",
+        "5",
+        { season: "2027", last_n: "5", view: "Per Game", clutch: "false", teams: "" },
+        "2027",
+      ),
+    ).toBe("/il/players/5?season=2027&last_n=5&from=2027");
+  });
+});
