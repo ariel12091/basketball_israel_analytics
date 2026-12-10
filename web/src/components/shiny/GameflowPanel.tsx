@@ -1,4 +1,5 @@
 "use client";
+import { GameflowWpa, TopPlayerLine } from "./GameflowWpa";
 import Image from "next/image";
 import {
   Fragment,
@@ -1554,6 +1555,8 @@ function GameflowDetails({
           )}
         </div>
       )}
+      {/* Nothing selected: who moved the result, above the top lineups. */}
+      {top && <GameflowWpa data={data} />}
       {groups.length > 0 && (
         <section
           className="ibpl-ribbon-detail ibpl-ribbon-shared-lineups"
@@ -1868,6 +1871,7 @@ export function GameflowSurface({
           {data?.meta.gameDate && (
             <span className="gf-title-date">{gameDateLabel(data.meta.gameDate)}</span>
           )}
+          {data && <TopPlayerLine data={data} />}
         </div>
       </div>
       <div className="ibpl-ribbon-inline-result">{content}</div>

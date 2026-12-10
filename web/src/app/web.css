@@ -564,6 +564,19 @@ a.ibpl-gameflow-back { text-decoration: none; }
   .gf-title-pts { display: block; grid-column: 3; color: var(--ibpl-text); font-family: var(--ibpl-font-mono); font-variant-numeric: tabular-nums; text-align: right; }
 }
 .gf-title-date { color: var(--ibpl-text-muted); font-size: 0.78rem; }
+/* Player WPA (GameflowWpa.tsx): the title line and the ranked list. */
+.gf-title-top { font-size: 0.82rem; color: var(--ibpl-text-muted); }
+.gf-title-top b { color: var(--gf-own, var(--ibpl-accent)); }
+.gf-title-top b.is-opp { color: var(--gf-opp, var(--ibpl-text)); }
+.gf-wpa-list { list-style: none; margin: 0; padding: 0; }
+.gf-wpa-row { display: grid; grid-template-columns: 10px 1fr auto; column-gap: 8px; align-items: baseline; padding: 3px 0; border-top: 1px solid var(--ibpl-border, rgba(127,127,127,.2)); }
+.gf-wpa-row:first-child { border-top: 0; }
+.gf-wpa-dot { width: 8px; height: 8px; border-radius: 50%; align-self: center; background: var(--gf-own, var(--ibpl-accent)); }
+.gf-wpa-dot.is-opp { background: var(--gf-opp, var(--ibpl-text-muted)); }
+.gf-wpa-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gf-wpa-val { font-family: var(--ibpl-font-mono); font-variant-numeric: tabular-nums; }
+.gf-wpa-why { grid-column: 2 / 4; font-size: 0.75rem; color: var(--ibpl-text-muted); }
+.gf-wpa-note { margin: 6px 0 0; }
 @media (min-width: 768px) {
   .ibpl-react-gameflow-panel .ibpl-ribbon-inline-head { display: grid; grid-template-columns: 1fr auto 1fr; }
   .ibpl-react-gameflow-panel .ibpl-ribbon-inline-head > :first-child:not(.gf-title) { justify-self: start; }
