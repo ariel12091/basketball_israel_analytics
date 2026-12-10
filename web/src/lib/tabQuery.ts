@@ -176,6 +176,7 @@ export const PLAYER_QUERY_DEFAULTS = {
   ...TEAM_QUERY_DEFAULTS,
   view: "Per Game",
   cols: "main",
+  ranks: "",
   players: "",
   min_gp: "1",
   show_ineligible: "false",
@@ -185,6 +186,7 @@ export function playerStatsPath(league: League, query: Query): string {
   for (const k of [
     "view",
     "cols",
+    "ranks",
     "team",
     "stats",
     "own_starters",

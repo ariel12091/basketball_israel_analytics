@@ -204,6 +204,39 @@ for (const league of ["il", "euroleague", "eurocup"] as const)
     await expect(page.locator('th[data-column="base_min_pg"]')).toHaveCount(0);
   });
 
+test("Player Stats ranks switch shows positions", async ({ page }) => {
+  const { answer } = loadPlayer("il_per_game.json");
+  await page.route("**/api/v1/**", (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith("/version"))
+      return route.fulfill({
+        json: { leagues: [{ league: "il", version: answer.meta.version }] },
+      });
+    return route.fulfill({ json: answer });
+  });
+  await page.goto("/il/player-stats?season=2026");
+  await expect(page.locator(".dataTables_info")).toContainText("entries");
+  await expect(page.locator(".ps-rank")).toHaveCount(0);
+  await page
+    .getByRole("group", { name: "Ranks" })
+    .getByRole("button", { name: "Ranks", exact: true })
+    .click();
+  await expect
+    .poll(() => new URL(page.url()).searchParams.get("ranks"))
+    .toBe("1");
+  const col = await page
+    .locator(".ibpl-dt-scroll thead th")
+    .evaluateAll((ths) => ths.findIndex((th) => th.getAttribute("data-column") === "pts"));
+  await expect(
+    page
+      .locator(".ibpl-dt-scroll tbody tr")
+      .first()
+      .locator("td")
+      .nth(col)
+      .locator(".ps-rank"),
+  ).toHaveText(/^\d+(st|nd|rd|th)$/);
+});
+
 for (const league of ["il", "euroleague", "eurocup"] as const)
   test(`Player Stats column views ${league}`, async ({ page }) => {
     const { answer } = loadPlayer(`${league}_per_game.json`);

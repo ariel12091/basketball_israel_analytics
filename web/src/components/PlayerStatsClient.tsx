@@ -104,6 +104,7 @@ export default function PlayerStatsClient({
       // Clearing filters keeps the column view (user 2026-11-17); the mode
       // still resets, as Shiny's Reset Filters did.
       cols: query.cols,
+      ranks: query.ranks,
     });
   const chips = contextChips({
     p: "ts",
@@ -138,7 +139,8 @@ export default function PlayerStatsClient({
       />,
     );
   const onMode = (view: string) => set({ view });
-  const columnView = parsePlayerColumnView(query.cols);
+  const columnView = parsePlayerColumnView(query.cols),
+    ranks = query.ranks === "1";
   const introBlocks = (ui.playerStats.blocks as Block[]).filter(
     (b) => !euro || b.kind !== "example",
   );
@@ -279,6 +281,17 @@ export default function PlayerStatsClient({
               value={mode}
               onChange={onMode}
             />
+            <div className="ibpl-pill-switch" role="group" aria-label="Ranks">
+              <button
+                type="button"
+                aria-pressed={ranks}
+                title="Show each value's league position"
+                className={`btn btn-sm ${ranks ? "btn-warning" : "btn-outline-secondary"}`}
+                onClick={() => set({ ranks: ranks ? null : "1" })}
+              >
+                Ranks
+              </button>
+            </div>
           </div>
           <ChipsRow
             p="ts"
@@ -347,6 +360,13 @@ export default function PlayerStatsClient({
               total possessions).
             </div>
           )}
+          {ranks && data && (
+            <p className="ps-rank-hint" role="note">
+              Ranks: league position among{" "}
+              {(result.rankCounts.PTS ?? 0).toLocaleString("en-US")} ranked
+              players
+            </p>
+          )}
           <OutputArea
             id="ts_table"
             loading={loading}
@@ -368,6 +388,7 @@ export default function PlayerStatsClient({
                 league={league}
                 mode={mode}
                 columnView={columnView}
+                ranks={ranks}
               />
             ) : (
               <p role="status">Loading Player Stats…</p>

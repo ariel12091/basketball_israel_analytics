@@ -5,11 +5,13 @@ import {
   PLAYER_LABELS,
   PLAYER_SOFT_HEAT,
   playerPr,
+  playerRk,
   playerViewColumns,
   type PlayerColumnView,
   type PlayerMode,
 } from "@/rules/playerStatsTable";
-import DataTable, { formatNumber, heat, type Column } from "./DataTable";
+import { ordinal } from "@/rules/playerPerson";
+import DataTable,{ formatNumber, heat, type Column } from "./DataTable";
 import ColumnsMenu from "./ColumnsMenu";
 import { useStoredList } from "@/lib/storedList";
 const EMPTY: string[] = [];
@@ -42,12 +44,15 @@ export default function PlayerStatsTable({
   league,
   mode,
   columnView = "All",
+  ranks = false,
 }: {
   rows: Row[];
   league: League;
   mode: PlayerMode;
   /** Which column set shows; the full table when omitted. */
   columnView?: PlayerColumnView;
+  /** Show each ranked value's league position beneath it. */
+  ranks?: boolean;
 }) {
   const key =
     league === "il"
@@ -70,8 +75,17 @@ export default function PlayerStatsTable({
       descFirst: false,
       render: (r) => {
         const text = formatNumber(r[id], id === "gp" ? 0 : 1);
+        const rk = ranked && ranks ? r[playerRk(label)] : null;
         return {
-          node: text,
+          node:
+            typeof rk === "number" ? (
+              <>
+                {text}
+                <span className="ps-rank">{ordinal(rk)}</span>
+              </>
+            ) : (
+              text
+            ),
           text,
           className: PLAYER_SOFT_HEAT.has(id) ? "ibpl-heat-soft" : undefined,
           bg:
