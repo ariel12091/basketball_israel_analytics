@@ -1,0 +1,92 @@
+library(testthat)
+
+# Player WPA (docs/shared_definitions.md, "Player WPA"): player_wpa_plays()
+# credits each play's win-chance swing, player_wpa() sums it per player. Each
+# team's credits must add up to its result minus 0.5, the sums must equal the
+# plays, and the walk must agree with game_win_probability() where both price
+# the same moment. Current season nightly, every season weekly.
+
+skip_if_not(identical(Sys.getenv("RUN_DB_TESTS"), "1"))
+skip_if_not_installed("DBI")
+skip_if_not_installed("RPostgres")
+
+pg_env <- c("PG_HOST", "PG_PORT", "PG_DB", "PG_USER", "PG_PASS")
+missing_env <- pg_env[!nzchar(Sys.getenv(pg_env))]
+if (length(missing_env)) skip(paste("Missing DB env:", paste(missing_env, collapse = ", ")))
+
+con <- db_test_connect(
+  RPostgres::Postgres(),
+  host = Sys.getenv("PG_HOST"),
+  port = as.integer(Sys.getenv("PG_PORT")),
+  dbname = Sys.getenv("PG_DB"),
+  user = Sys.getenv("PG_USER"),
+  password = Sys.getenv("PG_PASS"),
+  sslmode = Sys.getenv("PG_SSLMODE", unset = "require"),
+  bigint = "numeric"
+)
+on.exit(DBI::dbDisconnect(con), add = TRUE)
+q <- function(sql, params = NULL) DBI::dbGetQuery(con, sql, params = params)
+
+# Home team and result of each game in scope, per league.
+wpa_games <- function(lg) {
+  if (lg == "il") {
+    seasons <- db_test_seasons()
+    q(sprintf("SELECT game_id, team_id AS home_id, has_won AS home_won FROM basketball_test.final_schedule_mv
+               WHERE is_home AND game_year IN (%s) ORDER BY game_id", paste(seasons, collapse = ",")))
+  } else {
+    seasons <- db_test_euro_seasons()
+    q(sprintf("SELECT game_id, team_id AS home_id, has_won AS home_won FROM euroleague.final_schedule
+               WHERE is_home AND game_year IN (%s) ORDER BY game_id", paste(seasons, collapse = ",")))
+  }
+}
+plays <- function(lg, g) q("SELECT * FROM basketball_test.player_wpa_plays($1::text, $2::int4)", list(lg, g))
+totals <- function(lg, g) q("SELECT * FROM basketball_test.player_wpa($1::text, $2::int4)", list(lg, g))
+
+for (lg in c("il", "euro")) {
+  gs <- wpa_games(lg)
+  # The Israeli play-by-play of 14 known games does not reach the official score.
+  known_short <- if (lg == "il") 14L else 0L
+
+  test_that(paste(lg, "player_wpa sums to each team's result"), {
+    skip_if(nrow(gs) == 0, "no games in scope")
+    misses <- 0L
+    for (i in seq_len(nrow(gs))) {
+      t <- totals(lg, gs$game_id[i]); if (!nrow(t)) next
+      won <- as.numeric(gs$home_won[i])
+      home <- sum(t$wpa[t$team_id == gs$home_id[i]]); away <- sum(t$wpa[t$team_id != gs$home_id[i]])
+      if (abs(home - (won - 0.5)) > 1e-9 || abs(away - (0.5 - won)) > 1e-9) misses <- misses + 1L
+    }
+    expect_lte(misses, known_short)
+  })
+
+  test_that(paste(lg, "player_wpa equals the sum of player_wpa_plays"), {
+    skip_if(nrow(gs) == 0, "no games in scope")
+    set.seed(11)
+    for (g in sample(gs$game_id, min(5L, nrow(gs)))) {
+      p <- plays(lg, g); t <- totals(lg, g)
+      key <- function(d) paste(d$team_id, ifelse(is.na(d$player_id), "-", d$player_id), d$line)
+      s <- tapply(p$wpa, key(p), sum)
+      expect_equal(sort(names(s)), sort(key(t)))
+      expect_lt(max(abs(s[key(t)] - t$wpa)), 1e-12)
+    }
+  })
+
+  test_that(paste(lg, "player_wpa_plays agrees with game_win_probability at period starts"), {
+    skip_if(nrow(gs) == 0, "no games in scope")
+    # At each period's first possession both price the same state: the score
+    # before it, the ball with that possession's team, the period's full time.
+    set.seed(12)
+    for (i in sample(seq_len(nrow(gs)), min(5L, nrow(gs)))) {
+      g <- gs$game_id[i]; p <- plays(lg, g); if (!nrow(p)) next
+      w <- q("SELECT DISTINCT ON (period) period, home_win_probability AS v FROM basketball_test.game_win_probability($1, $2)
+               WHERE NOT is_final ORDER BY period, possession_no", list(lg, g))
+      h <- p[p$team_id == gs$home_id[i], ]
+      first <- tapply(p$seq, p$period, min)
+      walk <- vapply(w$period, function(per) {
+        s0 <- first[[as.character(per)]]
+        0.5 + sum(h$wpa[h$seq < s0]) + sum(h$wpa[h$seq == s0 & h$line == "period_start"])
+      }, numeric(1))
+      expect_lt(max(abs(walk - w$v)), 1e-9)
+    }
+  })
+}

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { readWinProb, WIN_PROB_TIMEOUT_MS } from "./winProbRepo";
+import { readWinProb, readPlayerWpa, WIN_PROB_TIMEOUT_MS } from "./winProbRepo";
+import { DeadlineError } from "./db";
 import type { Query } from "./db";
 
 // A fake snapshot query: records every statement, and fails the
@@ -8,7 +9,7 @@ function fake(fail?: Error) {
   const seen: string[] = [];
   const q = (async (sql: string, params: unknown[]) => {
     seen.push(params.length ? `${sql} ${JSON.stringify(params)}` : sql);
-    if (sql.includes("game_win_probability")) {
+    if (sql.includes("game_win_probability") || sql.includes("player_wpa(")) {
       if (fail) throw fail;
       return [{ possession_no: 1 }];
     }
@@ -35,5 +36,25 @@ describe("readWinProb", () => {
   });
   it("keeps the timeout well inside the request's SQL budget", () => {
     expect(WIN_PROB_TIMEOUT_MS).toBeLessThanOrEqual(5000);
+  });
+});
+
+describe("readPlayerWpa", () => {
+  it("reads player_wpa() in its own savepoint under the short timeout", async () => {
+    const { q, seen } = fake();
+    expect(await readPlayerWpa(q, "il", 466)).toEqual([{ possession_no: 1 }]);
+    expect(seen[0]).toBe("SAVEPOINT player_wpa");
+    expect(seen[1]).toBe(`SET LOCAL statement_timeout = '${WIN_PROB_TIMEOUT_MS}ms'`);
+    expect(seen[2]).toContain('basketball_test.player_wpa($1::text, $2::int4) ["il",466]');
+    expect(seen[3]).toBe("ROLLBACK TO SAVEPOINT player_wpa");
+  });
+  it("returns no rows on a SQL error without failing the page", async () => {
+    const { q, seen } = fake(Object.assign(new Error("function does not exist"), { code: "42883" }));
+    expect(await readPlayerWpa(q, "euro", 1147)).toEqual([]);
+    expect(seen.at(-1)).toBe("ROLLBACK TO SAVEPOINT player_wpa");
+  });
+  it("still fails the request when its deadline has passed", async () => {
+    const { q } = fake(new DeadlineError());
+    await expect(readPlayerWpa(q, "il", 466)).rejects.toBeInstanceOf(DeadlineError);
   });
 });

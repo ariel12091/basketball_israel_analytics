@@ -43,7 +43,12 @@ israeli_app_routines(routine_name) AS (
     ('get_player_traditional_from_games'),
     ('get_player_traditional_custom_clutch'),
     ('win_prob_states'),
-    ('game_win_probability')
+    ('game_win_probability'),
+    ('win_prob_mu'),
+    ('win_prob_value'),
+    ('wpa_state_value'),
+    ('player_wpa_plays'),
+    ('player_wpa')
 ),
 -- The EuroLeague refresh_* publication functions are excluded on purpose:
 -- they mutate the schema and must not be executable by the app role.

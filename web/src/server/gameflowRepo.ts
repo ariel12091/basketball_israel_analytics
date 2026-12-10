@@ -7,7 +7,7 @@ import { Deadline, withSnapshot } from "./db";
 import { ParamError } from "./api";
 import { readVersion } from "./gameLogsRepo";
 import { VersionedCache } from "./versionedCache";
-import { readWinProb } from "./winProbRepo";
+import { readPlayerWpa, readWinProb } from "./winProbRepo";
 import { ownerName, readPlayerNames } from "./playerNames";
 import { readTeamIdentity } from "./teamIdentity";
 import { applyTeamNamesHe, readTeamNamesHe, teamNameHe } from "./teamNames";
@@ -40,6 +40,8 @@ async function read(league: League, game: number, team: number) {
     // Win probability after every possession (winProbRepo.ts): a slow or
     // failing read costs only the win chances.
     raw.win_prob = await readWinProb(q, euro ? "euro" : "il", game);
+    // Each player's win probability added (player_wpa()), read the same way.
+    const playerWpa = await readPlayerWpa(q, euro ? "euro" : "il", game);
     // Names follow the display-name owner (D27); where it has none (a reused
     // provider id) the lane keeps this game's roster spelling. Twin:
     // fetch_stint_ribbon() in global.R.
@@ -71,7 +73,7 @@ async function read(league: League, game: number, team: number) {
       ownTeam = String(meta.team_name ?? "Own"),
       oppTeam = String(meta.opp_team_name ?? "Opponent");
     // Runs and player ratings, once, for the page and the API/chat alike.
-    const summary = gameflowSummary(model, { own: ownTeam, opp: oppTeam });
+    const summary = gameflowSummary(model, { own: ownTeam, opp: oppTeam }, playerWpa, team);
     // Each club's colours and logo (catalogue rows): Gameflow draws each side
     // in its own club's colours.
     const oppId = Number(meta.opp_team_id),
@@ -84,6 +86,8 @@ async function read(league: League, game: number, team: number) {
     return {
       ...model,
       runs: summary.runs,
+      wpaUnassigned: summary.wpaUnassigned,
+      topPlayer: summary.topPlayer,
       players: applyTeamNamesHe(
         summary.players.map((p) => {
           const he = hebrew.get(`${p.side}:${p.player_key}`);
