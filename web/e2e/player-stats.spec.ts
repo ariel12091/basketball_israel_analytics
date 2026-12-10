@@ -97,13 +97,15 @@ for (const league of ["il", "euroleague", "eurocup"] as const)
     const canonical =
       answer.identities.find((r) => `${r.team_id}:${r.player_id}` === key)
         ?.display_name ?? String(player.player_name);
-    await page.locator("#ts_players-selectized").fill(canonical);
-    // Keep the actual selected team-player key: a canonical name may have two teams.
-    await page.getByRole("option").first().click();
-    await expect
-      .poll(() => new URL(page.url()).searchParams.get("players"))
-      .not.toBeNull();
-    const selected = new URL(page.url()).searchParams.get("players")!;
+    // No Players dropdown since 2026-12-10 (the search box replaced it); a
+    // `players` link still narrows the table and names the player in its chip.
+    await page.goto(
+      `/${league}/player-stats?season=${league === "il" ? 2026 : 2025}&players=${key}`,
+    );
+    await expect(
+      page.getByText(canonical, { exact: false }).first(),
+    ).toBeVisible();
+    const selected = key;
     const narrowed = playerDisplay(answer.rows, answer.identities, {
       mode: "Per Game",
       players: [selected],
@@ -204,6 +206,42 @@ for (const league of ["il", "euroleague", "eurocup"] as const)
     await expect(page.locator('th[data-column="base_min_pg"]')).toHaveCount(0);
   });
 
+test("Player Stats ranks switch shows positions", async ({ page }) => {
+  const { answer } = loadPlayer("il_per_game.json");
+  await page.route("**/api/v1/**", (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith("/version"))
+      return route.fulfill({
+        json: { leagues: [{ league: "il", version: answer.meta.version }] },
+      });
+    return route.fulfill({ json: answer });
+  });
+  await page.goto("/il/player-stats?season=2026");
+  await expect(page.locator(".dataTables_info")).toContainText("entries");
+  await expect(page.locator(".ps-rank")).toHaveCount(0);
+  await page
+    .getByRole("group", { name: "Ranks" })
+    .getByRole("button", { name: "Ranks", exact: true })
+    .click();
+  await expect
+    .poll(() => new URL(page.url()).searchParams.get("ranks"))
+    .toBe("1");
+  const col = await page
+    .locator(".ibpl-dt-scroll thead th")
+    .evaluateAll((ths) =>
+      ths.findIndex((th) => th.getAttribute("data-column") === "pts"),
+    );
+  await expect(
+    page
+      .locator(".ibpl-dt-scroll tbody tr")
+      .first()
+      .locator("td")
+      .nth(col)
+      .locator(".ps-rank"),
+    // ", rank " is the screen-reader separator (visually hidden).
+  ).toHaveText(/^, rank \d+(st|nd|rd|th)$/);
+});
+
 for (const league of ["il", "euroleague", "eurocup"] as const)
   test(`Player Stats column views ${league}`, async ({ page }) => {
     const { answer } = loadPlayer(`${league}_per_game.json`);
@@ -278,3 +316,71 @@ for (const league of ["il", "euroleague", "eurocup"] as const)
       ),
     ).toBe(true);
   });
+
+// Player search and name links (2026-12-10). Rendering and navigation only:
+// the stubbed answers carry made-up person keys; matching is unit tested
+// (src/rules/playerPerson.test.ts).
+async function stubPlayers(page: Page) {
+  const { answer } = loadPlayer("il_per_game.json");
+  const rows = (answer.rows as Record<string, unknown>[]).map(
+    (r, i): Record<string, unknown> => ({
+      ...r,
+      ".person_id": String(1000 + i),
+    }),
+  );
+  const surname = String(rows[0].Player).trim().split(/\s+/).pop()!;
+  await page.route("**/api/v1/**", (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith("/version"))
+      return route.fulfill({
+        json: { leagues: [{ league: "il", version: answer.meta.version }] },
+      });
+    if (url.pathname.endsWith("/player-search"))
+      return route.fulfill({
+        json: {
+          players: [
+            {
+              slug: "1000",
+              name: String(rows[0].Player),
+              nameHe: null,
+              team: "T",
+              logo: null,
+            },
+          ],
+          meta: { version: answer.meta.version },
+        },
+      });
+    if (url.pathname.includes("/player/"))
+      return route.fulfill({
+        status: 404,
+        json: { error: "stub", param: "person" },
+      });
+    return route.fulfill({ json: { ...answer, rows } });
+  });
+  return { surname, first: String(rows[0].Player) };
+}
+test("Player Stats search: three letters of a surname and Enter open the player's page", async ({
+  page,
+}) => {
+  const { surname } = await stubPlayers(page);
+  await page.goto("/il/player-stats?season=2026");
+  await expect(page.locator(".dataTables_info")).toContainText("entries");
+  const box = page.getByRole("combobox", { name: "Find a player" });
+  await box.fill(surname.slice(0, 3));
+  await expect(page.getByRole("option").first()).toBeVisible();
+  await box.press("Enter");
+  await expect(page).toHaveURL(/\/il\/players\/1000\?/);
+});
+test("Player Stats: a Player cell links to the page with the table's season and from", async ({
+  page,
+}) => {
+  const { first } = await stubPlayers(page);
+  await page.goto("/il/player-stats?season=2026&last_n=5");
+  await expect(page.locator(".dataTables_info")).toContainText("entries");
+  await page.getByRole("link", { name: first, exact: true }).first().click();
+  await expect(page).toHaveURL(/\/il\/players\//);
+  const q = new URL(page.url()).searchParams;
+  expect(q.get("season")).toBe("2026");
+  expect(q.get("from")).toBe("2026");
+  expect(q.get("last_n")).toBe("5");
+});

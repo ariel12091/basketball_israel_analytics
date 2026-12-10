@@ -2461,6 +2461,8 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
    when the row is too narrow (phones). */
 .ps-views-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; }
 .ps-views-row .view-tabs { flex: 1 1 280px; min-width: 0; }
+.ps-rank { display: block; font-size: 0.68rem; line-height: 1; color: var(--ibpl-text-dim); }
+.ps-rank-hint { margin: 0 0 6px; font-size: 0.82rem; color: var(--ibpl-text-dim); }
 .ibpl-pill-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 8px; }
 .ibpl-pill-switch .btn { border-radius: 20px; }
 /* Opponent strength (2026-11-22): one filter; its N and metric rest greyed out while it is off. */
@@ -2503,3 +2505,67 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
 .filter-drawer { scrollbar-width: auto; scrollbar-color: rgba(var(--ibpl-accent-rgb), 0.7) transparent; scrollbar-gutter: stable; }
 /* After the sticky heads it switches off (the same specificity, later wins). */
 @media (prefers-reduced-motion: reduce) { .ibpl-topbar, .ibpl-pages, .cmp-heads, .gf-m-head, .gf-m-panel, .ibpl-ask-fab, .ibpl-drawer-layout .chips-row .chips-drawer-toggle { transition: none; } }
+/* Player page (design 2026-12-10). Mobile first: one column of sections;
+   the stat groups sit side by side from 768 px. The season table is the only
+   thing that may scroll sideways, inside its own wrapper. */
+.pp-page { max-width: 1200px; }
+.pp-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 16px; margin: 4px 0 10px; }
+.pp-photo { flex: none; width: 64px; height: 64px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: var(--ibpl-surface); border: 1px solid var(--ibpl-border); color: var(--ibpl-text-dim); font-size: 2rem; }
+.pp-photo-img { width: 64px; height: 64px; object-fit: cover; }
+.pp-id { flex: 1 1 220px; min-width: 0; }
+.pp-name { margin: 0; font-size: 1.5rem; line-height: 1.2; overflow-wrap: anywhere; }
+.pp-name-he { margin: 2px 0 0; color: var(--ibpl-text-muted); text-align: start; }
+.pp-teams { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; margin: 6px 0 0; padding: 0; }
+.pp-teams li { display: inline-flex; align-items: center; gap: 6px; }
+.pp-facts { margin: 4px 0 0; color: var(--ibpl-text-muted); font-size: 0.9rem; }
+.pp-back { display: inline-block; margin-top: 6px; color: var(--ibpl-accent); text-decoration: underline; text-decoration-color: rgba(var(--ibpl-accent-rgb), 0.4); text-underline-offset: 3px; }
+.pp-back::before { content: "\2039\00A0"; }
+.pp-search { flex: 1 1 100%; }
+.pp-controls { margin-bottom: 2px; }
+.pp-section { margin: 18px 0 8px; }
+.pp-title { margin: 0 0 8px; font-size: 1.15rem; }
+.pp-sub, .pp-note { margin: 0 0 8px; font-size: 0.85rem; color: var(--ibpl-text-dim); }
+.pp-groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px 24px; }
+@media (min-width: 768px) { .pp-groups { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); } }
+.pp-group { min-width: 0; }
+.pp-group-title { margin: 0 0 4px; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ibpl-text-muted); }
+.pp-stats, .pp-oo-lines { list-style: none; margin: 0; padding: 0; }
+.pp-stat, .pp-oo-line { display: grid; grid-template-columns: 4.2em 3.6em minmax(0, 1fr) 6.5em; align-items: center; gap: 8px; padding: 3px 0; font-variant-numeric: tabular-nums; }
+.pp-oo-line { grid-template-columns: 4.2em 4.5em minmax(0, 1fr); }
+.pp-stat-label { color: var(--ibpl-text-muted); font-size: 0.85rem; }
+.pp-stat-value { text-align: end; font-weight: 600; }
+.pp-bar-track { position: relative; height: 10px; border-radius: 5px; background: var(--ibpl-surface); border: 1px solid var(--ibpl-border); overflow: hidden; }
+.pp-bar { position: absolute; inset: 0 auto 0 0; border-radius: 5px; }
+.pp-stat-rank { font-size: 0.78rem; color: var(--ibpl-text-dim); white-space: nowrap; }
+.pp-oo-value { justify-self: start; min-width: 4em; padding: 1px 6px; border-radius: 4px; text-align: end; font-weight: 600; }
+.pp-oo-team + .pp-oo-team { margin-top: 14px; }
+.pp-oo-net { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 8px; }
+.pp-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.pp-tag { padding: 1px 8px; border-radius: 20px; font-size: 0.78rem; border: 1px solid rgba(var(--ibpl-accent-rgb), 0.6); color: var(--ibpl-accent); }
+.pp-seasons-scroll { max-width: 100%; overflow-x: auto; }
+.pp-seasons { border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 0.88rem; }
+.pp-seasons th, .pp-seasons td { padding: 4px 8px; text-align: end; white-space: nowrap; border-bottom: 1px solid var(--ibpl-border); vertical-align: top; }
+.pp-seasons thead th { color: var(--ibpl-text-muted); font-weight: 600; }
+.pp-seasons th[scope="row"], .pp-seasons td:nth-child(2), .pp-seasons thead th:nth-child(-n + 2) { text-align: start; }
+.pp-seasons tbody tr { cursor: pointer; }
+.pp-seasons tbody tr:hover { background: var(--ibpl-surface-hover); }
+.pp-seasons tr.is-selected > th[scope="row"] { box-shadow: inset 3px 0 0 var(--ibpl-accent); }
+.pp-season-btn { padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: var(--ibpl-accent); text-decoration: underline; text-decoration-color: rgba(var(--ibpl-accent-rgb), 0.4); text-underline-offset: 3px; cursor: pointer; }
+.pp-season-btn[aria-pressed="true"] { text-decoration: none; }
+.pp-scope-chip { display: block; width: max-content; margin-top: 4px; font-size: 0.72rem; }
+
+/* Player search: an inline listbox under the input (no pop-up). */
+.ibpl-psearch { position: relative; max-width: 420px; margin: 0 0 10px; }
+.ibpl-psearch-label { display: block; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ibpl-text-muted); margin-bottom: 2px; }
+.ibpl-psearch-note { margin: 4px 0 0; font-size: 0.85rem; color: var(--ibpl-text-dim); }
+.ibpl-psearch-list { list-style: none; margin: 2px 0 0; padding: 4px 0; background: var(--ibpl-surface); border: 1px solid var(--ibpl-border); border-radius: 8px; max-height: 340px; overflow-y: auto; }
+.ibpl-psearch-list[hidden] { display: none; }
+.ibpl-psearch-list li { display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer; min-height: 36px; }
+.ibpl-psearch-list li.is-active { background: rgba(var(--ibpl-accent-rgb), 0.16); }
+.ibpl-psearch-name { font-weight: 600; }
+.ibpl-psearch-he { color: var(--ibpl-text-muted); }
+.ibpl-psearch-team { margin-inline-start: auto; color: var(--ibpl-text-dim); font-size: 0.85rem; text-align: end; }
+.pp-search .ibpl-psearch { margin-bottom: 0; }
+/* A name in the table that opens the player's page: the amber link look. */
+.ibpl-player-link { color: var(--ibpl-accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: rgba(var(--ibpl-accent-rgb), 0.35); }
+.ibpl-player-link:hover, .ibpl-player-link:focus-visible { color: var(--ibpl-accent-hover, var(--ibpl-accent)); text-decoration-color: currentColor; }

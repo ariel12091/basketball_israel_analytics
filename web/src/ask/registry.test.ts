@@ -14,7 +14,7 @@ describe("ask tool registry (spec: API mapping)", () => {
       ...Object.keys(NOT_TOOLS),
     ].sort();
     expect(routes).toEqual(mapped);
-    expect(Object.keys(NOT_TOOLS)).toEqual(["player-stat-filters"]);
+    expect(Object.keys(NOT_TOOLS)).toEqual(["player-stat-filters", "player-search", "player"]);
     const top = readdirSync(api).filter((d) =>
       statSync(path.join(api, d)).isDirectory(),
     );
@@ -74,8 +74,13 @@ describe("ask tool registry (spec: API mapping)", () => {
     const registry = readFileSync(path.resolve("src/ask/registry.ts"), "utf8");
     // Allowed: exactly the server modules some API route imports.
     const routeImports = new Set<string>();
+    // A route under a dynamic segment ([league]/player/[person]) included.
+    const routeFile = (dir: string): string =>
+      existsSync(path.join(dir, "route.ts"))
+        ? path.join(dir, "route.ts")
+        : routeFile(path.join(dir, readdirSync(dir).find((s) => /^\[\w+\]$/.test(s))!));
     for (const d of readdirSync(path.join(api, "[league]")))
-      for (const m of readFileSync(path.join(api, "[league]", d, "route.ts"), "utf8").matchAll(
+      for (const m of readFileSync(routeFile(path.join(api, "[league]", d)), "utf8").matchAll(
         /from "@\/server\/(\w+)"/g,
       ))
         routeImports.add(m[1]);

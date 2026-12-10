@@ -5,10 +5,14 @@ import {
   PLAYER_LABELS,
   PLAYER_SOFT_HEAT,
   playerPr,
+  playerRk,
   playerViewColumns,
   type PlayerColumnView,
   type PlayerMode,
 } from "@/rules/playerStatsTable";
+import Link from "next/link";
+import { ordinal } from "@/rules/playerPerson";
+import { playerPagePath, type Query } from "@/lib/tabQuery";
 import DataTable, { formatNumber, heat, type Column } from "./DataTable";
 import ColumnsMenu from "./ColumnsMenu";
 import { useStoredList } from "@/lib/storedList";
@@ -42,12 +46,19 @@ export default function PlayerStatsTable({
   league,
   mode,
   columnView = "All",
+  ranks = false,
+  query,
 }: {
   rows: Row[];
   league: League;
   mode: PlayerMode;
   /** Which column set shows; the full table when omitted. */
   columnView?: PlayerColumnView;
+  /** Show each ranked value's league position beneath it. */
+  ranks?: boolean;
+  /** The table's page query: with it, a Player cell opens the player's page
+   * (season and filters carried, `from` = this season). */
+  query?: Query;
 }) {
   const key =
     league === "il"
@@ -70,8 +81,20 @@ export default function PlayerStatsTable({
       descFirst: false,
       render: (r) => {
         const text = formatNumber(r[id], id === "gp" ? 0 : 1);
+        const rk = ranked && ranks ? r[playerRk(label)] : null;
         return {
-          node: text,
+          node:
+            typeof rk === "number" ? (
+              <>
+                {text}
+                <span className="ps-rank">
+                  <span className="visually-hidden">, rank </span>
+                  {ordinal(rk)}
+                </span>
+              </>
+            ) : (
+              text
+            ),
           text,
           className: PLAYER_SOFT_HEAT.has(id) ? "ibpl-heat-soft" : undefined,
           bg:
@@ -97,14 +120,28 @@ export default function PlayerStatsTable({
       ),
     );
   for (const c of columns.slice(0, 2))
-    c.render = (r) => ({
-      node: String(r[c.id] ?? ""),
-      text: String(r[c.id] ?? ""),
-      bg:
-        r.is_multi_team_total === true
-          ? "rgba(var(--ibpl-accent-rgb), 0.18)"
-          : undefined,
-    });
+    c.render = (r) => {
+      const slug = r[".person_id"];
+      return {
+        node:
+          c.id === "Player" && query && typeof slug === "string" && slug ? (
+            <Link
+              className="ibpl-player-link"
+              href={playerPagePath(league, slug, query, query.season)}
+              prefetch={false}
+            >
+              {String(r.Player ?? "")}
+            </Link>
+          ) : (
+            String(r[c.id] ?? "")
+          ),
+        text: String(r[c.id] ?? ""),
+        bg:
+          r.is_multi_team_total === true
+            ? "rgba(var(--ibpl-accent-rgb), 0.18)"
+            : undefined,
+      };
+    };
   const ordered = [
     ...saved
       .map((id) => columns.find((c) => c.id === id))

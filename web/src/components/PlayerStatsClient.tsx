@@ -4,24 +4,25 @@ import type { League } from "@/rules/gameLogs";
 import type { PlayerStatsPayload } from "@/server/playerStatsRepo";
 import {
   PLAYER_COLUMN_VIEWS,
+  PLAYER_MODE_LABELS,
   PLAYER_MODES,
   parsePlayerColumnView,
   playerColumnViewParam,
   playerDisplay,
   type PlayerColumnView,
-  type PlayerMode,
 } from "@/rules/playerStatsTable";
 import {
   PLAYER_QUERY_DEFAULTS,
   playerStatsPath,
   queryDefaults,
+  SEASON_SCOPED_KEYS,
 } from "@/lib/tabQuery";
 import ui from "@/data/shinyUi.json";
 import { playerStatsPageOptions } from "@/lib/pageState/playerStats";
+import { playerFilterSections } from "./playerFilters";
+import PlayerSearch from "./shiny/PlayerSearch";
 import PlayerStatsTable from "./shiny/PlayerStatsTable";
 import Selectize from "./shiny/Selectize";
-import DateRangeInput from "./shiny/DateRangeInput";
-import ClutchFilters from "./shiny/ClutchFilters";
 import { type Block } from "./shiny/Blocks";
 import ViewTabs from "./shiny/ViewTabs";
 import PillSwitch from "./shiny/PillSwitch";
@@ -35,10 +36,6 @@ import {
   useTabData,
   useVersion,
   teamChoices,
-  seasonBounds,
-  defaultDates,
-  GameFiltersAccordion,
-  type DrawerSection,
   ChipsRow,
   Chip,
   activeChipCount,
@@ -48,12 +45,6 @@ import {
   OutputArea,
   list,
 } from "./shiny/TabKit";
-const MODE_LABELS: Record<PlayerMode, string> = {
-  Totals: "Totals",
-  "Per Game": "Per game",
-  "Per 60 Possessions": "Per 60 poss",
-  "Per 30 Minutes": "Per 30 min",
-};
 export default function PlayerStatsClient({
   league,
   initial,
@@ -76,8 +67,7 @@ export default function PlayerStatsClient({
     () => playerDisplay(data?.rows ?? [], data?.identities ?? [], options),
     [data, options],
   );
-  const teams = teamChoices(league, query.season, data?.meta.teams),
-    bounds = seasonBounds(league, query.season);
+  const teams = teamChoices(league, query.season, data?.meta.teams);
   const choices = (data?.players ?? [])
     .filter(
       (r) => !query.teams || list(query.teams).includes(String(r.team_id)),
@@ -104,6 +94,7 @@ export default function PlayerStatsClient({
       // Clearing filters keeps the column view (user 2026-11-17); the mode
       // still resets, as Shiny's Reset Filters did.
       cols: query.cols,
+      ranks: query.ranks,
     });
   const chips = contextChips({
     p: "ts",
@@ -138,55 +129,25 @@ export default function PlayerStatsClient({
       />,
     );
   const onMode = (view: string) => set({ view });
-  const columnView = parsePlayerColumnView(query.cols);
+  const columnView = parsePlayerColumnView(query.cols),
+    ranks = query.ranks === "1";
   const introBlocks = (ui.playerStats.blocks as Block[]).filter(
     (b) => !euro || b.kind !== "example",
   );
   const viewKey = keyFromBlocks(introBlocks);
   // The date chip is always shown (Shiny); it is not a filter until the
   // dates move off the season's bounds.
-  const activeCount = activeChipCount(chips) - (!query.start && !query.end ? 1 : 0);
-  const drawerSections: DrawerSection[] = [
-    {
-      id: "dates",
-      title: "Dates",
-      body: (
-        <>
-          <DateRangeInput
-            id="ts_dates"
-            label="Date range"
-            start={query.start || defaultDates(league, query.season).start}
-            end={query.end || defaultDates(league, query.season).end}
-            min={bounds.start}
-            max={bounds.end}
-            onChange={(start, end) => set({ start, end })}
-          />
-        </>
-      ),
-    },
-    {
-      id: "clutch",
-      title: "Clutch",
-      body: <ClutchFilters p="ts" query={query} set={set} />,
-    },
-    {
-      id: "game",
-      title: "Game filters",
-      body: (
-        <GameFiltersAccordion
-          p="ts"
-          league={league}
-          query={query}
-          set={set}
-          teams={teams}
-          rounds={data?.meta.rounds ?? []}
-          phases={data?.meta.phases ?? []}
-          oppRank
-          bare
-        />
-      ),
-    },
-  ];
+  const activeCount =
+    activeChipCount(chips) - (!query.start && !query.end ? 1 : 0);
+  const drawerSections = playerFilterSections({
+    league,
+    query,
+    set,
+    teams,
+    rounds: data?.meta.rounds ?? [],
+    phases: data?.meta.phases ?? [],
+    seasonScoped: true,
+  });
   return (
     <TabFrame
       league={league}
@@ -199,15 +160,7 @@ export default function PlayerStatsClient({
       onSeason={(season) =>
         set({
           season,
-          start: null,
-          end: null,
-          teams: null,
-          players: null,
-          opponents: null,
-          phase: null,
-          min_gn: null,
-          max_gn: null,
-          last_n: null,
+          ...Object.fromEntries(SEASON_SCOPED_KEYS.map((k) => [k, null])),
         })
       }
       views={[...PLAYER_MODES]}
@@ -225,8 +178,16 @@ export default function PlayerStatsClient({
       }}
       main={
         <>
-          {/* Teams and players sit above the table, always in reach, as on
-              Lineups (user 2026-10-28). */}
+          {/* Player search and the team filter sit above the table, always in
+              reach (user 2026-10-28). The Players dropdown was dropped for the
+              search box (user 2026-12-10); a `players` link still narrows the
+              table and shows its chip. */}
+          <PlayerSearch
+            key={`${league}/${query.season}`}
+            league={league}
+            season={query.season}
+            query={query}
+          />
           <div className="lineup-bar ps-bar">
             <Selectize
               id="ts_teams"
@@ -249,15 +210,6 @@ export default function PlayerStatsClient({
               }
               placeholder="All teams"
             />
-            <Selectize
-              id="ts_players"
-              label="Players"
-              multiple
-              choices={choices}
-              value={list(query.players)}
-              onChange={(v) => set({ players: v.join(",") })}
-              placeholder="All players"
-            />
           </div>
           {/* Column views take the tabs; the mode is a pill switch beside
               them (design 2026-11-17). */}
@@ -273,11 +225,24 @@ export default function PlayerStatsClient({
               label="Mode"
               options={PLAYER_MODES.map((m) => ({
                 value: m,
-                label: MODE_LABELS[m],
+                label: PLAYER_MODE_LABELS[m],
                 title: m,
               }))}
               value={mode}
               onChange={onMode}
+            />
+            <PillSwitch
+              label="Ranks"
+              options={[
+                {
+                  value: "1",
+                  label: "Ranks",
+                  title: "Show each value's league position",
+                },
+              ]}
+              value={ranks ? "1" : ""}
+              onChange={(v) => set({ ranks: v || null })}
+              toggle
             />
           </div>
           <ChipsRow
@@ -347,6 +312,12 @@ export default function PlayerStatsClient({
               total possessions).
             </div>
           )}
+          {ranks && data && (
+            <p className="ps-rank-hint" role="note">
+              Ranks: league position among{" "}
+              {result.rankedPlayers.toLocaleString("en-US")} ranked players
+            </p>
+          )}
           <OutputArea
             id="ts_table"
             loading={loading}
@@ -368,6 +339,8 @@ export default function PlayerStatsClient({
                 league={league}
                 mode={mode}
                 columnView={columnView}
+                ranks={ranks}
+                query={query}
               />
             ) : (
               <p role="status">Loading Player Stats…</p>

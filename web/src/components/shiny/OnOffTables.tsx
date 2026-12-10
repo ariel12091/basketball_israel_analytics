@@ -373,6 +373,17 @@ const diff2 =
       bg: heatCol ? heat(row[heatCol[0]], heatCol[1]) : undefined,
     };
   };
+/** The Summary cells' percentile column and polarity (true = lower is
+ * better). The player page's On/Off lines read the same pairs (pinned). */
+export const ONOFF_SUMMARY_HEAT: Record<string, [string, boolean]> = {
+  "Net RTG Diff": ["pr_net", false],
+  "Off ON PPP": ["pr_off_on", false],
+  "Def ON PPP": ["pr_def_on_inv", false],
+  "On Net RTG": ["pr_on_net", false],
+  "Off OFF PPP": ["pr_off_off", false],
+  "Def OFF PPP": ["pr_def_off_inv", false],
+  "Off Net RTG": ["pr_off_net", false],
+};
 function nameCols(ctx: Ctx): Column[] {
   const pivot: Partial<Column> = {
     tdProps: () => ({
@@ -453,7 +464,10 @@ export function summaryColumns(rows: Row[], ctx: Ctx): Column[] {
             <NetCell row={row} league={ctx.league} />
           ),
         text: signed(row["Net RTG Diff"], 2),
-        bg: heat(row.pr_net, false),
+        bg: heat(
+          row[ONOFF_SUMMARY_HEAT["Net RTG Diff"][0]],
+          ONOFF_SUMMARY_HEAT["Net RTG Diff"][1],
+        ),
       }),
     },
     {
@@ -470,17 +484,17 @@ export function summaryColumns(rows: Row[], ctx: Ctx): Column[] {
       id: "Off ON PPP",
       label: "Off PPP",
       cls: SEP,
-      render: plain("Off ON PPP", 1, ["pr_off_on", false]),
+      render: plain("Off ON PPP", 1, ONOFF_SUMMARY_HEAT["Off ON PPP"]),
     },
     {
       id: "Def ON PPP",
       label: "Def PPP",
-      render: plain("Def ON PPP", 1, ["pr_def_on_inv", false]),
+      render: plain("Def ON PPP", 1, ONOFF_SUMMARY_HEAT["Def ON PPP"]),
     },
     {
       id: "On Net RTG",
       label: "Net Rtg",
-      render: diff2("On Net RTG", ["pr_on_net", false]),
+      render: diff2("On Net RTG", ONOFF_SUMMARY_HEAT["On Net RTG"]),
     },
     shot("Off Shot ON"),
     shot("Def Shot ON"),
@@ -488,17 +502,17 @@ export function summaryColumns(rows: Row[], ctx: Ctx): Column[] {
       id: "Off OFF PPP",
       label: "Off PPP",
       cls: SEP,
-      render: plain("Off OFF PPP", 1, ["pr_off_off", false]),
+      render: plain("Off OFF PPP", 1, ONOFF_SUMMARY_HEAT["Off OFF PPP"]),
     },
     {
       id: "Def OFF PPP",
       label: "Def PPP",
-      render: plain("Def OFF PPP", 1, ["pr_def_off_inv", false]),
+      render: plain("Def OFF PPP", 1, ONOFF_SUMMARY_HEAT["Def OFF PPP"]),
     },
     {
       id: "Off Net RTG",
       label: "Net Rtg",
-      render: diff2("Off Net RTG", ["pr_off_net", false]),
+      render: diff2("Off Net RTG", ONOFF_SUMMARY_HEAT["Off Net RTG"]),
     },
     shot("Off Shot OFF"),
     shot("Def Shot OFF"),
@@ -522,7 +536,9 @@ const FACTOR: Record<string, "efg" | "oreb" | "tov" | "ftr"> = {
   "Def TOV% Diff": "tov",
   "Def FTR Diff": "ftr",
 };
-const FF_HEAT: Record<string, [string, boolean]> = {
+/** The Four Factors cells' percentile column and polarity (true = lower is
+ * better). The player page's On/Off lines read the same pairs (pinned). */
+export const ONOFF_FF_HEAT: Record<string, [string, boolean]> = {
   "Net Diff": ["pr_net_diff", false],
   "Off Rtg Diff": ["pr_off_rtg", false],
   "Def Rtg Diff": ["pr_def_rtg", true],
@@ -577,7 +593,7 @@ function ffCell(
         />
       ),
       text: value,
-      bg: heat(row[FF_HEAT[id][0]], FF_HEAT[id][1]),
+      bg: heat(row[ONOFF_FF_HEAT[id][0]], ONOFF_FF_HEAT[id][1]),
       className: unit ? "onoff-factor-cell" : "onoff-rtg-cell",
     };
   };

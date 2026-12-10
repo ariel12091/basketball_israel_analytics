@@ -321,4 +321,8 @@ const GUIDE_PAGES: Record<string, string> = {
 export const NOT_TOOLS: Record<string, string> = {
   "player-stat-filters":
     "Internal helper the On/Off page uses for its Player Stats chips; the onoff tool reaches it through onoffAnswer's parameters.",
+  "player-search":
+    "The player search box's list (/{league}/player-search?season=): every person-team of a season, taken from the Player Stats answer. A lookup for the page's own box, not a chat tool.",
+  player:
+    "The player page's answer (/{league}/player/{person}): one person's every season, ranked as the Player Stats table ranks them, with On/Off. Not a chat tool yet; the player_stats tool answers per season.",
 };
