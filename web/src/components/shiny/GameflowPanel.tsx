@@ -1039,7 +1039,8 @@ function PhonePanel({
     );
   } else if (lineups) {
     // Nothing tapped yet: each team's most-played lineups (user 2026-11-15).
-    title = `Top ${TOP_LINEUPS} lineups per team`;
+    // Player WPA leads the sheet when the game has it (GameflowWpa).
+    title = data.topPlayer ? `Win % added and top ${TOP_LINEUPS} lineups` : `Top ${TOP_LINEUPS} lineups per team`;
     sub = "Tap a player, a bar or a shaded run for more";
     body = (
       <>
@@ -1080,7 +1081,7 @@ function PhonePanel({
               : showRuns
                 ? "Runs ▲"
                 : lineups
-                  ? `Lineups (${lineups}) ▲`
+                  ? data.topPlayer ? "Players & lineups ▲" : `Lineups (${lineups}) ▲`
                   : "Details ▲"}
           </span>
         )}

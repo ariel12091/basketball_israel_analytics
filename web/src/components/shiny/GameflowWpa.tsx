@@ -100,7 +100,8 @@ export function TopPlayerLine({ data }: { data: GameflowPayload }) {
   return (
     <span className="gf-title-top">
       Top player: <b className={`gf-team is-${t.side}`}>{t.player}</b>{" "}
-      ({t.side === "own" ? data.meta.ownTeam : data.meta.oppTeam}) {wpaText(t.wpa)} win %
+      ({t.side === "own" ? data.meta.ownTeam : data.meta.oppTeam}){" "}
+      <span>{wpaText(t.wpa)} win %</span>
     </span>
   );
 }
