@@ -440,20 +440,36 @@ for (const [league, season] of [
           : r.is_multi_team_total !== true && Number(r.team_id) === Number(head.team_id)),
     );
     expect(same, "the table row the headline stands for").toBeTruthy();
-    for (const k of ["pts", "pr_PTS", "rk_PTS", "gp"])
+    for (const k of ["pts", "pr_PTS", "rk_PTS", "gp"]) {
+      expect(same![k], `table ${k} present`).not.toBeUndefined();
+      expect(same![k], `table ${k} not null`).not.toBeNull();
+      expect(head[k], `headline ${k} present`).not.toBeUndefined();
+      expect(head[k], `headline ${k} not null`).not.toBeNull();
       expect(head[k], `headline ${k}`).toEqual(same![k]);
+    }
     // On/Off: the tab's own row for the same (team, player).
     const teams = year!.onoff.teams ?? [];
     expect(teams.length, "On/Off teams").toBeGreaterThan(0);
     const tab = (await get<{ rows: PRow[] }>(`onoff?season=${season}`)).rows;
+    expect(teams.some((t) => t.summary), "an On/Off team with a summary").toBe(true);
     for (const t of teams) {
       if (!t.summary) continue;
+      // The person's own row for that team gives the player id.
+      const mineRow = table.find(
+        (r) =>
+          r[".person_id"] === top[".person_id"] &&
+          r.is_multi_team_total !== true &&
+          Number(r.team_id) === Number(t.team_id),
+      );
+      expect(mineRow, `table row for team ${t.team_id}`).toBeTruthy();
       const mine = tab.find(
         (r) =>
-          Number(r.team_id) === Number(t.summary!.team_id) &&
-          Number(r.player_id) === Number(t.summary!.player_id),
+          Number(r.team_id) === Number(t.team_id) &&
+          Number(r.player_id) === Number(mineRow!.player_id),
       );
       expect(mine, `On/Off tab row for team ${t.team_id}`).toBeTruthy();
+      expect(t.summary["Net RTG Diff"], `page net diff team ${t.team_id}`).not.toBeUndefined();
+      expect(mine!["Net RTG Diff"], `tab net diff team ${t.team_id}`).not.toBeUndefined();
       expect(t.summary["Net RTG Diff"], `net diff team ${t.team_id}`).toEqual(mine!["Net RTG Diff"]);
     }
     // Clutch: On/Off cannot take it, so the section says so.
