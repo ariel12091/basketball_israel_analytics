@@ -146,6 +146,26 @@ comparison.
   and the other seasons are whole-season. The row the link came from always
   equals the table the user clicked from. A team filter never changes ranks
   (league-wide) and is not applied on the page.
+- **On/Off section** (user 2026-12-10: "first version"). For the selected
+  season: the team's offensive, defensive and net rating per 100 possessions
+  with the player on and off the floor, the net difference, and the Four
+  Factors on/off differences, each with **the On/Off tab's own percentile**
+  and its tags ("3PT luck", "small sample") where the tab shows them. The
+  season table gets an "On/Off Net diff" column with its percentile.
+  - **One owner per number:** values and percentiles come from the On/Off
+    tab's readers as the tab calls them (`web/src/server/onoffRepo.ts`:
+    `getOnOff()`, the season views `onoff_default_mv` /
+    `euroleague.player_onoff_default_mv` on the fast path, `onoff_compute` /
+    `four_factors_compute` and the EuroLeague equivalents under filters). No
+    re-derivation, and On/Off percentiles are never mixed into the box-score
+    bars: a separate, labelled section, ranked against On/Off's own population
+    (its possession bar), which the section names.
+  - **Filters:** the same cross-season rule. A filter the On/Off readers do
+    not take (e.g. clutch, if they have none -- builder checks) hides the
+    section's numbers with one line saying On/Off is not available under that
+    filter; it never shows unfiltered numbers under a filtered heading.
+  - Pin: the page's On/Off values for a player equal the On/Off tab's answer
+    for the same query.
 - **Cost:** a page reads one season population per season the person played
   (cached per season and data version, as the table's answer is). Check the
   latency on Preview for a player with every season.
