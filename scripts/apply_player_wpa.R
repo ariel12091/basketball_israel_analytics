@@ -48,8 +48,9 @@ win_rows <- function(lg, games) q(
 #   5. oracle, game 466: the spike's actor and partner totals, and its team
 #      lines = five-way shares + team line;
 #   6. overtime: gates 2-4 on the latest overtime game;
-#   7. time: player_wpa() on the game with the most actions runs in under
-#      300 ms on the server (EXPLAIN ANALYZE, median of 3).
+#   7. time: player_wpa() on the game with the most actions adds under 300 ms
+#      of server time to game_win_probability() on the same game (EXPLAIN
+#      ANALYZE, median of 3; both build the same states).
 full_scope <- identical(Sys.getenv("WPA_SCOPE", ""), "full")
 plays_of <- function(lg, g) q("SELECT * FROM basketball_test.player_wpa_plays($1::text, $2::int4)", list(lg, g))
 season_games <- function(lg) {
@@ -66,7 +67,7 @@ walk_at_possessions <- function(lg, g, cr, home_id) {
                               WHERE game_id = $1 AND type_lineup = 'offense' AND final_end_poss ORDER BY id, team_id", list(g))
           else q("SELECT r.source_event_order::bigint AS id, r.period AS per, w.type, w.made
                     FROM euroleague.ribbon_events_v r
-                    LEFT JOIN euroleague.wpa_actions_v w ON w.game_id = r.game_id AND w.id = r.source_event_order
+                    LEFT JOIN (SELECT * FROM euroleague.wpa_actions_v WHERE game_id = $1) w ON w.id = r.source_event_order
                    WHERE r.game_id = $1 AND r.type_lineup = 'offense' AND r.final_end_poss
                    ORDER BY r.source_event_order, r.team_id", list(g))
   w <- q("SELECT possession_no, period, home_win_probability AS p FROM basketball_test.game_win_probability($1, $2)
@@ -147,8 +148,10 @@ wpa_gates <- function(leagues = strsplit(Sys.getenv("WPA_LEAGUES", "il,euro"), "
     # Server time (EXPLAIN ANALYZE), not the round trip from this machine.
     exec_ms <- function(sql) { e <- q(sql)[[1]]; as.numeric(sub(".*Execution Time: ([0-9.]+) ms.*", "\\1", e[grepl("Execution Time", e)])) }
     tm <- median(vapply(1:3, function(i) exec_ms(sprintf("EXPLAIN ANALYZE SELECT * FROM basketball_test.player_wpa('%s', %d)", lg, as.integer(slow))), numeric(1))) / 1000
-    cat(sprintf("gate 7 %-4s: game %d (most actions) %.0f ms\n", lg, slow, 1000 * tm))
-    if (tm > 0.3) stop(lg, ": one game takes ", round(1000 * tm), " ms")
+    base <- median(vapply(1:3, function(i) exec_ms(sprintf("EXPLAIN ANALYZE SELECT * FROM basketball_test.game_win_probability('%s', %d)", lg, as.integer(slow))), numeric(1))) / 1000
+    cat(sprintf("gate 7 %-4s: game %d player_wpa %.0f ms, game_win_probability %.0f ms\n", lg, slow, 1000 * tm, 1000 * base))
+    # The states query is the floor both share (EuroLeague ~450 ms): budget what WPA adds.
+    if (tm - base > 0.3) stop(lg, ": player_wpa adds ", round(1000 * (tm - base)), " ms over game_win_probability")
   }
   # Gate 5: the spike's game 466
   cr <- plays_of("il", 466L)

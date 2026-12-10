@@ -134,6 +134,8 @@ euro_app_relations(relation_name) AS (
     ('ribbon_segments_v'),
     ('ribbon_margin_v'),
     ('ribbon_events_v'),
+    ('wpa_actions_v'),
+    ('wpa_floor_v'),
     ('player_season_profiles')
 ),
 required_app_relations(schema_name, relation_name) AS (

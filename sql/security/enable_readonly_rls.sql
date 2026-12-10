@@ -125,6 +125,10 @@ DECLARE
     'ribbon_segments_v',
     'ribbon_margin_v',
     'ribbon_events_v',
+    -- Player WPA (2026-12-10): EuroLeague plays and floor lineups for
+    -- basketball_test.player_wpa_plays().
+    'wpa_actions_v',
+    'wpa_floor_v',
     -- 067: headshots and heights the web reads on every EuroLeague player
     -- table. Granted by the migration but missing here, so the 2026-11-20
     -- re-apply revoked it and EuroLeague On/Off answered 503.

@@ -93,21 +93,52 @@ WITH base AS NOT MATERIALIZED (
     FROM euroleague.action_team_context_actions a
    WHERE a.type_lineup = 'offense' OR a.type_lineup IS NULL
    ORDER BY a.game_id, a.source_event_order, (a.type_lineup = 'offense') DESC NULLS LAST, a.team_id
-), linked AS NOT MATERIALIZED (
+),
+-- One pass over the game: for each row, the nearest earlier (p_) and later
+-- (n_) row of each type a partner or a free throw can hang off.
+near AS NOT MATERIALIZED (
   SELECT b.*,
-         CASE
-           WHEN b.play_type = 'ST' THEN
-             max(CASE WHEN b.play_type = 'TO' THEN b.o END) OVER w
-           WHEN b.play_type = 'FV' THEN
-             max(CASE WHEN b.play_type IN ('2FGA', '3FGA') THEN b.o END) OVER w
-           WHEN b.play_type IN ('FTA', 'FTM') THEN
-             (SELECT max(p.o) FROM base p WHERE p.game_id = b.game_id AND p.o < b.o AND p.play_type = b.parent_play_type)
-           WHEN b.play_type = 'RV' THEN
-             (SELECT p.o FROM base p WHERE p.game_id = b.game_id AND p.o <> b.o AND p.play_type = b.parent_play_type
-                AND p.play_type <> 'RV' AND abs(p.el - b.el) <= 1 ORDER BY abs(p.o - b.o), p.o LIMIT 1)
-         END AS pid
+         max(b.o) FILTER (WHERE b.play_type = 'TO') OVER pre AS p_to,
+         max(b.o) FILTER (WHERE b.play_type IN ('2FGA', '3FGA')) OVER pre AS p_miss,
+         max(b.o) FILTER (WHERE b.play_type = '2FGM') OVER pre AS p_2fgm,
+         max(b.o) FILTER (WHERE b.play_type = '3FGM') OVER pre AS p_3fgm,
+         max(b.o) FILTER (WHERE b.play_type = 'CM') OVER pre AS p_cm,
+         max(b.o) FILTER (WHERE b.play_type = 'OF') OVER pre AS p_of,
+         max(b.o) FILTER (WHERE b.play_type = 'CMT1') OVER pre AS p_cmt1,
+         max(b.o) FILTER (WHERE b.play_type = 'CMT2') OVER pre AS p_cmt2,
+         max(b.o) FILTER (WHERE b.play_type = 'CMTI') OVER pre AS p_cmti,
+         max(b.o) FILTER (WHERE b.play_type = 'CMU_DI') OVER pre AS p_cmu_di,
+         max(b.o) FILTER (WHERE b.play_type = 'CMU_FL') OVER pre AS p_cmu_fl,
+         max(b.o) FILTER (WHERE b.play_type = 'CMD') OVER pre AS p_cmd,
+         max(b.o) FILTER (WHERE b.play_type = 'B') OVER pre AS p_b,
+         max(b.o) FILTER (WHERE b.play_type = 'C') OVER pre AS p_c,
+         min(b.o) FILTER (WHERE b.play_type = 'CM') OVER post AS n_cm,
+         min(b.o) FILTER (WHERE b.play_type = 'OF') OVER post AS n_of,
+         max(b.o) FILTER (WHERE b.play_type IN ('CM', 'OF', 'CMT1', 'CMT2', 'CMTI', 'CMU_DI', 'CMU_FL', 'CMD')) OVER pre AS p_foul,
+         min(b.o) FILTER (WHERE b.play_type IN ('CM', 'OF', 'CMT1', 'CMT2', 'CMTI', 'CMU_DI', 'CMU_FL', 'CMD')) OVER post AS n_foul
     FROM base b
-  WINDOW w AS (PARTITION BY b.game_id ORDER BY b.o ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)
+  WINDOW pre AS (PARTITION BY b.game_id ORDER BY b.o ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),
+         post AS (PARTITION BY b.game_id ORDER BY b.o ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING)
+), linked AS NOT MATERIALIZED (
+  SELECT n.game_id, n.o, n.team_id, n.action_player_id, n.play_type, n.period, n.el,
+         CASE
+           WHEN n.play_type = 'ST' THEN n.p_to
+           WHEN n.play_type = 'FV' THEN n.p_miss
+           WHEN n.play_type IN ('FTA', 'FTM') THEN
+             CASE n.parent_play_type
+               WHEN '2FGM' THEN n.p_2fgm WHEN '3FGM' THEN n.p_3fgm WHEN 'CM' THEN n.p_cm WHEN 'OF' THEN n.p_of
+               WHEN 'CMT1' THEN n.p_cmt1 WHEN 'CMT2' THEN n.p_cmt2 WHEN 'CMTI' THEN n.p_cmti
+               WHEN 'CMU_DI' THEN n.p_cmu_di WHEN 'CMU_FL' THEN n.p_cmu_fl WHEN 'CMD' THEN n.p_cmd
+               WHEN 'B' THEN n.p_b WHEN 'C' THEN n.p_c END
+           -- A foul drawn is logged next to its foul, before or after it: the
+           -- nearer foul, at most 3 events away (its parent type can name the
+           -- made shot of an and-one instead of the foul).
+           WHEN n.play_type = 'RV' THEN (
+             SELECT x.o FROM (VALUES (n.p_foul), (n.n_foul)) x(o)
+              WHERE x.o IS NOT NULL AND abs(x.o - n.o) <= 3
+              ORDER BY abs(x.o - n.o), x.o LIMIT 1)
+         END AS pid
+    FROM near n
 )
 SELECT l.game_id, l.o AS id, l.pid, l.period AS per,
        (CASE WHEN l.period <= 4 THEN 2400 - l.el ELSE 2400 + 300 * (l.period - 4) - l.el END)::double precision AS t,
@@ -126,12 +157,13 @@ SELECT l.game_id, l.o AS id, l.pid, l.period AS per,
             WHEN l.play_type IN ('CMU_DI', 'CMU_FL') THEN 'unsportsmanlike'
             WHEN l.play_type = 'CMD' THEN 'disqualifying' END AS ptype,
        CASE WHEN l.play_type IN ('2FGM', '3FGM', 'FTM') THEN 'made'
-            WHEN l.play_type IN ('2FGA', '3FGA') AND EXISTS (
-              SELECT 1 FROM linked f WHERE f.game_id = l.game_id AND f.play_type = 'FV' AND f.pid = l.o) THEN 'blocked'
+            WHEN l.play_type IN ('2FGA', '3FGA') AND blk.pid IS NOT NULL THEN 'blocked'
             WHEN l.play_type IN ('2FGA', '3FGA', 'FTA') THEN 'missed' END AS made,
        CASE WHEN l.play_type LIKE '2FG_' THEN 2 WHEN l.play_type LIKE '3FG_' THEN 3 END AS points,
        l.action_player_id::integer AS player, l.team_id AS off_id
-  FROM linked l;
+  FROM linked l
+  LEFT JOIN (SELECT DISTINCT f.game_id, f.pid FROM linked f WHERE f.play_type = 'FV') blk
+    ON blk.game_id = l.game_id AND blk.pid = l.o;
 
 -- Each team's credited lineup on each EuroLeague action, as player ids (the
 -- lineup arrays hold the roster names).
