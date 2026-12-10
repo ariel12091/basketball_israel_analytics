@@ -1,0 +1,367 @@
+-- Player WPA: docs/superpowers/specs/2026-12-10-player-wpa-design.md
+-- Applied by scripts/apply_player_wpa.R (dry run by default).
+--
+-- Part A: one owner for the win-probability formula. The expression moves,
+-- unchanged, out of game_win_probability() (2026-12-05_win_probability_v3.sql)
+-- into two pure functions that player_wpa_plays() also calls:
+--   win_prob_mu()    expected home margin over a whole game (home advantage,
+--                    the rating term once both teams have rating_min_games);
+--   win_prob_value() P(home wins) = Phi((margin + b * ball + mu * t / 2400)
+--                                      / (sigma * sqrt((t + c) / 2400))),
+--                    ball +1 home, -1 away, 0 nobody.
+-- game_win_probability() keeps its signature and output (CREATE OR REPLACE:
+-- app_readonly keeps EXECUTE); apply_player_wpa.R gate 1 proves its rows are
+-- identical before and after.
+
+CREATE OR REPLACE FUNCTION basketball_test.win_prob_mu(
+  m basketball_test.win_prob_model, p_league text, p_neutral boolean,
+  p_home_net numeric, p_home_poss numeric, p_away_net numeric, p_away_poss numeric,
+  p_home_games integer, p_away_games integer)
+RETURNS double precision
+LANGUAGE sql
+IMMUTABLE
+AS $function$
+  SELECT CASE WHEN p_neutral THEN 0
+              WHEN p_league = 'euro' THEN COALESCE(m.home_advantage_euro, m.home_advantage)
+              ELSE m.home_advantage END
+         + CASE WHEN least(p_home_games, p_away_games) >= m.rating_min_games THEN 1 ELSE 0 END
+         * m.rating_weight * 100 * (p_home_net::double precision / (p_home_poss::double precision + m.rating_shrink_poss)
+                                  - p_away_net::double precision / (p_away_poss::double precision + m.rating_shrink_poss))
+$function$;
+
+CREATE OR REPLACE FUNCTION basketball_test.win_prob_value(
+  m basketball_test.win_prob_model, p_margin double precision, p_ball integer,
+  p_seconds_left double precision, p_mu double precision)
+RETURNS double precision
+LANGUAGE sql
+IMMUTABLE
+AS $function$
+  SELECT 0.5 * erfc(-((p_margin + m.ball_value * p_ball + p_mu * p_seconds_left / 2400)
+                      / (m.sigma * sqrt((p_seconds_left + m.c_seconds) / 2400))) / sqrt(2.0))
+$function$;
+
+-- P(home wins) at the start of each possession of one game, from the active
+-- fit. The game's opening possession carries no ball term (v3): tip-off is
+-- even. The final row is 1 or 0 from the result. No rows when no fit is active.
+CREATE OR REPLACE FUNCTION basketball_test.game_win_probability(p_league text, p_game_id integer)
+RETURNS TABLE (
+  possession_no integer,
+  is_final boolean,
+  period integer,
+  seconds_left numeric,
+  home_team_id integer,
+  away_team_id integer,
+  home_has_ball boolean,
+  home_score numeric,
+  away_score numeric,
+  home_win_probability double precision,
+  fit_id integer
+)
+LANGUAGE sql
+STABLE
+SET plan_cache_mode = force_custom_plan
+AS $function$
+  SELECT s.possession_no, s.is_final, s.period, s.seconds_left, s.home_team_id, s.away_team_id,
+         s.home_has_ball, s.home_score, s.away_score,
+         CASE WHEN s.is_final THEN CASE WHEN s.home_won THEN 1.0 ELSE 0.0 END
+              ELSE basketball_test.win_prob_value(
+                     m, (s.home_score - s.away_score)::double precision,
+                     CASE WHEN s.possession_no = 1 THEN 0 WHEN s.home_has_ball THEN 1 ELSE -1 END,
+                     s.seconds_left::double precision,
+                     basketball_test.win_prob_mu(m, p_league, s.neutral, s.home_prior_net, s.home_prior_poss,
+                                                 s.away_prior_net, s.away_prior_poss,
+                                                 s.home_prior_games, s.away_prior_games)) END,
+         m.fit_id
+    FROM basketball_test.win_prob_states(p_league, ARRAY[p_game_id]) s
+   CROSS JOIN basketball_test.win_prob_model m
+   WHERE m.active
+   ORDER BY s.possession_no
+$function$;
+
+-- Part B: player_wpa_plays(): the owner of the player WPA credit rules
+-- (docs/shared_definitions.md, "Player WPA"). One game; one row per credit.
+--
+-- The state between plays is (score, ball, seconds left). Ball is home, away,
+-- nobody (a period start), or loose after a miss: worth
+-- R x value(offence keeps it) + (1 - R) x value(defence gets it), with the
+-- league offensive-rebound rate R_FG = 6654/21381 after a missed or blocked
+-- shot and R_FT = 156/1172 after a missed last free throw. At or after the end
+-- of a period (seconds <= 0) the value is the result: 1, 0, or 0.5 if level.
+--
+-- Each play (shot, free throw, rebound, turnover, foul) swings the value; the
+-- swing goes to its player, from that player's team's side, and the mirror
+-- swing to the other side: to the partner when the play has one (a steal for
+-- a turnover, a block for a shot, the fouled player for a foul), otherwise in
+-- five equal shares to the other team's credited lineup on that play
+-- (`shares` below), otherwise to that team's line. A play with no player puts
+-- its own side on its team's line. Time running between plays is the clock
+-- line; the ball reset at a period start, and the ball given to the first
+-- possession's team, is the period_start line. Both are mirrored, so each
+-- team's rows sum to its result (1 or 0) minus 0.5.
+
+CREATE OR REPLACE FUNCTION basketball_test.wpa_state_value(
+  m basketball_test.win_prob_model, p_margin double precision, p_ball integer,
+  p_loose_rate double precision, p_seconds_left double precision, p_mu double precision)
+RETURNS double precision
+LANGUAGE sql
+IMMUTABLE
+AS $function$
+  SELECT CASE WHEN p_seconds_left <= 0 THEN
+                CASE WHEN p_margin > 0 THEN 1.0 WHEN p_margin < 0 THEN 0.0 ELSE 0.5 END
+              WHEN p_loose_rate IS NULL THEN
+                basketball_test.win_prob_value(m, p_margin, p_ball, p_seconds_left, p_mu)
+              ELSE p_loose_rate * basketball_test.win_prob_value(m, p_margin, p_ball, p_seconds_left, p_mu)
+                   + (1 - p_loose_rate) * basketball_test.win_prob_value(m, p_margin, -p_ball, p_seconds_left, p_mu) END
+$function$;
+
+CREATE OR REPLACE FUNCTION basketball_test.player_wpa_plays(p_league text, p_game_id integer)
+RETURNS TABLE (
+  seq integer,
+  action_id bigint,
+  period integer,
+  seconds_left numeric,
+  team_id integer,
+  player_id integer,
+  line text,
+  kind text,
+  wpa double precision
+)
+LANGUAGE sql
+STABLE
+SET plan_cache_mode = force_custom_plan
+AS $function$
+  WITH model AS (
+    SELECT m FROM basketball_test.win_prob_model m WHERE m.active
+  ), game AS (
+    SELECT s.home_team_id AS home_id, s.away_team_id AS away_id,
+           basketball_test.win_prob_mu(md.m, p_league, s.neutral, s.home_prior_net, s.home_prior_poss,
+                                       s.away_prior_net, s.away_prior_poss,
+                                       s.home_prior_games, s.away_prior_games) AS mu
+      FROM basketball_test.win_prob_states(p_league, ARRAY[p_game_id]) s
+     CROSS JOIN model md
+     WHERE s.possession_no = 1
+  ),
+  -- The game's actions, one row per action (offence perspective, or no
+  -- perspective). id, parent, period, seconds left, kind fields, player, and
+  -- the team with the ball on the row (the offence).
+  act AS (
+    SELECT DISTINCT ON (d.id) d.id::bigint AS id, d.parent_action_id::bigint AS pid,
+           d.quarter AS per, d.end_game_seconds_remaining::double precision AS t,
+           d.type, d.parameters_type AS ptype, d.parameters_made AS made,
+           d.parameters_points AS points, NULLIF(d.player_id, 0) AS player, d.team_id AS off_id
+      FROM basketball_test.df_pts_poss_lineups_longer_mv d
+     WHERE p_league = 'il' AND d.game_id = p_game_id
+       AND (d.type_lineup = 'offense' OR d.type_lineup IS NULL)
+     ORDER BY d.id, (d.type_lineup = 'offense') DESC
+  ),
+  -- Each player's team in this game.
+  roster AS (
+    SELECT DISTINCT l.player_id AS player, l.team_id AS tid
+      FROM basketball_test.lineups_lookup l
+     WHERE p_league = 'il' AND l.game_id = p_game_id
+  ),
+  -- Each team's credited lineup on each action (rule 6: events follow credit).
+  floor5 AS (
+    SELECT DISTINCT d.id::bigint AS id, d.team_id AS tid, l.player_id AS player
+      FROM basketball_test.df_pts_poss_lineups_longer_mv d
+      JOIN basketball_test.lineups_lookup l
+        ON l.game_id = d.game_id AND l.lineup_hash = d.credit_lineup_hash AND l.is_on_verdict = 1
+     WHERE p_league = 'il' AND d.game_id = p_game_id
+       AND d.type_lineup IN ('offense', 'defense')
+  ),
+  -- The partner of a play: the first steal of a turnover, block of a shot,
+  -- player fouled of a foul.
+  partner AS (
+    SELECT DISTINCT ON (a.pid, a.type) a.pid, a.type, a.player
+      FROM act a
+     WHERE a.type IN ('steal', 'block', 'foul-drawn') AND a.player IS NOT NULL
+     ORDER BY a.pid, a.type, a.id
+  ),
+  ft_last AS (
+    SELECT a.pid, max(a.id) AS last_id FROM act a WHERE a.type = 'freeThrow' GROUP BY a.pid
+  ),
+  -- The plays, in the order the spike walks them: by parent (or own id), then id.
+  plays AS (
+    SELECT row_number() OVER (ORDER BY coalesce(a.pid, a.id), a.id)::int AS seq, a.*,
+           coalesce(a.pid, a.id) AS pkey
+      FROM act a
+     WHERE a.type IN ('shot', 'freeThrow', 'rebound', 'turnover', 'foul')
+  ),
+  -- What each play does: points scored (home and away), who has the ball after
+  -- it (side +1 home / -1 away; loose_rate set for a loose ball; NULL side =
+  -- unchanged), the acting side, the partner, and its kind.
+  eff AS (
+    SELECT p.seq, p.id, p.per, p.t, p.player,
+           CASE WHEN p.off_id = g.home_id THEN 1 ELSE -1 END AS off_side,
+           CASE WHEN p.type = 'shot' AND p.made = 'made' THEN p.points
+                WHEN p.type = 'freeThrow' AND p.made = 'made' THEN 1 ELSE 0 END AS pts,
+           CASE WHEN p.type = 'shot' AND p.made = 'made' THEN
+                  CASE WHEN EXISTS (SELECT 1 FROM plays z WHERE z.pkey = p.pkey AND z.id > p.id
+                                      AND z.type IN ('foul', 'freeThrow')) THEN 1 ELSE -1 END
+                WHEN p.type = 'shot' THEN 1
+                WHEN p.type = 'freeThrow' THEN
+                  CASE WHEN p.id <> fl.last_id THEN 1 WHEN p.made = 'made' THEN -1 ELSE 1 END
+                WHEN p.type = 'rebound' THEN CASE WHEN p.ptype = 'offensive' THEN 1 ELSE -1 END
+                WHEN p.type = 'turnover' THEN -1
+                WHEN p.type = 'foul' AND pd.player IS NOT NULL THEN
+                  CASE WHEN rd.tid = p.off_id THEN 1 WHEN rd.tid IS NOT NULL THEN -1 END
+           END AS ball_rel,  -- relative to the offence
+           CASE WHEN p.type = 'shot' AND p.made <> 'made' THEN 6654.0 / 21381
+                WHEN p.type = 'freeThrow' AND p.id = fl.last_id AND p.made <> 'made' THEN 156.0 / 1172
+           END AS loose_rate,
+           CASE WHEN p.type = 'rebound' THEN CASE WHEN p.ptype = 'offensive' THEN 1 ELSE -1 END
+                WHEN ra.tid IS NULL THEN 1
+                WHEN ra.tid = p.off_id THEN 1 ELSE -1 END AS actor_rel,
+           CASE p.type WHEN 'turnover' THEN ps.player WHEN 'shot' THEN pb.player WHEN 'foul' THEN pd.player END AS partner,
+           CASE p.type WHEN 'turnover' THEN 'steal' WHEN 'shot' THEN 'block' WHEN 'foul' THEN 'foul drawn' END AS partner_kind,
+           CASE p.type
+             WHEN 'shot' THEN p.points || 'pt ' || p.made
+             WHEN 'freeThrow' THEN 'free throw ' || p.made
+             WHEN 'rebound' THEN coalesce(p.ptype, '') || ' rebound'
+             ELSE p.type END AS kind
+      FROM plays p
+     CROSS JOIN game g
+      LEFT JOIN ft_last fl ON fl.pid = p.pid
+      LEFT JOIN roster ra ON ra.player = p.player
+      LEFT JOIN partner ps ON ps.pid = p.id AND ps.type = 'steal' AND p.type = 'turnover'
+      LEFT JOIN partner pb ON pb.pid = p.id AND pb.type = 'block' AND p.type = 'shot'
+      LEFT JOIN partner pd ON pd.pid = p.id AND pd.type = 'foul-drawn' AND p.type = 'foul'
+      LEFT JOIN roster rd ON rd.player = pd.player
+  ),
+  -- Score before and after each play (home minus away), and the ball after it
+  -- as an absolute side, carried forward over plays that leave it unchanged.
+  run AS (
+    SELECT e.*,
+           sum(e.pts * e.off_side) OVER w - e.pts * e.off_side AS margin_before,
+           sum(e.pts * e.off_side) OVER w AS margin_after,
+           e.ball_rel * e.off_side AS ball_set,
+           e.actor_rel * e.off_side AS actor_side,
+           first_value(e.off_side) OVER (PARTITION BY e.per ORDER BY e.seq) AS period_ball,
+           max(CASE WHEN e.ball_rel IS NOT NULL THEN e.seq END)
+             OVER (PARTITION BY e.per ORDER BY e.seq ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS ball_from,
+           lag(e.t) OVER (PARTITION BY e.per ORDER BY e.seq) AS t_prev,
+           row_number() OVER (PARTITION BY e.per ORDER BY e.seq) AS k,
+           row_number() OVER (PARTITION BY e.per ORDER BY e.seq DESC) AS k_last
+      FROM eff e
+    WINDOW w AS (ORDER BY e.seq)
+  ),
+  st AS (
+    SELECT r.*,
+           coalesce(b.ball_set, r.period_ball) AS ball_before,
+           CASE WHEN b.ball_set IS NOT NULL THEN b.loose_rate END AS loose_before,
+           coalesce(r.ball_set, b.ball_set, r.period_ball) AS ball_after,
+           CASE WHEN r.ball_set IS NOT NULL THEN r.loose_rate
+                WHEN b.ball_set IS NOT NULL THEN b.loose_rate END AS loose_after,
+           CASE WHEN r.per <= 4 THEN 2400 - 600 * (r.per - 1) ELSE 300 END::double precision AS t_start,
+           CASE WHEN r.per <= 4 THEN 2400 - 600 * r.per ELSE 0 END::double precision AS t_end
+      FROM run r
+      LEFT JOIN run b ON b.seq = r.ball_from
+  ),
+  -- The value at every point the walk needs, home's side.
+  v AS (
+    SELECT s.*,
+           basketball_test.wpa_state_value(md.m, s.margin_before, s.ball_before, s.loose_before, s.t, g.mu) AS v_before,
+           basketball_test.wpa_state_value(md.m, s.margin_after, s.ball_after, s.loose_after, s.t, g.mu) AS v_after,
+           CASE WHEN s.k = 1 THEN basketball_test.wpa_state_value(md.m, s.margin_before, 0, NULL, s.t_start, g.mu) END AS v_start_nobody,
+           CASE WHEN s.k = 1 THEN basketball_test.wpa_state_value(md.m, s.margin_before, s.period_ball, NULL, s.t_start, g.mu) END AS v_start_ball,
+           CASE WHEN s.k > 1 THEN basketball_test.wpa_state_value(md.m, s.margin_before, s.ball_before, s.loose_before, s.t_prev, g.mu) END AS v_before_at_prev,
+           CASE WHEN s.k_last = 1 THEN basketball_test.wpa_state_value(md.m, s.margin_after, s.ball_after, s.loose_after, s.t_end, g.mu) END AS v_end
+      FROM st s CROSS JOIN model md CROSS JOIN game g
+  ),
+  -- Home-side swings that no player owns.
+  unowned AS (
+    -- the clock between plays of a period, and from a period's start to its first play
+    SELECT v.seq, v.id, v.per, v.t, 'clock'::text AS line, 'clock'::text AS kind,
+           v.v_before - coalesce(v.v_before_at_prev, v.v_start_ball) AS d
+      FROM v
+    UNION ALL
+    -- from a period's last play to its end
+    SELECT v.seq, v.id, v.per, v.t_end, 'clock', 'clock to period end', v.v_end - v.v_after FROM v WHERE v.k_last = 1
+    UNION ALL
+    -- a period start: from the previous period's end (or tip-off's even 50%) to nobody's ball
+    SELECT v.seq, v.id, v.per, v.t_start, 'period_start', 'ball reset',
+           v.v_start_nobody - coalesce((SELECT p.v_end FROM v p WHERE p.per = v.per - 1 AND p.k_last = 1), 0.5)
+      FROM v WHERE v.k = 1
+    UNION ALL
+    -- the ball given to the period's first possession
+    SELECT v.seq, v.id, v.per, v.t_start, 'period_start', 'ball to first possession',
+           v.v_start_ball - v.v_start_nobody
+      FROM v WHERE v.k = 1
+  ),
+  swing AS (
+    SELECT v.*, v.v_after - v.v_before AS d FROM v WHERE abs(v.v_after - v.v_before) >= 1e-12
+  ),
+  -- The other side of a partnerless play, in five shares to that team's
+  -- credited lineup on the play (the five-way split; swap this CTE to change it).
+  shares AS (
+    SELECT s.seq, f.player, count(*) OVER (PARTITION BY s.seq) AS n
+      FROM swing s
+      JOIN game g ON TRUE
+      JOIN floor5 f ON f.id = s.id AND f.tid = CASE WHEN s.actor_side = 1 THEN g.away_id ELSE g.home_id END
+     WHERE s.partner IS NULL
+  ),
+  credits AS (
+    SELECT u.seq, u.id, u.per, u.t, s.side, NULL::int AS player, u.line, u.kind, s.side * u.d AS wpa
+      FROM unowned u CROSS JOIN (VALUES (1), (-1)) s(side)
+     WHERE abs(u.d) >= 1e-12
+    UNION ALL
+    -- the play's own side
+    SELECT s.seq, s.id, s.per, s.t, s.actor_side, s.player,
+           CASE WHEN s.player IS NULL THEN 'team' ELSE 'player' END, s.kind, s.actor_side * s.d
+      FROM swing s
+    UNION ALL
+    -- the partner
+    SELECT s.seq, s.id, s.per, s.t, -s.actor_side, s.partner, 'player', s.partner_kind, -s.actor_side * s.d
+      FROM swing s WHERE s.partner IS NOT NULL
+    UNION ALL
+    -- five shares
+    SELECT s.seq, s.id, s.per, s.t, -s.actor_side, sh.player, 'player', 'opponent ' || s.kind, -s.actor_side * s.d / 5
+      FROM swing s JOIN shares sh ON sh.seq = s.seq AND sh.n = 5
+    UNION ALL
+    -- no partner and no lineup of five: the team line
+    SELECT s.seq, s.id, s.per, s.t, -s.actor_side, NULL, 'team', 'opponent ' || s.kind, -s.actor_side * s.d
+      FROM swing s
+     WHERE s.partner IS NULL AND NOT EXISTS (SELECT 1 FROM shares sh WHERE sh.seq = s.seq AND sh.n = 5)
+  )
+  SELECT c.seq, c.id, c.per, c.t::numeric,
+         CASE WHEN c.side = 1 THEN g.home_id ELSE g.away_id END,
+         c.player, c.line, c.kind, c.wpa
+    FROM credits c CROSS JOIN game g
+   ORDER BY c.seq, c.line, c.player
+$function$;
+
+-- Part C: player_wpa(): each player's win probability added in one game, the
+-- sum of their player_wpa_plays() rows, and one row per team for each line no
+-- player owns (clock, period_start, team). kind1/kind2: the two kinds of play
+-- with the largest absolute sums (NULL when absent). This is what Gameflow and
+-- the Ask chat read.
+CREATE OR REPLACE FUNCTION basketball_test.player_wpa(p_league text, p_game_id integer)
+RETURNS TABLE (
+  team_id integer,
+  player_id integer,
+  line text,
+  wpa double precision,
+  kind1 text,
+  wpa1 double precision,
+  kind2 text,
+  wpa2 double precision
+)
+LANGUAGE sql
+STABLE
+SET plan_cache_mode = force_custom_plan
+AS $function$
+  WITH c AS (
+    SELECT p.team_id AS tid, p.player_id AS pid, p.line AS ln, p.kind AS kd, p.wpa AS w
+      FROM basketball_test.player_wpa_plays(p_league, p_game_id) p
+  ), by_kind AS (
+    SELECT c.tid, c.pid, c.ln, c.kd, sum(c.w) AS w,
+           row_number() OVER (PARTITION BY c.tid, c.pid, c.ln ORDER BY abs(sum(c.w)) DESC, c.kd) AS r
+      FROM c GROUP BY c.tid, c.pid, c.ln, c.kd
+  )
+  SELECT k.tid, k.pid, k.ln, sum(k.w),
+         max(k.kd) FILTER (WHERE k.r = 1), max(k.w) FILTER (WHERE k.r = 1),
+         max(k.kd) FILTER (WHERE k.r = 2), max(k.w) FILTER (WHERE k.r = 2)
+    FROM by_kind k
+   GROUP BY k.tid, k.pid, k.ln
+   ORDER BY sum(k.w) DESC
+$function$;

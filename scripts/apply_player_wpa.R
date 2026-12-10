@@ -1,0 +1,191 @@
+# Apply player WPA (docs/superpowers/specs/2026-12-10-player-wpa-design.md):
+# sql/migrations/2026-12-10_player_wpa.sql. The win-probability formula moves
+# into win_prob_value() / win_prob_mu(), game_win_probability() calls them, and
+# player_wpa_plays() / player_wpa() credit each play's swing to players.
+#
+# Dry run by default: one transaction, every gate, then ROLLBACK. Set
+# CONFIRM_PLAYER_WPA=1 to COMMIT. The first apply adds functions, so re-apply
+# sql/security/enable_readonly_rls.sql afterwards (scripts/apply_db_security.R);
+# later applies are CREATE OR REPLACE with the same signatures and keep grants.
+#
+# Gates:
+#   1. game_win_probability() returns the same rows before and after, for
+#      every game of both leagues (WPA_GATE1=sample: 40 games a league).
+# WPA_SQL names another migration file.
+
+confirm_apply <- identical(Sys.getenv("CONFIRM_PLAYER_WPA", "0"), "1")
+gate1_sample <- identical(Sys.getenv("WPA_GATE1", ""), "sample")
+readRenviron("etl/.Renviron")
+suppressPackageStartupMessages({ library(DBI); library(RPostgres) })
+con <- dbConnect(Postgres(), host = Sys.getenv("PG_HOST"), port = 5432L,
+  dbname = Sys.getenv("PG_DB"), user = Sys.getenv("PG_USER"),
+  password = Sys.getenv("PG_PASS"), sslmode = "require", bigint = "numeric")
+on.exit(dbDisconnect(con))
+q <- function(sql, params = NULL) dbGetQuery(con, sql, params = params)
+x <- function(sql) invisible(dbExecute(con, sql, immediate = TRUE))
+secs <- function(t0) as.numeric(difftime(Sys.time(), t0, units = "secs"))
+
+games_of <- function(lg) {
+  g <- if (lg == "il") q("SELECT game_id FROM basketball_test.final_schedule_mv WHERE is_home ORDER BY game_id")$game_id
+       else q("SELECT game_id FROM euroleague.final_schedule WHERE is_home ORDER BY game_id")$game_id
+  if (gate1_sample) { set.seed(7); g <- sort(sample(g, min(40L, length(g)))) }
+  g
+}
+# Every game's rows, one statement per league.
+win_rows <- function(lg, games) q(
+  "SELECT g AS game_id, w.* FROM unnest($2::int4[]) g
+     CROSS JOIN LATERAL basketball_test.game_win_probability($1::text, g) w
+    ORDER BY g, w.possession_no", list(lg, paste0("{", paste(games, collapse = ","), "}")))
+
+# Gates 2-7 (player_wpa_plays), per league, on the current season's games
+# (WPA_SCOPE=full: every season).
+#   2. zero-sum: each game's team rows sum to that team's result minus 0.5;
+#   3. pair sum: each play's and each unowned swing's two sides cancel;
+#   4. possession agreement: the walk's value at each possession start that
+#      follows a definite change of ball (not tip-off, not a miss) equals
+#      game_win_probability()'s row (reported; fails above 5% of rows: the two
+#      cut possessions differently where the feed skips one, ~2%);
+#   5. oracle, game 466: the spike's actor and partner totals, and its team
+#      lines = five-way shares + team line;
+#   6. overtime: gates 2-4 on the latest overtime game;
+#   7. time: player_wpa() on the game with the most actions runs in under
+#      300 ms on the server (EXPLAIN ANALYZE, median of 3).
+full_scope <- identical(Sys.getenv("WPA_SCOPE", ""), "full")
+plays_of <- function(lg, g) q("SELECT * FROM basketball_test.player_wpa_plays($1::text, $2::int4)", list(lg, g))
+season_games <- function(lg) {
+  if (lg == "il") q(sprintf("SELECT f.game_id, f.team_id AS home_id, f.has_won AS home_won FROM basketball_test.final_schedule_mv f
+                             WHERE f.is_home %s ORDER BY f.game_id",
+                            if (full_scope) "" else "AND f.game_year = (SELECT max(game_year) FROM basketball_test.final_schedule_mv)"))
+  else q(sprintf("SELECT f.game_id, f.team_id AS home_id, f.has_won AS home_won FROM euroleague.final_schedule f
+                   WHERE f.is_home %s ORDER BY f.game_id",
+                 if (full_scope) "" else "AND f.game_year = (SELECT max(game_year) FROM euroleague.final_schedule)"))
+}
+# The walk's value (home's side) at each possession start, from the credits.
+walk_at_possessions <- function(lg, g, cr, home_id) {
+  ends <- if (lg == "il") q("SELECT id::bigint AS id, quarter AS per, type, parameters_made AS made FROM basketball_test.df_pts_poss_lineups_longer_mv
+                              WHERE game_id = $1 AND type_lineup = 'offense' AND final_end_poss ORDER BY id, team_id", list(g))
+          else stop("euro possession ends: Task 3")
+  w <- q("SELECT possession_no, period, home_win_probability AS p FROM basketball_test.game_win_probability($1, $2)
+           WHERE NOT is_final AND seconds_left > 0 ORDER BY possession_no", list(lg, g))
+  h <- cr[cr$team_id == home_id, ]
+  # Walk order: by parent (or own id), then id. A possession can end on an
+  # action with no credit of its own (an assist, a turnover after an offensive
+  # foul): take the last credited play at or before it.
+  ord <- q("SELECT DISTINCT id::bigint AS id, coalesce(parent_action_id, id)::bigint AS k FROM basketball_test.df_pts_poss_lineups_longer_mv
+             WHERE game_id = $1 AND (type_lineup = 'offense' OR type_lineup IS NULL)", list(g))
+  ord <- ord[!duplicated(ord$id), ]
+  okey <- function(ids) { k <- ord$k[match(ids, ord$id)]; k * 1e8 + (ids - k) }
+  cr_key <- okey(cr$action_id)
+  seq_of_end <- function(id) { m <- cr$seq[cr_key <= okey(id)]; if (length(m)) max(m) else NA_integer_ }
+  first_seq <- tapply(cr$seq, cr$period, min)
+  vals <- vapply(seq_len(nrow(w)), function(i) {
+    n <- w$possession_no[i]
+    # Tip-off carries no ball term in game_win_probability() (v3); a possession
+    # that ended on a miss is priced there with the ball already given to the
+    # next team, here as a loose ball: neither moment is the same state.
+    if (n == 1) return(NaN)
+    e <- ends[n - 1, ]
+    if ((e$type == "shot" && !identical(e$made, "made")) || (e$type == "freeThrow" && !identical(e$made, "made"))) return(NaN)
+    se <- seq_of_end(e$id)
+    if (is.na(se)) return(NA_real_)
+    if (any(grepl("missed|blocked", cr$kind[cr$seq == se & cr$line == "player" & !grepl("^opponent ", cr$kind)]))) return(NaN)
+    if (w$period[i] != e$per) { s0 <- first_seq[as.character(w$period[i])]
+      return(0.5 + sum(h$wpa[h$seq < s0]) + sum(h$wpa[h$seq == s0 & h$line == "period_start"])) }
+    0.5 + sum(h$wpa[h$seq < se]) + sum(h$wpa[h$seq == se & h$kind != "clock to period end"])
+  }, numeric(1))
+  data.frame(possession_no = w$possession_no, sql = w$p, walk = vals)
+}
+check_games <- function(lg, gs, label) {
+  bad_sum <- 0; bad_pair <- 0; agree <- list(); t0 <- Sys.time()
+  for (i in seq_len(nrow(gs))) {
+    g <- gs$game_id[i]; cr <- plays_of(lg, g); if (!nrow(cr)) next
+    target <- ifelse(c(TRUE, FALSE), as.numeric(gs$home_won[i]), 1 - as.numeric(gs$home_won[i])) - 0.5
+    tot <- c(sum(cr$wpa[cr$team_id == gs$home_id[i]]), sum(cr$wpa[cr$team_id != gs$home_id[i]]))
+    if (any(abs(tot - target) > 1e-9)) { bad_sum <- bad_sum + 1
+      if (bad_sum <= 5) cat(sprintf("  %s game %d: team sums %+.6f / %+.6f, result %+.1f\n", lg, g, tot[1], tot[2], target[1])) }
+    pair <- tapply(cr$wpa, cr$seq, sum)
+    if (any(abs(pair) > 1e-12)) bad_pair <- bad_pair + 1
+    a <- walk_at_possessions(lg, g, cr, gs$home_id[i]); a$game_id <- g; agree[[length(agree) + 1]] <- a
+  }
+  a <- do.call(rbind, agree); a <- a[!is.nan(a$walk), ]; off <- is.na(a$walk) | abs(a$walk - a$sql) > 1e-9
+  cat(sprintf("%s %-4s: %d games, zero-sum misses %d, pair misses %d, possession rows %d, disagree %d (%.2f%%), %.0fs\n",
+              label, lg, nrow(gs), bad_sum, bad_pair, nrow(a), sum(off), 100 * mean(off), secs(t0)))
+  if (any(off)) print(head(a[off, ], 8))
+  list(bad_sum = bad_sum, bad_pair = bad_pair, off_share = mean(off), games = gs)
+}
+wpa_gates <- function(leagues = strsplit(Sys.getenv("WPA_LEAGUES", "il"), ",")[[1]]) {
+  for (lg in leagues) {
+    gs <- season_games(lg)
+    r <- check_games(lg, gs, "gates 2-4")
+    if (r$bad_pair) stop(lg, ": a play's two sides do not cancel")
+    if (r$off_share > 0.05) stop(lg, ": the walk disagrees with game_win_probability() at over 5% of possession starts")
+    # Zero-sum misses are allowed only where the play-by-play misses the official score.
+    if (r$bad_sum > 14) stop(lg, ": ", r$bad_sum, " games do not sum to their result")
+    # Gate 6: the latest overtime game
+    ot <- if (lg == "il") q("SELECT max(game_id) AS g FROM basketball_test.df_pts_poss_lineups_longer_mv WHERE quarter = 5")$g
+          else q("SELECT max(game_id) AS g FROM euroleague.ribbon_events_v WHERE period = 5")$g
+    gs_ot <- if (lg == "il") q("SELECT f.game_id, f.team_id AS home_id, f.has_won AS home_won FROM basketball_test.final_schedule_mv f WHERE f.is_home AND f.game_id = $1", list(ot))
+             else q("SELECT f.game_id, f.team_id AS home_id, f.has_won AS home_won FROM euroleague.final_schedule f WHERE f.is_home AND f.game_id = $1", list(ot))
+    r6 <- check_games(lg, gs_ot, "gate 6 (OT)")
+    if (r6$bad_sum || r6$bad_pair || r6$off_share > 0.05) stop(lg, ": overtime game ", ot, " fails")
+    # Gate 7: time
+    n <- vapply(gs$game_id, function(g) nrow(q("SELECT 1 FROM basketball_test.df_pts_poss_lineups_longer_mv WHERE game_id = $1 AND type_lineup = 'offense'", list(g))), integer(1))
+    slow <- if (lg == "il") gs$game_id[which.max(n)] else gs$game_id[1]
+    # Server time (EXPLAIN ANALYZE), not the round trip from this machine.
+    exec_ms <- function(sql) { e <- q(sql)[[1]]; as.numeric(sub(".*Execution Time: ([0-9.]+) ms.*", "\\1", e[grepl("Execution Time", e)])) }
+    tm <- median(vapply(1:3, function(i) exec_ms(sprintf("EXPLAIN ANALYZE SELECT * FROM basketball_test.player_wpa('%s', %d)", lg, as.integer(slow))), numeric(1))) / 1000
+    cat(sprintf("gate 7 %-4s: game %d (most actions) %.0f ms\n", lg, slow, 1000 * tm))
+    if (tm > 0.3) stop(lg, ": one game takes ", round(1000 * tm), " ms")
+  }
+  # Gate 5: the spike's game 466
+  cr <- plays_of("il", 466L)
+  pl <- cr[!is.na(cr$player_id) & !grepl("^opponent ", cr$kind), ]
+  tot <- tapply(pl$wpa, pl$player_id, sum)
+  spike_file <- "scratchpad/wpa_spike_466/cr466.rds"
+  if (!file.exists(spike_file)) { cat("gate 5 skipped: ", spike_file, " absent\n"); return(invisible()) }
+  sp <- readRDS(spike_file); sp <- sp[!sp$who %in% c("clock", "team") & !is.na(sp$team), ]
+  spike <- tapply(sp$d, sp$who, sum)
+  both <- union(names(spike), names(tot))
+  cmp <- data.frame(player_id = both, spike = as.numeric(spike[both]), sql = as.numeric(tot[both]))
+  cmp[is.na(cmp)] <- 0; cmp$diff <- cmp$sql - cmp$spike
+  cat(sprintf("gate 5 game 466: %d players, largest actor+partner difference from the spike %.4f\n", nrow(cmp), max(abs(cmp$diff))))
+  if (any(abs(cmp$diff) > 0.001)) { print(cmp[order(-abs(cmp$diff)), ][1:min(8, nrow(cmp)), ]); stop("game 466 player totals differ from the spike") }
+  teamline <- tapply(cr$wpa[(is.na(cr$player_id) & cr$line == "team") | grepl("^opponent ", cr$kind)],
+                     cr$team_id[(is.na(cr$player_id) & cr$line == "team") | grepl("^opponent ", cr$kind)], sum)
+  cat("gate 5 game 466 team lines (spike: Hapoel [3] -0.329, Ness Ziona [9] -0.893):\n"); print(round(teamline, 3))
+  if (abs(teamline[["3"]] + 0.329) > 0.001 || abs(teamline[["9"]] + 0.893) > 0.001) stop("game 466 team lines differ from the spike")
+}
+
+cat("mode:", if (confirm_apply) "APPLY (commits)" else "DRY RUN (rolls back)", "\n")
+x("BEGIN")
+ok <- FALSE
+tryCatch({
+  x("SET LOCAL lock_timeout = '5s'")
+  x("SET LOCAL statement_timeout = '1200s'")
+  games <- list(il = games_of("il"), euro = games_of("euro"))
+  before <- list()
+  for (lg in names(games)) {
+    t0 <- Sys.time(); before[[lg]] <- win_rows(lg, games[[lg]])
+    cat(sprintf("%-4s before: %d games, %d rows, %.0fs\n", lg, length(games[[lg]]), nrow(before[[lg]]), secs(t0)))
+  }
+
+  mig <- Sys.getenv("WPA_SQL", "sql/migrations/2026-12-10_player_wpa.sql")
+  x(paste(readLines(mig, encoding = "UTF-8"), collapse = "\n"))
+  cat("migration applied\n")
+
+  # Gate 1: game_win_probability() unchanged
+  for (lg in names(games)) {
+    t0 <- Sys.time(); after <- win_rows(lg, games[[lg]]); b <- before[[lg]]
+    if (nrow(after) != nrow(b)) stop(lg, ": row count ", nrow(b), " -> ", nrow(after))
+    keys <- setdiff(names(b), "home_win_probability")
+    same <- vapply(keys, function(k) identical(b[[k]], after[[k]]), logical(1))
+    if (!all(same)) stop(lg, ": columns differ: ", paste(keys[!same], collapse = ", "))
+    d <- max(abs(b$home_win_probability - after$home_win_probability))
+    if (d > 1e-12) stop(lg, ": probabilities differ by ", d)
+    cat(sprintf("gate 1 %-4s ok: %d rows identical (largest probability difference %.1e), %.0fs\n", lg, nrow(b), d, secs(t0)))
+  }
+  if (!identical(Sys.getenv("WPA_SKIP_PLAYS", ""), "1")) wpa_gates()
+  ok <- TRUE
+}, error = function(e) cat("FAILED:", conditionMessage(e), "\n"))
+if (ok && confirm_apply) { x("COMMIT"); cat("COMMITTED\n") } else { x("ROLLBACK"); cat("rolled back\n") }
+if (!ok) quit(status = 1)
