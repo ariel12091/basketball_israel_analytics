@@ -13,7 +13,7 @@ import {
 import Link from "next/link";
 import { ordinal } from "@/rules/playerPerson";
 import { playerPagePath, type Query } from "@/lib/tabQuery";
-import DataTable,{ formatNumber, heat, type Column } from "./DataTable";
+import DataTable, { formatNumber, heat, type Column } from "./DataTable";
 import ColumnsMenu from "./ColumnsMenu";
 import { useStoredList } from "@/lib/storedList";
 const EMPTY: string[] = [];
@@ -87,7 +87,10 @@ export default function PlayerStatsTable({
             typeof rk === "number" ? (
               <>
                 {text}
-                <span className="ps-rank">{ordinal(rk)}</span>
+                <span className="ps-rank">
+                  <span className="visually-hidden">, rank </span>
+                  {ordinal(rk)}
+                </span>
               </>
             ) : (
               text

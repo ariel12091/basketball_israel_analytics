@@ -68,8 +68,10 @@ export default function PlayerPageClient({
 }) {
   const { query, set } = useTabQuery(league, PLAYER_PAGE_CLIENT_DEFAULTS),
     euro = league !== "il";
-  const { data, loading, error, retry, version } =
-    useTabData<PlayerPageAnswer>(playerPageApiPath(league, slug, query), initial);
+  const { data, loading, error, retry, version } = useTabData<PlayerPageAnswer>(
+    playerPageApiPath(league, slug, query),
+    initial,
+  );
   const updated = useVersion(league, version, retry);
   const seasons = data?.seasons ?? [];
   const sel = selectedSeason(seasons, query);
@@ -77,8 +79,9 @@ export default function PlayerPageClient({
   // The season the season-scoped filters belong to: the one the link came
   // from, else the one on show (a scoped filter set here makes it `from`).
   const filterSeason = query.from || String(sel ?? query.season);
-  const refs = (seasons.find((s) => String(s.season) === filterSeason) ?? current)
-    ?.refs;
+  const refs = (
+    seasons.find((s) => String(s.season) === filterSeason) ?? current
+  )?.refs;
   const fq = { ...query, season: filterSeason, teams: "", players: "" };
   const setFilter = (patch: Patch) =>
     set(
@@ -129,7 +132,9 @@ export default function PlayerPageClient({
   // The team row the profile shows, per season: TOTAL (first) by default.
   const [picked, setPicked] = useState<{ season: number; index: number }>();
   const index =
-    current && picked?.season === current.season && picked.index < current.rows.length
+    current &&
+    picked?.season === current.season &&
+    picked.index < current.rows.length
       ? picked.index
       : 0;
   // The header's GP and minutes: the season's headline row.
@@ -206,7 +211,9 @@ export default function PlayerPageClient({
                   {teamRows.map((r) => (
                     <li key={String(r.team_id)}>
                       <NameImage
-                        src={typeof r.team_logo === "string" ? r.team_logo : null}
+                        src={
+                          typeof r.team_logo === "string" ? r.team_logo : null
+                        }
                         kind="logo"
                       />
                       {String(r.team_name ?? "")}
@@ -214,7 +221,9 @@ export default function PlayerPageClient({
                   ))}
                 </ul>
               )}
-              {facts.length > 0 && <p className="pp-facts">{facts.join(" · ")}</p>}
+              {facts.length > 0 && (
+                <p className="pp-facts">{facts.join(" · ")}</p>
+              )}
               <Link
                 className="pp-back"
                 href={playerStatsBackPath(league, query, filterSeason)}
@@ -226,6 +235,7 @@ export default function PlayerPageClient({
             <div className="pp-search" data-slot="player-search">
               {search ?? (
                 <PlayerSearch
+                  key={`${league}/${String(sel ?? query.season)}`}
                   league={league}
                   season={String(sel ?? query.season)}
                   query={{ season: String(sel ?? query.season) }}
@@ -275,7 +285,9 @@ export default function PlayerPageClient({
                   season={current}
                   league={league}
                   index={index}
-                  onIndex={(i) => setPicked({ season: current.season, index: i })}
+                  onIndex={(i) =>
+                    setPicked({ season: current.season, index: i })
+                  }
                 />
                 <PlayerOnOff season={current} />
                 <section
@@ -289,7 +301,9 @@ export default function PlayerPageClient({
                     views={[...PLAYER_COLUMN_VIEWS]}
                     view={columnView}
                     onView={(v) =>
-                      set({ cols: playerColumnViewParam(v as PlayerColumnView) })
+                      set({
+                        cols: playerColumnViewParam(v as PlayerColumnView),
+                      })
                     }
                   />
                   <PlayerSeasons

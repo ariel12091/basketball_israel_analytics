@@ -234,7 +234,8 @@ test("Player Stats ranks switch shows positions", async ({ page }) => {
       .locator("td")
       .nth(col)
       .locator(".ps-rank"),
-  ).toHaveText(/^\d+(st|nd|rd|th)$/);
+    // ", rank " is the screen-reader separator (visually hidden).
+  ).toHaveText(/^, rank \d+(st|nd|rd|th)$/);
 });
 
 for (const league of ["il", "euroleague", "eurocup"] as const)

@@ -3,7 +3,7 @@
 // no pop-up). The season's list is fetched once per season and data version
 // and matched in the browser (rules/playerPerson.ts matchPlayers). Choosing
 // a name opens that player's page.
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { League } from "@/rules/gameLogs";
 import { matchPlayers, type SearchEntry } from "@/rules/playerPerson";
@@ -46,6 +46,15 @@ export default function PlayerSearch({
     [active, setActive] = useState(0),
     [list, setList] = useState<SearchEntry[]>([]),
     [failed, setFailed] = useState(false);
+  // The league/season this search answers for now; a list that arrives
+  // after a switch is dropped (callers also key the search by season).
+  const live = useRef("");
+  useEffect(() => {
+    live.current = `${league}/${season}`;
+    return () => {
+      live.current = "";
+    };
+  }, [league, season]);
   const found = open ? matchPlayers(list, text) : [];
   const go = (e: SearchEntry) => {
     setOpen(false);
@@ -54,7 +63,15 @@ export default function PlayerSearch({
   };
   const load = () => {
     setFailed(false);
-    loadList(league, season).then(setList, () => setFailed(true));
+    const at = `${league}/${season}`;
+    loadList(league, season).then(
+      (l) => {
+        if (live.current === at) setList(l);
+      },
+      () => {
+        if (live.current === at) setFailed(true);
+      },
+    );
   };
   const listId = `${id}-list`;
   return (

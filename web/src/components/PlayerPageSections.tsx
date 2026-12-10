@@ -39,7 +39,12 @@ const BASE_LABELS: Record<string, string> = {
   base_poss_pg: "Poss/G",
   base_min_pg: "Min/G",
 };
-const UNRANKED = new Set(["gp", "minutes", "poss_on_floor", ...Object.keys(BASE_LABELS)]);
+const UNRANKED = new Set([
+  "gp",
+  "minutes",
+  "poss_on_floor",
+  ...Object.keys(BASE_LABELS),
+]);
 const teamLabel = (r: Row) => String(r.team_name ?? "");
 
 /** A row's team for a picker or a table cell: a traded player's TOTAL names
@@ -70,7 +75,10 @@ export function PlayerProfile({
 }) {
   const row = season.rows[index];
   return (
-    <section className="pp-section pp-profile" aria-labelledby="pp-profile-title">
+    <section
+      className="pp-section pp-profile"
+      aria-labelledby="pp-profile-title"
+    >
       <h3 className="pp-title" id="pp-profile-title">
         {title}
       </h3>
@@ -139,7 +147,9 @@ function ProfileBody({
                           )}
                         </span>
                         <span className="pp-stat-rank">
-                          {s.rank != null ? `${ordinal(s.rank)} of ${s.of}` : ""}
+                          {s.rank != null
+                            ? `${ordinal(s.rank)} of ${s.of}`
+                            : ""}
                         </span>
                       </>
                     )}
@@ -154,13 +164,7 @@ function ProfileBody({
   );
 }
 
-function OnOffLines({
-  row,
-  lines,
-}: {
-  row: Row | null;
-  lines: OnOffLine[];
-}) {
+function OnOffLines({ row, lines }: { row: Row | null; lines: OnOffLine[] }) {
   return (
     <ul className="pp-oo-lines">
       {lines.map((l) => {
@@ -186,7 +190,13 @@ function OnOffLines({
   );
 }
 
-function OnOffTeam({ team, many }: { team: PlayerPageOnOffTeam; many: boolean }) {
+function OnOffTeam({
+  team,
+  many,
+}: {
+  team: PlayerPageOnOffTeam;
+  many: boolean;
+}) {
   const s = team.summary,
     ff = team.fourFactors;
   return (
@@ -215,7 +225,10 @@ function OnOffTeam({ team, many }: { team: PlayerPageOnOffTeam; many: boolean })
             {[...ONOFF_SUMMARY_LINES, ...ONOFF_FF_LINES].map((g, i) => (
               <section key={g.title} className="pp-group">
                 <h5 className="pp-group-title">{g.title}</h5>
-                <OnOffLines row={i < ONOFF_SUMMARY_LINES.length ? s : ff} lines={g.lines} />
+                <OnOffLines
+                  row={i < ONOFF_SUMMARY_LINES.length ? s : ff}
+                  lines={g.lines}
+                />
               </section>
             ))}
           </div>
@@ -296,7 +309,8 @@ export function PlayerSeasons({
             const r = s.rows[0],
               on = s.season === selected,
               chips = scopedLabels(s.scoped, date),
-              best = "unavailable" in s.onoff ? null : seasonOnOffRow(s.onoff.teams),
+              best =
+                "unavailable" in s.onoff ? null : seasonOnOffRow(s.onoff.teams),
               oo = best?.row ?? null,
               ooPct = goodPercentile(oo, ONOFF_NET_DIFF),
               ooBg = heat(oo?.[ONOFF_NET_DIFF.prKey], false);
@@ -319,7 +333,10 @@ export function PlayerSeasons({
                     {seasonLabel(s.season)}
                   </button>
                   {chips.map((c) => (
-                    <span key={c} className="filter-chip chip-game pp-scope-chip">
+                    <span
+                      key={c}
+                      className="filter-chip chip-game pp-scope-chip"
+                    >
                       {c}
                     </span>
                   ))}
@@ -329,21 +346,29 @@ export function PlayerSeasons({
                   const label = PLAYER_LABELS[c],
                     ranked = !!label && !UNRANKED.has(c),
                     rk = ranked && r ? r[playerRk(label)] : null,
-                    bg = ranked && r ? heat(r[playerPr(label)], c === "tov") : undefined;
+                    bg =
+                      ranked && r
+                        ? heat(r[playerPr(label)], c === "tov")
+                        : undefined;
                   return (
                     <td
                       key={c}
-                      className={[
-                        bg ? "ibpl-heat" : "",
-                        bg && PLAYER_SOFT_HEAT.has(c) ? "ibpl-heat-soft" : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" ") || undefined}
+                      className={
+                        [
+                          bg ? "ibpl-heat" : "",
+                          bg && PLAYER_SOFT_HEAT.has(c) ? "ibpl-heat-soft" : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" ") || undefined
+                      }
                       style={bg ? heatStyle(bg) : undefined}
                     >
                       {r ? formatNumber(r[c], c === "gp" ? 0 : 1) : ""}
                       {typeof rk === "number" && (
-                        <span className="ps-rank">{ordinal(rk)}</span>
+                        <span className="ps-rank">
+                          <span className="visually-hidden">, rank </span>
+                          {ordinal(rk)}
+                        </span>
                       )}
                     </td>
                   );
@@ -356,7 +381,10 @@ export function PlayerSeasons({
                     ? `${onoffValue(oo, ONOFF_NET_DIFF)}${best?.team ? ` (${best.team})` : ""}`
                     : "–"}
                   {ooPct != null && (
-                    <span className="ps-rank">{ordinal(ooPct)} pct</span>
+                    <span className="ps-rank">
+                      <span className="visually-hidden">, </span>
+                      {ordinal(ooPct)} pct
+                    </span>
                   )}
                 </td>
               </tr>

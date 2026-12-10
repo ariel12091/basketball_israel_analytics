@@ -128,13 +128,20 @@ Spec: `docs/superpowers/specs/2026-12-10-player-page-and-ranks-design.md`.
   key (Israeli `basket_person_id`, EuroLeague `euroleague.players.player_id`);
   `s<season>-<identity>` addresses an Israeli player with no verified person
   key for that one season. An identity mapped to two persons is unlinked.
+  Ids are at most nine digits (int4), seasons four; a season slug whose
+  identity has no row that season is a 404. The page's cache key blanks the
+  keys it ignores (`CACHE_IGNORED` in `playerPageRepo.ts`).
 - One rank rule: the table, the page and `shape=table` all rank through
   `playerDisplay()` (`pr_<LABEL>` percentile, `rk_<LABEL>` position, ties share
   the better position, `rankCounts`). The population is the whole league and
   season, TOTAL rows included; a team filter narrows rows after ranking
-  (deviation D46). Never write a second rank function. Below
-  `adaptiveBaseline` there is no position. The raw `player-stats` answer is the
-  league population (`meta.population: "league"`).
+  (deviation D46) and never reaches the API path (`playerStatsPath` drops
+  `teams`). Under a team filter the rate threshold and the min_gp ceiling
+  still come from the selected teams' rows (as before ranks), and a TOTAL
+  row shows only when every one of its teams is selected. Never write a
+  second rank function. Below `adaptiveBaseline` there is no position. The
+  table's hint counts players (`rankedPlayers`, no TOTAL rows). The raw
+  `player-stats` answer is the league population (`meta.population: "league"`).
 - Season-scoped keys (`SEASON_SCOPED_KEYS` in `lib/tabQuery.ts`: dates, last N,
   GN/round, opponents, phase) apply only to the `from` season, which carries a
   chip; other seasons are whole-season. `teams`/`players`/starters are ignored.

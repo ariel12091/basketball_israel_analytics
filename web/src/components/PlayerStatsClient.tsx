@@ -137,7 +137,8 @@ export default function PlayerStatsClient({
   const viewKey = keyFromBlocks(introBlocks);
   // The date chip is always shown (Shiny); it is not a filter until the
   // dates move off the season's bounds.
-  const activeCount = activeChipCount(chips) - (!query.start && !query.end ? 1 : 0);
+  const activeCount =
+    activeChipCount(chips) - (!query.start && !query.end ? 1 : 0);
   const drawerSections = playerFilterSections({
     league,
     query,
@@ -179,7 +180,12 @@ export default function PlayerStatsClient({
         <>
           {/* Teams and players sit above the table, always in reach, as on
               Lineups (user 2026-10-28). */}
-          <PlayerSearch league={league} season={query.season} query={query} />
+          <PlayerSearch
+            key={`${league}/${query.season}`}
+            league={league}
+            season={query.season}
+            query={query}
+          />
           <div className="lineup-bar ps-bar">
             <Selectize
               id="ts_teams"
@@ -314,8 +320,7 @@ export default function PlayerStatsClient({
           {ranks && data && (
             <p className="ps-rank-hint" role="note">
               Ranks: league position among{" "}
-              {(result.rankCounts.PTS ?? 0).toLocaleString("en-US")} ranked
-              players
+              {result.rankedPlayers.toLocaleString("en-US")} ranked players
             </p>
           )}
           <OutputArea

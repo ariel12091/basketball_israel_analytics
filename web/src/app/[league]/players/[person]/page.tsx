@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import PlayerPageClient from "@/components/PlayerPageClient";
+import TabSkeleton from "@/components/shiny/TabSkeleton";
 import type { League } from "@/rules/gameLogs";
 import { parsePersonSlug } from "@/rules/playerPerson";
 import {
@@ -13,7 +14,10 @@ import {
 } from "@/lib/tabQuery";
 import { LEAGUE_VALUE, leagueName } from "@/lib/pageTitle";
 import { ParamError } from "@/server/paramError";
-import { playerPageAnswer } from "@/server/playerPageRepo";
+import {
+  playerPageAnswer,
+  type PlayerPageAnswer,
+} from "@/server/playerPageRepo";
 import { pageFailed } from "@/server/requestLog";
 
 type Props = {
@@ -27,7 +31,11 @@ async function request({ params, searchParams }: Props) {
   const { league, person } = await params;
   if (!(league in LEAGUE_VALUE) || !parsePersonSlug(person)) return null;
   const l = league as League;
-  const query = queryFromSearch(l, await searchParams, PLAYER_PAGE_CLIENT_DEFAULTS);
+  const query = queryFromSearch(
+    l,
+    await searchParams,
+    PLAYER_PAGE_CLIENT_DEFAULTS,
+  );
   return { league: l, person, path: playerPageApiPath(l, person, query) };
 }
 
@@ -67,10 +75,9 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
   };
 }
 
-export default async function PlayerPage(props: Props) {
-  const r = await request(props);
-  if (!r) notFound();
-  const data = (await clientData()) ? null : await read(r.league, r.person, r.path);
+type Req = NonNullable<Awaited<ReturnType<typeof request>>>;
+
+function Client({ r, data }: { r: Req; data: PlayerPageAnswer | null }) {
   return (
     <Suspense fallback={null}>
       <PlayerPageClient
@@ -81,4 +88,26 @@ export default async function PlayerPage(props: Props) {
       />
     </Suspense>
   );
+}
+
+/** Waits for the read inside the skeleton's Suspense boundary; an unknown
+ * person still reaches notFound() from read(). */
+async function Deferred({ r }: { r: Req }) {
+  return <Client r={r} data={await read(r.league, r.person, r.path)} />;
+}
+
+export default async function PlayerPage(props: Props) {
+  const r = await request(props);
+  if (!r) notFound();
+  if (await clientData()) return <Client r={r} data={null} />;
+  // A client navigation (Next's `rsc` header) gets the skeleton at once and
+  // the page when the read finishes, as the table tabs do (streamedTab).
+  // A full page load waits, so an unknown player answers a real 404.
+  if ((await headers()).get("rsc") === "1")
+    return (
+      <Suspense fallback={<TabSkeleton />}>
+        <Deferred r={r} />
+      </Suspense>
+    );
+  return <Client r={r} data={await read(r.league, r.person, r.path)} />;
 }
