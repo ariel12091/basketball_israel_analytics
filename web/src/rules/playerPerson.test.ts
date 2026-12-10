@@ -18,3 +18,19 @@ describe("ordinal", () => {
     for (const [n, s] of cases) expect(ordinal(n)).toBe(s);
   });
 });
+import { parsePersonSlug, personSlug, type PersonRef } from "./playerPerson";
+describe("person slugs", () => {
+  it("round-trips both kinds", () => {
+    const refs: PersonRef[] = [
+      { kind: "person", id: 123 },
+      { kind: "season", season: 2027, identity: "456" },
+    ];
+    for (const r of refs) expect(parsePersonSlug(personSlug(r))).toEqual(r);
+    expect(personSlug(refs[0])).toBe("123");
+    expect(personSlug(refs[1])).toBe("s2027-456");
+  });
+  it("rejects anything else", () => {
+    for (const s of ["x", "s2027-", "-1", "", "s-1", "1.5", "s2027-4x"])
+      expect(parsePersonSlug(s)).toBeNull();
+  });
+});

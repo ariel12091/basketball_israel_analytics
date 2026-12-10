@@ -8,6 +8,8 @@ import { VersionedCache } from "./versionedCache";
 import { decorateTeams } from "./teamNames";
 import { playerPopulation, type Identity } from "../rules/playerStatsTable";
 import type { League, Row } from "../rules/gameLogs";
+import { personSlug } from "../rules/playerPerson";
+import { readPersonKeys } from "./personKeys";
 import { applyPlayerNames, namedPicker, readPlayerNames } from "./playerNames";
 const call = (name: string, types: string[]) =>
   `SELECT * FROM ${name}(${types.map((t, i) => `$${i + 1}::${t}`).join(",")})`;
@@ -135,15 +137,28 @@ async function read(q: Query, p: ReturnType<typeof parsePlayerStats>) {
       : `SELECT fr.team_id,fr.player_id,MIN(btrim(fr.team_name)) AS team_name,MIN(NULLIF(btrim(CONCAT_WS(' ',fr.firstname,fr.lastname)),'')) AS player_name FROM basketball_test.full_rosters fr WHERE fr.game_year=$1 AND fr.player_id IS NOT NULL AND fr.player_id>0 GROUP BY fr.team_id,fr.player_id HAVING MIN(NULLIF(btrim(CONCAT_WS(' ',fr.firstname,fr.lastname)),'')) IS NOT NULL ORDER BY player_name,team_name`,
     euro ? [comp, c.season] : [c.season],
   );
+  const personKeys = await readPersonKeys(q, c.league, c.season);
+  const slugOf = (identity: unknown) => {
+    if (identity == null || identity === "") return null;
+    const id = String(identity),
+      person = personKeys.get(id);
+    return personSlug(
+      person != null
+        ? { kind: "person", id: person }
+        : { kind: "season", season: c.season, identity: id },
+    );
+  };
   const version = await readVersion(q, c.league);
   return {
     // Hebrew player and team names (applyPlayerNames, decorateTeams).
-    rows: await decorateTeams(
-      q,
-      c.league,
-      c.season,
-      applyPlayerNames(playerPopulation(raw, identities), names),
-    ),
+    rows: (
+      await decorateTeams(
+        q,
+        c.league,
+        c.season,
+        applyPlayerNames(playerPopulation(raw, identities), names),
+      )
+    ).map((r): Row => ({ ...r, ".person_id": slugOf(r[".identity_id"]) })),
     identities,
     players: namedPicker(players, names, "player_name"),
     meta: {
