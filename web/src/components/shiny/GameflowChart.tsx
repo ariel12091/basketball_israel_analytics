@@ -28,6 +28,7 @@ import {
   type Window,
 } from "@/rules/gameflow";
 import geometry from "@/data/gameflowLayout.json";
+import { byWpa, wpaText } from "./GameflowWpa";
 import { winLabels } from "@/rules/gameflowWinProb";
 import { claimSideways, tickerClass, tickerPlace, type TickerPlace } from "./gameflowTicker";
 import type { BarWindow } from "@/rules/gameflowSelection";
@@ -94,7 +95,12 @@ export default function GameflowChart({
   selectedRun = null,
   onRunSelect,
   chips = true,
+  wpaSort = false,
+  onWpaSort,
 }: {
+  /** Each team's rows in win % added order (the WPA header toggles it). */
+  wpaSort?: boolean;
+  onWpaSort?: () => void;
   /** false: no run chips. */
   chips?: boolean;
   /** The run whose band was clicked, and how a band click selects one. */
@@ -143,11 +149,17 @@ export default function GameflowChart({
   const bars = data.bars.filter(
       (b) => b.end_elapsed > start && b.start_elapsed < end,
     ),
+    // The WPA column: wide layout, games with player WPA (a top player).
+    showWpa = !compact && data.topPlayer != null,
+    wpa = new Map(
+      data.players.flatMap((p) => (p.wpa == null ? [] : [[laneKey(p), p.wpa] as const])),
+    ),
+    order = showWpa && wpaSort ? byWpa(wpa) : (a: Bar, b: Bar) => a.lane_index - b.lane_index,
     players = (["own", "opp"] as const).flatMap((side) => {
       const first = new Map<string, Bar>();
       for (const b of bars.filter((b) => b.side === side))
         if (!first.has(laneKey(b))) first.set(laneKey(b), b);
-      return [...first.values()].sort((a, b) => a.lane_index - b.lane_index);
+      return [...first.values()].sort(order);
     });
   const own = players.filter((p) => p.side === "own"),
     opp = players.filter((p) => p.side === "opp"),
@@ -311,7 +323,7 @@ export default function GameflowChart({
               role="button"
               tabIndex={0}
               aria-pressed={chosen}
-              aria-label={`${b.player_label}${b.is_starter ? ", starter" : ""}, ${clock(stats?.secs ?? 0)} on the floor, plus-minus ${pmLabel(stats?.pm ?? null)}`}
+              aria-label={`${b.player_label}${b.is_starter ? ", starter" : ""}, ${clock(stats?.secs ?? 0)} on the floor, plus-minus ${pmLabel(stats?.pm ?? null)}${showWpa && wpa.has(key) ? `, win % added ${wpaText(wpa.get(key)!)}` : ""}`}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
@@ -343,6 +355,16 @@ export default function GameflowChart({
                 {pmLabel(stats?.pm ?? null)}
               </text>
             )}
+            {showWpa && (
+              <text
+                className="ibpl-ribbon-pm ibpl-ribbon-wpa"
+                x={geometry.desktop.wpa_x}
+                y={y(b) + L.lane_height / 2 + 4}
+                textAnchor="end"
+              >
+                {wpa.has(key) ? wpaText(wpa.get(key)!) : ""}
+              </text>
+            )}
           </g>
         );
       })}
@@ -367,6 +389,29 @@ export default function GameflowChart({
           >
             +/-
           </text>
+          {showWpa && (
+            // Ranks each team's rows by win % added; again for the usual order.
+            <text
+              className={`ibpl-ribbon-col-head is-sort${wpaSort ? " is-on" : ""}`}
+              x={geometry.desktop.wpa_x}
+              y={geometry.padTop + 10}
+              textAnchor="end"
+              role="button"
+              tabIndex={0}
+              aria-pressed={wpaSort}
+              aria-label={wpaSort ? "Win % added: sorted, select for the usual order" : "Win % added: select to rank each team by it"}
+              onClick={onWpaSort}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onWpaSort?.();
+                }
+              }}
+            >
+              <title>Win % added. Select to rank each team by it.</title>
+              {wpaSort ? "WPA ▾" : "WPA ⇅"}
+            </text>
+          )}
         </>
       )}
       <text

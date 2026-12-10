@@ -129,6 +129,9 @@ Both are `LANGUAGE sql STABLE`, with `SET plan_cache_mode = force_custom_plan`. 
 - Baskets allowed are split among the five defenders.
 - The clock stays unassigned.
 - Shown as a ranked list plus a "Top player" headline in Gameflow, per game.
+  **Changed 2026-12-10 (user: the list box crowded the page):** the list became a
+  WPA column in the chart's player gutter whose header ranks each team's rows
+  (usual order first); the value and its largest parts sit in the player's card.
 
 ## My calls (the user can overrule)
 

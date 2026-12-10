@@ -7,10 +7,11 @@
   "desktop": {
     "compact": false,
     "width": 1070,
-    "gutter": 220,
+    "gutter": 258,
     "name_x": 142,
     "min_x": 185,
     "pm_x": 212,
+    "wpa_x": 252,
     "lane_height": 14,
     "lane_gap": 3,
     "margin_height": 90
@@ -22,6 +23,7 @@
     "name_x": 76,
     "min_x": null,
     "pm_x": 98,
+    "wpa_x": null,
     "lane_height": 18,
     "lane_gap": 6,
     "margin_height": 90

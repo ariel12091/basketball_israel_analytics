@@ -1,5 +1,5 @@
 "use client";
-import { GameflowWpa, TopPlayerLine } from "./GameflowWpa";
+import { TopPlayerLine, wpaText, wpaWhy } from "./GameflowWpa";
 import Image from "next/image";
 import {
   Fragment,
@@ -156,6 +156,9 @@ export function GameflowView({
     [panelOpen, setPanelOpen] = useState(false),
     [panelRuns, setPanelRuns] = useState(false),
     [menuOpen, setMenuOpen] = useState(false),
+    // The WPA column header ranks each team by win % added (user 2026-12-10:
+    // the usual order first, the ranking a click away).
+    [wpaSort, setWpaSort] = useState(false),
     // Wide: the default top lineups fold away under their heading.
     [topOpen, setTopOpen] = useState(true),
     // A swipe across the quarter, and a tap that only closes the run
@@ -320,6 +323,8 @@ export function GameflowView({
   const common = {
     data,
     compact,
+    wpaSort,
+    onWpaSort: () => setWpaSort((v) => !v),
     selected,
     highlight,
     onPlayer: (bar: Bar) => toggle(bar),
@@ -1039,8 +1044,7 @@ function PhonePanel({
     );
   } else if (lineups) {
     // Nothing tapped yet: each team's most-played lineups (user 2026-11-15).
-    // Player WPA leads the sheet when the game has it (GameflowWpa).
-    title = data.topPlayer ? `Win % added and top ${TOP_LINEUPS} lineups` : `Top ${TOP_LINEUPS} lineups per team`;
+    title = `Top ${TOP_LINEUPS} lineups per team`;
     sub = "Tap a player, a bar or a shaded run for more";
     body = (
       <>
@@ -1081,7 +1085,7 @@ function PhonePanel({
               : showRuns
                 ? "Runs ▲"
                 : lineups
-                  ? data.topPlayer ? "Players & lineups ▲" : `Lineups (${lineups}) ▲`
+                  ? `Lineups (${lineups}) ▲`
                   : "Details ▲"}
           </span>
         )}
@@ -1232,6 +1236,11 @@ function stintHoverLine(data: GameflowPayload, window: BarWindow) {
     hint: "Click the bar for its lineups ›",
   };
 }
+/** A player's win % added for their game card, when the game has it. */
+function playerWpa(data: GameflowPayload, key: string) {
+  const p = data.players.find((r) => laneKey(r) === key);
+  return p?.wpa == null ? undefined : { value: wpaText(p.wpa), why: wpaWhy(p.wpaTop) };
+}
 /** A hovered name in one line: the player's whole game -- time on the floor,
  * +/-, points for and against while on it, Net, ORtg and DRtg. Its lineups
  * are a click away (user 2026-11-18). */
@@ -1244,7 +1253,8 @@ function playerHoverLine(data: GameflowPayload, bar: Bar) {
     pa = stints.reduce((s, b) => s + (b.pa ?? 0), 0),
     rtg = data.events.length
       ? stintRatings(data.events, bar.side, [bar.player_key])
-      : null;
+      : null,
+    wpa = playerWpa(data, key);
   return {
     head: bar.player_label,
     stats:
@@ -1252,7 +1262,8 @@ function playerHoverLine(data: GameflowPayload, bar: Bar) {
       (known && stints.length ? ` · ${pf} for, ${pa} against` : "") +
       (rtg
         ? ` · Net ${netLabel(rtg.net)} · ORtg ${ratingLabel(rtg.ortg)} · DRtg ${ratingLabel(rtg.drtg)}`
-        : ""),
+        : "") +
+      (wpa ? ` · Win % added ${wpa.value}${wpa.why ? ` (${wpa.why})` : ""}` : ""),
     hint: "Click the name for their lineups ›",
   };
 }
@@ -1298,6 +1309,8 @@ type CardStats = {
   pa: number | null;
   /** Head to head: the score from both sides, in place of +/- and points. */
   score?: string;
+  /** A player's whole game: win % added and its largest parts (Player WPA). */
+  wpa?: { value: string; why: string };
   /** Credited-lineup ratings (shared_definitions.md, Gameflow stint rating). */
   ratings?: StintRatings;
   /** Head to head over the shared minutes: the +/- and Net once, signed for
@@ -1365,6 +1378,15 @@ function StintStats({ d }: { d: CardStats }) {
             <dd>{row.value(d.ratings!)}</dd>
           </div>
         ))}
+      {d.wpa && (
+        <div className="gf-stint-wpa">
+          <dt>Win % added</dt>
+          <dd>
+            {d.wpa.value}
+            {d.wpa.why && <span className="gf-stint-wpa-why"> · {d.wpa.why}</span>}
+          </dd>
+        </div>
+      )}
     </dl>
   );
 }
@@ -1475,6 +1497,7 @@ function GameflowDetails({
             data.steps,
           ),
           ratings: rate(own[0].side, [key]),
+          wpa: playerWpa(data, key),
         },
       });
     }
@@ -1556,8 +1579,6 @@ function GameflowDetails({
           )}
         </div>
       )}
-      {/* Nothing selected: who moved the result, above the top lineups. */}
-      {top && <GameflowWpa data={data} />}
       {groups.length > 0 && (
         <section
           className="ibpl-ribbon-detail ibpl-ribbon-shared-lineups"
