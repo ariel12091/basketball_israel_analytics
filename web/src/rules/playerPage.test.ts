@@ -67,6 +67,15 @@ describe("profileGroups", () => {
     expect(tov.reverse).toBe(true);
     expect(tov.rank).toBe(row(10)[playerRk("TOV")]);
   });
+  it("every bar's length is the good-end percentile (TOV: 1 - pr)", () => {
+    const stats = profileGroups(row(10), display.rankCounts, "il").flatMap((g) => g.stats);
+    const tov = stats.find((s) => s.key === "tov")!;
+    // Player 10 has the most turnovers: top percentile, shortest bar.
+    expect(tov.pr).toBe(1);
+    expect(tov.good).toBe(0);
+    const pts = stats.find((s) => s.key === "pts")!;
+    expect(pts.good).toBe(pts.pr);
+  });
   it("DFL is Israeli only", () => {
     const keys = (l: "il" | "euroleague") =>
       profileGroups(row(1), display.rankCounts, l).flatMap((g) => g.stats.map((s) => s.key));
@@ -74,8 +83,8 @@ describe("profileGroups", () => {
     expect(keys("euroleague")).not.toContain("dfl");
   });
   it("below baseline: values, no positions", () => {
-    expect(belowBaseline(row(99), display.baseline)).toBe(true);
-    expect(belowBaseline(row(1), display.baseline)).toBe(false);
+    expect(belowBaseline(row(99))).toBe(true);
+    expect(belowBaseline(row(1))).toBe(false);
     const stats = profileGroups(row(99), display.rankCounts, "il").flatMap((g) => g.stats);
     expect(stats.find((s) => s.key === "pts")!.value).toBe("300.0");
     for (const s of stats) {
@@ -118,7 +127,15 @@ describe("On/Off lines", () => {
   it("the season's Net diff is his most-played team's", () => {
     const a = { ...r, "ON Poss": 200 },
       b = { ...r, "ON Poss": 700 };
-    expect(seasonOnOffRow([{ summary: a }, { summary: null }, { summary: b }])).toBe(b);
-    expect(seasonOnOffRow([{ summary: null }])).toBeNull();
+    expect(
+      seasonOnOffRow([
+        { team_name: "A", summary: a },
+        { team_name: "N", summary: null },
+        { team_name: "B", summary: b },
+      ]),
+    ).toEqual({ row: b, team: "B" });
+    // One On/Off team: no team name.
+    expect(seasonOnOffRow([{ team_name: "A", summary: a }])).toEqual({ row: a, team: null });
+    expect(seasonOnOffRow([{ team_name: "A", summary: null }])).toBeNull();
   });
 });

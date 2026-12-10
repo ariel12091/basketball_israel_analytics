@@ -26,9 +26,12 @@ export function selectedSeason(
   return have(query.season_sel) ?? have(query.from) ?? seasons[0]?.season ?? null;
 }
 
-/** Below the ranking baseline: playerDisplay() gave the row no positions. */
-export function belowBaseline(row: Row, baseline: number): boolean {
-  return !(n(row[".poss_rank_base"]) >= baseline);
+/** Below the ranking baseline: playerDisplay() gave the row no position
+ * (no numeric rk_* field), the ranking's own verdict. */
+export function belowBaseline(row: Row): boolean {
+  return !Object.values(PLAYER_LABELS).some(
+    (label) => typeof row[playerRk(label)] === "number",
+  );
 }
 
 export type ProfileStat = {
@@ -43,6 +46,9 @@ export type ProfileStat = {
   of: number;
   /** Lower is better (turnovers): the colours run the other way. */
   reverse: boolean;
+  /** The bar's length, 0-1: the percentile read from the good end
+   * (1 - pr for turnovers). */
+  good: number | null;
 };
 /** PLAYER_GROUPS filled from one row of the answer. */
 export function profileGroups(
@@ -56,14 +62,17 @@ export function profileGroups(
       .filter((k) => k !== "dfl" || league === "il")
       .map((key) => {
         const label = PLAYER_LABELS[key];
+        const p = pr(row[playerPr(label)]),
+          reverse = key === "tov";
         return {
           key,
           label,
           value: formatNumber(row[key], key === "gp" ? 0 : 1),
-          pr: pr(row[playerPr(label)]),
+          pr: p,
           rank: pr(row[playerRk(label)]),
           of: rankCounts[label] ?? 0,
-          reverse: key === "tov",
+          reverse,
+          good: p == null ? null : reverse ? 1 - p : p,
         };
       }),
   }));
@@ -165,16 +174,19 @@ export function goodPercentile(
   return p == null ? null : Math.round((line.reverse ? 1 - p : p) * 100);
 }
 /** The season table's On/Off Net diff: the team he played most on-court
- * possessions for. */
+ * possessions for; `team` names it when the season has more than one On/Off
+ * team (a traded player), else null. */
 export function seasonOnOffRow(
-  teams: { summary: Row | null }[],
-): Row | null {
-  let best: Row | null = null;
+  teams: { team_name: string; summary: Row | null }[],
+): { row: Row; team: string | null } | null {
+  let best: { team_name: string; summary: Row | null } | null = null;
   for (const t of teams)
     if (
       t.summary &&
-      (best == null || n(t.summary["ON Poss"]) > n(best["ON Poss"]))
+      (best == null || n(t.summary["ON Poss"]) > n(best.summary!["ON Poss"]))
     )
-      best = t.summary;
-  return best;
+      best = t;
+  return best
+    ? { row: best.summary!, team: teams.length > 1 ? best.team_name : null }
+    : null;
 }

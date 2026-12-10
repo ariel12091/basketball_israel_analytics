@@ -62,10 +62,19 @@ function rejection(
 }
 function dashboardReader(pathname: string): string | null {
   if (pathname === "/api/v1/version") return "version";
-  const match = /^(?:\/api\/v1)?\/(il|euroleague|eurocup)\/([^/]+)\/?$/.exec(
-    pathname,
-  );
-  return match && readers.has(match[2]) ? `${match[1]}:${match[2]}` : null;
+  const match =
+    /^(?:\/api\/v1)?\/(il|euroleague|eurocup)\/([^/]+)(?:\/([^/]+))?\/?$/.exec(
+      pathname,
+    );
+  if (!match) return null;
+  const [, league, name, person] = match;
+  // A player's page (/il/players/5) and its answer (/api/v1/il/player/5) are
+  // one reader, as a tab page and its API are.
+  if (person != null)
+    return name === (pathname.startsWith("/api/") ? "player" : "players")
+      ? `${league}:player`
+      : null;
+  return readers.has(name) ? `${league}:${name}` : null;
 }
 export function proxy(request: NextRequest) {
   const reader = dashboardReader(request.nextUrl.pathname);

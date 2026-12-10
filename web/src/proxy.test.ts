@@ -55,3 +55,19 @@ it("logs refusals once a minute per reader, with the count, and never the IP", a
   expect(String(warn.mock.calls[0][0])).not.toContain("203.0.113.9");
   warn.mockRestore();
 });
+it("a player's page and its API answer share one throttled reader; other two-segment paths stay unthrottled", async () => {
+  vi.resetModules(); vi.stubEnv("DASHBOARD_SESSION_RATE_LIMIT", "1"); vi.stubEnv("DASHBOARD_IP_RATE_LIMIT", "1");
+  const { proxy } = await import("./proxy");
+  for (const league of ["il", "euroleague", "eurocup"]) {
+    const first = proxy(request(`/${league}/players/5`));
+    expect(first.status).toBe(200);
+    const session = first.cookies.get("ibpl_session")!.value;
+    const second = proxy(request(`/api/v1/${league}/player/s2027-12`, session));
+    expect(second.status).toBe(429);
+    // Its own reader: the Player Stats allowance is untouched.
+    expect(proxy(request(`/${league}/player-stats`, session)).status).toBe(200);
+  }
+  // Paths that are no player page or answer are not readers, as before.
+  for (const path of ["/il/players", "/il/onoff/5", "/api/v1/il/players/5", "/il/player/5", "/api/v1/il/player/5/x"])
+    for (let i = 0; i < 3; i++) expect(proxy(request(path, undefined, "other-ip")).status, path).toBe(200);
+});

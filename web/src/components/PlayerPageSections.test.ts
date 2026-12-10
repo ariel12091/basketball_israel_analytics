@@ -66,6 +66,10 @@ describe("PlayerProfile", () => {
     expect(html).toContain("26-27 profile");
     expect(html).toContain('class="pp-bar');
     expect(html).toContain(`1st of ${display.rankCounts.PTS}`);
+    // TOV's bar is the good-end percentile: every player has 12, so pr 0
+    // (all tied at the bottom) draws a full bar.
+    const tov = html.match(/TOV<\/span>.*?class="pp-bar[^"]*" style="width:([\d.]+)%/)!;
+    expect(Number(tov[1])).toBe(100);
     expect(html).not.toContain("Below the ranking baseline");
   });
   it("below the baseline: values, no bars, one line naming the baseline", () => {
@@ -112,6 +116,33 @@ describe("PlayerOnOff", () => {
 });
 
 describe("PlayerSeasons", () => {
+  const onoffTeam = (team_id: number, team_name: string, net: number, poss: number) => ({
+    team_id,
+    team_name,
+    summary: { "Net RTG Diff": net, pr_net: 0.5, "ON Poss": poss },
+    fourFactors: null,
+    tags: { luck3pt: null, smallSample: false },
+  });
+  const net = (onoff: PlayerPageSeason["onoff"]) =>
+    renderToStaticMarkup(
+      createElement(PlayerSeasons, {
+        seasons: [season(10, onoff)],
+        selected: 2027,
+        onSelect: () => {},
+        league: "il",
+        mode: "Totals",
+        view: "Main",
+        seasonLabel: (s: number) => `S${s}`,
+        date: (d: string) => d,
+      }),
+    ).match(/<td class="pp-oo-col[^"]*"[^>]*>(.*?)<\/td>/)![1];
+  it("a traded player's On/Off Net diff names its team", () => {
+    expect(net({ teams: [onoffTeam(1, "Maccabi", 4.1, 300), onoffTeam(2, "Hapoel", -1, 200)] })).toMatch(
+      /^\+4\.10 \(Maccabi\)/,
+    );
+    expect(net({ teams: [onoffTeam(1, "Maccabi", 4.1, 300)] })).toMatch(/^\+4\.10<span/);
+  });
+
   it("one row per season, the selected one marked, the origin's chips", () => {
     const a = { ...season(10), season: 2027, scoped: { last_n: "5" } },
       b = { ...season(10), season: 2026 };

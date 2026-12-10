@@ -241,7 +241,7 @@ function playerPageOperation() {
       ],
       responses: {
         ...op.get.responses,
-        200: { description: "{ person, mode, seasons: [{ season, scoped, rows, rankCounts, threshold, baseline, onoff: { teams: [{ team_id, team_name, summary, fourFactors }] } or { unavailable } }], meta }" },
+        200: { description: "{ person, mode, seasons: [{ season, scoped, rows, rankCounts, threshold, baseline, onoff: { teams: [{ team_id, team_name, summary, fourFactors, tags: { luck3pt, smallSample } }] } or { unavailable }, refs: { teams, rounds, phases, gameTypes } }], meta }" },
         404: error("No such player in this league."),
       },
     },

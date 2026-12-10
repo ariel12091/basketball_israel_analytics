@@ -104,7 +104,7 @@ function ProfileBody({
   row: Row;
   league: League;
 }) {
-  const below = belowBaseline(row, season.baseline);
+  const below = belowBaseline(row);
   return (
     <>
       {below && (
@@ -128,11 +128,11 @@ function ProfileBody({
                     {!below && (
                       <>
                         <span className="pp-bar-track" aria-hidden="true">
-                          {s.pr != null && (
+                          {s.good != null && (
                             <span
                               className={`pp-bar${bg ? " ibpl-heat" : ""}`}
                               style={{
-                                width: `${s.pr * 100}%`,
+                                width: `${s.good * 100}%`,
                                 ...(bg ? heatStyle(bg) : {}),
                               }}
                             />
@@ -296,7 +296,8 @@ export function PlayerSeasons({
             const r = s.rows[0],
               on = s.season === selected,
               chips = scopedLabels(s.scoped, date),
-              oo = "unavailable" in s.onoff ? null : seasonOnOffRow(s.onoff.teams),
+              best = "unavailable" in s.onoff ? null : seasonOnOffRow(s.onoff.teams),
+              oo = best?.row ?? null,
               ooPct = goodPercentile(oo, ONOFF_NET_DIFF),
               ooBg = heat(oo?.[ONOFF_NET_DIFF.prKey], false);
             return (
@@ -351,7 +352,9 @@ export function PlayerSeasons({
                   className={`pp-oo-col${ooBg ? " ibpl-heat" : ""}`}
                   style={ooBg ? heatStyle(ooBg) : undefined}
                 >
-                  {oo ? onoffValue(oo, ONOFF_NET_DIFF) : "–"}
+                  {oo
+                    ? `${onoffValue(oo, ONOFF_NET_DIFF)}${best?.team ? ` (${best.team})` : ""}`
+                    : "–"}
                   {ooPct != null && (
                     <span className="ps-rank">{ordinal(ooPct)} pct</span>
                   )}
