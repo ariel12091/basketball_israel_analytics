@@ -94,7 +94,7 @@ credits a free throw to the lineup that drew the foul too since migration 062
 ## Player Stats views (since 2026-11-17, PR #84, live)
 
 The user reads this table for league leaders and team rotations; looking
-up one player belongs on a future player profile page, not here (user).
+up one player belongs on the player page (below), not here (user).
 Spec: `docs/superpowers/specs/2026-11-17-player-stats-views-design.md`.
 - `ViewTabs` pick the column set: Main (default), Shooting, All. URL key
   `cols` (`main|shooting|all`), kept out of the API path, so a switch never
@@ -115,6 +115,38 @@ Spec: `docs/superpowers/specs/2026-11-17-player-stats-views-design.md`.
   columns are outside the view; Columns Reset clears every view.
 - `e2e/player-stats.spec.ts` is not run in CI (only the live smoke is); its
   column-view test was written while C: was full and has not been run yet.
+
+## Player page and ranks (branch `react/player-page`)
+
+Spec: `docs/superpowers/specs/2026-12-10-player-page-and-ranks-design.md`.
+- Routes: page `/[league]/players/[person]`, API
+  `/api/v1/[league]/player/[person]` (`playerPageAnswer`,
+  `server/playerPageRepo.ts`), search `/api/v1/[league]/player-search`
+  (`server/playerSearchRepo.ts`, the Player Stats answer's `.person_id` rows).
+  No pop-ups: filters are the Player Stats sheet and mode switch, same URL keys.
+- Slugs (`rules/playerPerson.ts`, `server/personKeys.ts`): `<id>` is the person
+  key (Israeli `basket_person_id`, EuroLeague `euroleague.players.player_id`);
+  `s<season>-<identity>` addresses an Israeli player with no verified person
+  key for that one season. An identity mapped to two persons is unlinked.
+- One rank rule: the table, the page and `shape=table` all rank through
+  `playerDisplay()` (`pr_<LABEL>` percentile, `rk_<LABEL>` position, ties share
+  the better position, `rankCounts`). The population is the whole league and
+  season, TOTAL rows included; a team filter narrows rows after ranking
+  (deviation D46). Never write a second rank function. Below
+  `adaptiveBaseline` there is no position. The raw `player-stats` answer is the
+  league population (`meta.population: "league"`).
+- Season-scoped keys (`SEASON_SCOPED_KEYS` in `lib/tabQuery.ts`: dates, last N,
+  GN/round, opponents, phase) apply only to the `from` season, which carries a
+  chip; other seasons are whole-season. `teams`/`players`/starters are ignored.
+  The `ranks=1` URL key switches the table to ranks.
+- On/Off per team comes only from `onoffAnswer` with the On/Off tab's tags
+  (3PT luck, small sample); clutch gives `onoff.unavailable`, never unfiltered
+  numbers. On/Off values are never mixed into the box-score bars.
+- Live pin: `live-smoke.spec.ts` "player page headline equals the table row"
+  (values, `pr_PTS`, `rk_PTS`, `gp`, On/Off net diff, clutch unavailable).
+- Budget: measure one page load on the Preview; cache like the tabs
+  (`next.config.ts`) if it would pass ~1 GB/month.
+
 
 ## Defaults, fast paths and names (since 2026-11-20, PRs #102-#106)
 

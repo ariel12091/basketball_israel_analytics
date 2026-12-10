@@ -393,3 +393,72 @@ test("live: EuroLeague Compare sides equal their tabs", async ({ page }, info) =
       );
     }
 });
+
+// Player page (docs/superpowers/specs/2026-12-10-player-page-and-ranks-design.md):
+// a season's headline row on the page is the Player Stats table's own row
+// (values and league ranks, one playerDisplay()), and its On/Off section is the
+// On/Off tab's answer for that player; clutch is a filter On/Off cannot take.
+type PRow = Record<string, unknown>;
+type PPage = {
+  seasons: {
+    season: number;
+    rows: PRow[];
+    onoff: { teams?: { team_id: unknown; summary: PRow | null }[]; unavailable?: string };
+  }[];
+};
+for (const [league, season] of [
+  ["il", 2026],
+  ["euroleague", 2025],
+] as const)
+  test(`live ${league}: player page headline equals the table row, On/Off equals its tab`, async ({ page }, info) => {
+    test.skip(process.env.LIVE_DB_SMOKE !== "1", "Read-only database smoke is opt-in");
+    test.skip(info.project.name !== "desktop", "API check, once per run");
+    const secret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
+    const get = async <T>(path: string) => {
+      const r = await page.request.get(`/api/v1/${league}/${path}`, {
+        headers: secret ? { "x-vercel-protection-bypass": secret } : {},
+      });
+      expect(r.status(), path).toBe(200);
+      return (await r.json()) as T;
+    };
+    const table = (await get<{ rows: PRow[] }>(`player-stats?season=${season}&view=Per%20Game&shape=table`)).rows;
+    const top = table
+      .filter((r) => r[".person_id"])
+      .sort((a, b) => Number(b.pts) - Number(a.pts))[0];
+    expect(top, "a top scorer with a person key").toBeTruthy();
+    const slug = encodeURIComponent(String(top[".person_id"]));
+    const answer = await get<PPage>(`player/${slug}?view=Per%20Game&from=${season}`);
+    const year = answer.seasons.find((s) => s.season === season);
+    expect(year, `season ${season} on the page`).toBeTruthy();
+    const head = year!.rows[0];
+    // The headline is the TOTAL row of a traded player, else his team's row.
+    const same = table.find(
+      (r) =>
+        r[".person_id"] === top[".person_id"] &&
+        (head.is_multi_team_total === true
+          ? r.is_multi_team_total === true
+          : r.is_multi_team_total !== true && Number(r.team_id) === Number(head.team_id)),
+    );
+    expect(same, "the table row the headline stands for").toBeTruthy();
+    for (const k of ["pts", "pr_PTS", "rk_PTS", "gp"])
+      expect(head[k], `headline ${k}`).toEqual(same![k]);
+    // On/Off: the tab's own row for the same (team, player).
+    const teams = year!.onoff.teams ?? [];
+    expect(teams.length, "On/Off teams").toBeGreaterThan(0);
+    const tab = (await get<{ rows: PRow[] }>(`onoff?season=${season}`)).rows;
+    for (const t of teams) {
+      if (!t.summary) continue;
+      const mine = tab.find(
+        (r) =>
+          Number(r.team_id) === Number(t.summary!.team_id) &&
+          Number(r.player_id) === Number(t.summary!.player_id),
+      );
+      expect(mine, `On/Off tab row for team ${t.team_id}`).toBeTruthy();
+      expect(t.summary["Net RTG Diff"], `net diff team ${t.team_id}`).toEqual(mine!["Net RTG Diff"]);
+    }
+    // Clutch: On/Off cannot take it, so the section says so.
+    const clutch = await get<PPage>(`player/${slug}?view=Per%20Game&from=${season}&clutch=true`);
+    const cy = clutch.seasons.find((s) => s.season === season);
+    expect(cy!.onoff.unavailable).toBeTruthy();
+    expect(cy!.onoff.teams).toBeUndefined();
+  });
