@@ -64,15 +64,20 @@ season_games <- function(lg) {
 walk_at_possessions <- function(lg, g, cr, home_id) {
   ends <- if (lg == "il") q("SELECT id::bigint AS id, quarter AS per, type, parameters_made AS made FROM basketball_test.df_pts_poss_lineups_longer_mv
                               WHERE game_id = $1 AND type_lineup = 'offense' AND final_end_poss ORDER BY id, team_id", list(g))
-          else stop("euro possession ends: Task 3")
+          else q("SELECT r.source_event_order::bigint AS id, r.period AS per, w.type, w.made
+                    FROM euroleague.ribbon_events_v r
+                    LEFT JOIN euroleague.wpa_actions_v w ON w.game_id = r.game_id AND w.id = r.source_event_order
+                   WHERE r.game_id = $1 AND r.type_lineup = 'offense' AND r.final_end_poss
+                   ORDER BY r.source_event_order, r.team_id", list(g))
   w <- q("SELECT possession_no, period, home_win_probability AS p FROM basketball_test.game_win_probability($1, $2)
            WHERE NOT is_final AND seconds_left > 0 ORDER BY possession_no", list(lg, g))
   h <- cr[cr$team_id == home_id, ]
   # Walk order: by parent (or own id), then id. A possession can end on an
   # action with no credit of its own (an assist, a turnover after an offensive
   # foul): take the last credited play at or before it.
-  ord <- q("SELECT DISTINCT id::bigint AS id, coalesce(parent_action_id, id)::bigint AS k FROM basketball_test.df_pts_poss_lineups_longer_mv
+  ord <- if (lg == "il") q("SELECT DISTINCT id::bigint AS id, coalesce(parent_action_id, id)::bigint AS k FROM basketball_test.df_pts_poss_lineups_longer_mv
              WHERE game_id = $1 AND (type_lineup = 'offense' OR type_lineup IS NULL)", list(g))
+         else q("SELECT id, coalesce(pid, id) AS k FROM euroleague.wpa_actions_v WHERE game_id = $1", list(g))
   ord <- ord[!duplicated(ord$id), ]
   okey <- function(ids) { k <- ord$k[match(ids, ord$id)]; k * 1e8 + (ids - k) }
   cr_key <- okey(cr$action_id)
@@ -85,7 +90,7 @@ walk_at_possessions <- function(lg, g, cr, home_id) {
     # next team, here as a loose ball: neither moment is the same state.
     if (n == 1) return(NaN)
     e <- ends[n - 1, ]
-    if ((e$type == "shot" && !identical(e$made, "made")) || (e$type == "freeThrow" && !identical(e$made, "made"))) return(NaN)
+    if (!is.na(e$type) && ((e$type == "shot" && !identical(e$made, "made")) || (e$type == "freeThrow" && !identical(e$made, "made")))) return(NaN)
     se <- seq_of_end(e$id)
     if (is.na(se)) return(NA_real_)
     if (any(grepl("missed|blocked", cr$kind[cr$seq == se & cr$line == "player" & !grepl("^opponent ", cr$kind)]))) return(NaN)
@@ -113,9 +118,17 @@ check_games <- function(lg, gs, label) {
   if (any(off)) print(head(a[off, ], 8))
   list(bad_sum = bad_sum, bad_pair = bad_pair, off_share = mean(off), games = gs)
 }
-wpa_gates <- function(leagues = strsplit(Sys.getenv("WPA_LEAGUES", "il"), ",")[[1]]) {
+wpa_gates <- function(leagues = strsplit(Sys.getenv("WPA_LEAGUES", "il,euro"), ",")[[1]]) {
   for (lg in leagues) {
     gs <- season_games(lg)
+    if (lg == "euro") {
+      # Gate 8: EuroLeague partners are paired by position; report how many pair.
+      lk <- q(sprintf("SELECT type, count(*) AS n, count(pid) AS linked FROM euroleague.wpa_actions_v
+                        WHERE game_id IN (%s) AND type IN ('steal', 'block', 'foul-drawn', 'freeThrow') GROUP BY type",
+                      paste(gs$game_id, collapse = ",")))
+      lk$share <- round(lk$linked / lk$n, 4); cat("gate 8 euro partner pairing:\n"); print(lk)
+      if (lk$share[lk$type == "steal"] < 0.95) stop("euro: under 95% of steals pair with a turnover")
+    }
     r <- check_games(lg, gs, "gates 2-4")
     if (r$bad_pair) stop(lg, ": a play's two sides do not cancel")
     if (r$off_share > 0.05) stop(lg, ": the walk disagrees with game_win_probability() at over 5% of possession starts")

@@ -78,6 +78,71 @@ AS $function$
    ORDER BY s.possession_no
 $function$;
 
+-- Part D: EuroLeague play-by-play in the shape player_wpa_plays() reads, so
+-- the credit rules have one body for both leagues (rule 7). The provider has
+-- no parent ids, so partners are paired by position: a steal to the turnover
+-- before it, a block to the shot before it, a foul drawn (RV) to the foul of
+-- its parent type at the same second (it is logged before or after it), a free
+-- throw to the foul or made shot its trip hangs off. Granted to app_readonly
+-- (sql/security/enable_readonly_rls.sql); player_wpa_plays() runs as the caller.
+CREATE OR REPLACE VIEW euroleague.wpa_actions_v AS
+WITH base AS NOT MATERIALIZED (
+  SELECT DISTINCT ON (a.game_id, a.source_event_order)
+         a.game_id, a.source_event_order::bigint AS o, a.team_id, a.action_player_id, a.play_type,
+         a.parent_play_type, a.period, a.event_elapsed_seconds AS el
+    FROM euroleague.action_team_context_actions a
+   WHERE a.type_lineup = 'offense' OR a.type_lineup IS NULL
+   ORDER BY a.game_id, a.source_event_order, (a.type_lineup = 'offense') DESC NULLS LAST, a.team_id
+), linked AS NOT MATERIALIZED (
+  SELECT b.*,
+         CASE
+           WHEN b.play_type = 'ST' THEN
+             max(CASE WHEN b.play_type = 'TO' THEN b.o END) OVER w
+           WHEN b.play_type = 'FV' THEN
+             max(CASE WHEN b.play_type IN ('2FGA', '3FGA') THEN b.o END) OVER w
+           WHEN b.play_type IN ('FTA', 'FTM') THEN
+             (SELECT max(p.o) FROM base p WHERE p.game_id = b.game_id AND p.o < b.o AND p.play_type = b.parent_play_type)
+           WHEN b.play_type = 'RV' THEN
+             (SELECT p.o FROM base p WHERE p.game_id = b.game_id AND p.o <> b.o AND p.play_type = b.parent_play_type
+                AND p.play_type <> 'RV' AND abs(p.el - b.el) <= 1 ORDER BY abs(p.o - b.o), p.o LIMIT 1)
+         END AS pid
+    FROM base b
+  WINDOW w AS (PARTITION BY b.game_id ORDER BY b.o ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)
+)
+SELECT l.game_id, l.o AS id, l.pid, l.period AS per,
+       (CASE WHEN l.period <= 4 THEN 2400 - l.el ELSE 2400 + 300 * (l.period - 4) - l.el END)::double precision AS t,
+       CASE WHEN l.play_type IN ('2FGA', '2FGM', '3FGA', '3FGM') THEN 'shot'
+            WHEN l.play_type IN ('FTA', 'FTM') THEN 'freeThrow'
+            WHEN l.play_type IN ('D', 'O') THEN 'rebound'
+            WHEN l.play_type = 'TO' THEN 'turnover'
+            WHEN l.play_type = 'ST' THEN 'steal'
+            WHEN l.play_type = 'FV' THEN 'block'
+            WHEN l.play_type = 'RV' THEN 'foul-drawn'
+            WHEN l.play_type IN ('CM', 'OF', 'CMT1', 'CMT2', 'CMTI', 'CMU_DI', 'CMU_FL', 'CMD', 'B', 'C') THEN 'foul'
+            ELSE l.play_type END AS type,
+       CASE WHEN l.play_type = 'D' THEN 'defensive' WHEN l.play_type = 'O' THEN 'offensive'
+            WHEN l.play_type = 'CM' THEN 'personal' WHEN l.play_type = 'OF' THEN 'offensive'
+            WHEN l.play_type IN ('CMT1', 'CMT2', 'CMTI', 'B', 'C') THEN 'technical'
+            WHEN l.play_type IN ('CMU_DI', 'CMU_FL') THEN 'unsportsmanlike'
+            WHEN l.play_type = 'CMD' THEN 'disqualifying' END AS ptype,
+       CASE WHEN l.play_type IN ('2FGM', '3FGM', 'FTM') THEN 'made'
+            WHEN l.play_type IN ('2FGA', '3FGA') AND EXISTS (
+              SELECT 1 FROM linked f WHERE f.game_id = l.game_id AND f.play_type = 'FV' AND f.pid = l.o) THEN 'blocked'
+            WHEN l.play_type IN ('2FGA', '3FGA', 'FTA') THEN 'missed' END AS made,
+       CASE WHEN l.play_type LIKE '2FG_' THEN 2 WHEN l.play_type LIKE '3FG_' THEN 3 END AS points,
+       l.action_player_id::integer AS player, l.team_id AS off_id
+  FROM linked l;
+
+-- Each team's credited lineup on each EuroLeague action, as player ids (the
+-- lineup arrays hold the roster names).
+CREATE OR REPLACE VIEW euroleague.wpa_floor_v AS
+SELECT DISTINCT a.game_id, a.source_event_order::bigint AS id, a.team_id, r.player_id::integer AS player_id
+  FROM euroleague.action_team_context_actions a
+ CROSS JOIN LATERAL unnest(a.credit_own_lineup) AS n(name)
+  JOIN euroleague.full_rosters r ON r.game_id = a.game_id AND r.team_id = a.team_id AND r.source_player_name = n.name
+ WHERE a.type_lineup IN ('offense', 'defense');
+GRANT SELECT ON euroleague.wpa_actions_v, euroleague.wpa_floor_v TO app_readonly;
+
 -- Part B: player_wpa_plays(): the owner of the player WPA credit rules
 -- (docs/shared_definitions.md, "Player WPA"). One game; one row per credit.
 --
@@ -142,23 +207,31 @@ AS $function$
      WHERE s.possession_no = 1
   ),
   -- The game's actions, one row per action (offence perspective, or no
-  -- perspective). id, parent, period, seconds left, kind fields, player, and
+  -- perspective; EuroLeague from euroleague.wpa_actions_v, already in this shape). id, parent, period, seconds left, kind fields, player, and
   -- the team with the ball on the row (the offence).
   act AS (
-    SELECT DISTINCT ON (d.id) d.id::bigint AS id, d.parent_action_id::bigint AS pid,
+    (SELECT DISTINCT ON (d.id) d.id::bigint AS id, d.parent_action_id::bigint AS pid,
            d.quarter AS per, d.end_game_seconds_remaining::double precision AS t,
            d.type, d.parameters_type AS ptype, d.parameters_made AS made,
            d.parameters_points AS points, NULLIF(d.player_id, 0) AS player, d.team_id AS off_id
       FROM basketball_test.df_pts_poss_lineups_longer_mv d
      WHERE p_league = 'il' AND d.game_id = p_game_id
        AND (d.type_lineup = 'offense' OR d.type_lineup IS NULL)
-     ORDER BY d.id, (d.type_lineup = 'offense') DESC
+     ORDER BY d.id, (d.type_lineup = 'offense') DESC)
+    UNION ALL
+    SELECT w.id, w.pid, w.per, w.t, w.type, w.ptype, w.made, w.points, NULLIF(w.player, 0), w.off_id
+      FROM euroleague.wpa_actions_v w
+     WHERE p_league = 'euro' AND w.game_id = p_game_id
   ),
   -- Each player's team in this game.
   roster AS (
     SELECT DISTINCT l.player_id AS player, l.team_id AS tid
       FROM basketball_test.lineups_lookup l
      WHERE p_league = 'il' AND l.game_id = p_game_id
+    UNION
+    SELECT r.player_id::integer, r.team_id
+      FROM euroleague.full_rosters r
+     WHERE p_league = 'euro' AND r.game_id = p_game_id
   ),
   -- Each team's credited lineup on each action (rule 6: events follow credit).
   floor5 AS (
@@ -168,6 +241,10 @@ AS $function$
         ON l.game_id = d.game_id AND l.lineup_hash = d.credit_lineup_hash AND l.is_on_verdict = 1
      WHERE p_league = 'il' AND d.game_id = p_game_id
        AND d.type_lineup IN ('offense', 'defense')
+    UNION ALL
+    SELECT f.id, f.team_id, f.player_id
+      FROM euroleague.wpa_floor_v f
+     WHERE p_league = 'euro' AND f.game_id = p_game_id
   ),
   -- The partner of a play: the first steal of a turnover, block of a shot,
   -- player fouled of a foul.
