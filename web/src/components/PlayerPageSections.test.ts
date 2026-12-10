@@ -164,3 +164,24 @@ describe("PlayerSeasons", () => {
     expect(html).toContain("On/Off Net diff");
   });
 });
+
+describe("the page's On/Off lines and the On/Off tab's heat (rule 4 pin)", () => {
+  it("every line's percentile key and polarity are the tab's", async () => {
+    const { ONOFF_SUMMARY_HEAT, ONOFF_FF_HEAT } = await import(
+      "./shiny/OnOffTables"
+    );
+    const { ONOFF_SUMMARY_LINES, ONOFF_NET_DIFF, ONOFF_FF_LINES } =
+      await import("@/rules/playerPage");
+    const pairs = [
+      ...[...ONOFF_SUMMARY_LINES.flatMap((g) => g.lines), ONOFF_NET_DIFF].map(
+        (l) => [l, ONOFF_SUMMARY_HEAT] as const,
+      ),
+      ...ONOFF_FF_LINES.flatMap((g) => g.lines).map(
+        (l) => [l, ONOFF_FF_HEAT] as const,
+      ),
+    ];
+    expect(pairs).toHaveLength(15);
+    for (const [line, heat] of pairs)
+      expect([line.prKey, line.reverse], line.key).toEqual(heat[line.key]);
+  });
+});

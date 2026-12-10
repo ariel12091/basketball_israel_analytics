@@ -201,6 +201,82 @@ describe("Player Stats Tab 5 rules", () => {
     }).rows;
     expect(both.map((r) => r.team_name).sort()).toEqual(["A", "B", "TOTAL"]);
   });
+  it("team filter: rate threshold and min_gp ceiling come from the team, ranks stay league-wide", () => {
+    // 120 league rows (threshold > 0 league-wide), one team of 15 (< 120
+    // rows: threshold 0, as before ranking went league-wide).
+    const pop = playerPopulation(
+      Array.from({ length: 120 }, (_, i) =>
+        row({
+          team_id: i < 15 ? 1 : 2 + (i % 7),
+          player_id: i + 1,
+          poss_on_floor: 10 + i * 10,
+          gp: i < 15 ? 3 : 9,
+          pts: i,
+        }),
+      ),
+      [],
+    );
+    // showIneligible: the team's rows are below the league threshold.
+    const all = playerDisplay(pop, [], {
+      mode: "Per 60 Possessions",
+      showIneligible: true,
+    });
+    expect(all.threshold).toBeGreaterThan(0);
+    expect(all.maxGp).toBe(9);
+    const t1 = playerDisplay(pop, [], {
+      mode: "Per 60 Possessions",
+      teams: [1],
+    });
+    expect(t1.threshold).toBe(0);
+    expect(t1.maxGp).toBe(3);
+    expect(t1.ineligible).toBe(0);
+    expect(t1.rows).toHaveLength(15);
+    for (const r of t1.rows) {
+      const f = all.rows.find((a) => a.player_id === r.player_id)!;
+      expect(r[playerPr("PTS")]).toBe(f[playerPr("PTS")]);
+      expect(r[playerRk("PTS")]).toBe(f[playerRk("PTS")]);
+    }
+  });
+  it("team filter keeps TOTAL only when every one of its teams is selected", () => {
+    const lk: Identity[] = [1, 2, 3].map((t) => ({
+      team_id: t,
+      player_id: 7 + t,
+      identity_id: "p3",
+      display_name: "Three Teams",
+    }));
+    const pop = playerPopulation(
+      [1, 2, 3].map((t) =>
+        row({ team_id: t, player_id: 7 + t, team_name: `T${t}` }),
+      ),
+      lk,
+    );
+    const two = playerDisplay(pop, lk, { mode: "Totals", teams: [1, 2] }).rows;
+    expect(two.map((r) => r.team_name).sort()).toEqual(["T1", "T2"]);
+    const three = playerDisplay(pop, lk, {
+      mode: "Totals",
+      teams: [1, 2, 3],
+    }).rows;
+    expect(three.map((r) => r.team_name).sort()).toEqual([
+      "T1",
+      "T2",
+      "T3",
+      "TOTAL",
+    ]);
+  });
+  it("rankedPlayers counts ranked players, not TOTAL rows", () => {
+    const pop = playerPopulation(
+      [row({}), row({ team_id: 2, player_id: 8, team_name: "B" })],
+      lookup,
+    );
+    const res = playerDisplay(pop, lookup, { mode: "Totals" });
+    expect(res.rows.some((r) => r.is_multi_team_total === true)).toBe(true);
+    expect(res.rankedPlayers).toBe(
+      res.rows.filter(
+        (r) => r.is_multi_team_total !== true && r[playerPr("PTS")] != null,
+      ).length,
+    );
+    expect(res.rankedPlayers).toBe(2);
+  });
   it("keeps percentages and actual sample sizes when scaling rate modes", () => {
     const population = playerPopulation([row({ fg_pct: 50 })], []);
     expect(

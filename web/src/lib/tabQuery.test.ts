@@ -26,6 +26,17 @@ describe("playerStatsPath", () => {
     expect(path).not.toContain("ranks=");
     expect(PLAYER_QUERY_DEFAULTS.ranks).toBe("");
   });
+  it("never sends the team filter to the API (ranks are league-wide)", () => {
+    const path = playerStatsPath("il", {
+      ...PLAYER_QUERY_DEFAULTS,
+      season: "2026",
+      teams: "3,4",
+    });
+    expect(path).not.toContain("teams=");
+    expect(path).toBe(
+      playerStatsPath("il", { ...PLAYER_QUERY_DEFAULTS, season: "2026" }),
+    );
+  });
   it("defaults the column view to main", () => {
     expect(PLAYER_QUERY_DEFAULTS.cols).toBe("main");
   });

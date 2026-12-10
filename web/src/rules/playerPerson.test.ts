@@ -39,6 +39,16 @@ describe("person slugs", () => {
     for (const s of ["x", "s2027-", "-1", "", "s-1", "1.5", "s2027-4x"])
       expect(parsePersonSlug(s)).toBeNull();
   });
+  it("bounds ids to nine digits (int4), identity too", () => {
+    expect(parsePersonSlug("123456789")).toEqual({ kind: "person", id: 123456789 });
+    expect(parsePersonSlug("s2027-123456789")).toEqual({
+      kind: "season",
+      season: 2027,
+      identity: "123456789",
+    });
+    for (const s of ["1234567890", "99999999999999999999", "s2027-1234567890", "s99999999999-1"])
+      expect(parsePersonSlug(s), s).toBeNull();
+  });
 });
 
 const entry = (name: string, nameHe: string | null = null): SearchEntry => ({

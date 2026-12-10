@@ -296,7 +296,18 @@ export function playerDisplay(
     teams?: number[];
   },
 ) {
-  const pop = population.filter((r) => r.is_multi_team_total !== true);
+  const teams = options.teams ?? [];
+  // A TOTAL row stays under a team filter only when every one of its teams
+  // is selected (then its sums are the selected teams' sums).
+  const inTeams = (r: Row) =>
+    !teams.length ||
+    (r.is_multi_team_total === true
+      ? (r[".team_ids"] as unknown as number[]).every((t) => teams.includes(t))
+      : teams.includes(Number(r.team_id)));
+  // Ranks (baseline, pr_*, rk_*) are league-wide; the rate threshold and the
+  // min_gp ceiling follow the team-narrowed rows, as before ranking moved.
+  const teamRows = population.filter(inTeams);
+  const pop = teamRows.filter((r) => r.is_multi_team_total !== true);
   const poss = pop
     .map((r) => n(r.poss_on_floor))
     .filter((v) => Number.isFinite(v) && v > 0);
@@ -328,6 +339,7 @@ export function playerDisplay(
     rows.map((r) => finite(n(r[".poss_rank_base"]))),
   );
   const rankCounts: Record<string, number> = {};
+  let rankedPlayers = 0;
   for (const [c, label] of Object.entries(PLAYER_LABELS)) {
     if (["gp", "minutes", "poss_on_floor"].includes(c)) continue;
     const masked = rows.map((r) =>
@@ -341,6 +353,10 @@ export function playerDisplay(
       r[playerRk(label)] = rk[i];
     });
     rankCounts[label] = masked.filter((v) => v != null).length;
+    if (c === "pts")
+      rankedPlayers = masked.filter(
+        (v, i) => v != null && rows[i].is_multi_team_total !== true,
+      ).length;
   }
   const selected = options.players ?? [],
     identities = new Set(
@@ -348,15 +364,9 @@ export function playerDisplay(
         .filter((r) => selected.includes(playerKey(r)))
         .map((r) => r.identity_id),
     );
-  const teams = options.teams ?? [];
   rows = rows.filter(
     (r) =>
-      (!teams.length ||
-        (r.is_multi_team_total === true
-          ? (r[".team_ids"] as unknown as number[]).filter((t) =>
-              teams.includes(t),
-            ).length >= 2
-          : teams.includes(Number(r.team_id)))) &&
+      inTeams(r) &&
       (!selected.length ||
         (r.is_multi_team_total === true
           ? identities.has(String(r[".identity_id"]))
@@ -395,10 +405,12 @@ export function playerDisplay(
     baseline,
     ineligible,
     rankCounts,
+    /** Ranked players (non-TOTAL rows with a PTS position): the hint's N. */
+    rankedPlayers,
     removed: options.showIneligible ? 0 : ineligible,
     maxGp: Math.max(
       1,
-      ...population.map((r) => n(r.gp)).filter(Number.isFinite),
+      ...teamRows.map((r) => n(r.gp)).filter(Number.isFinite),
     ),
   };
 }

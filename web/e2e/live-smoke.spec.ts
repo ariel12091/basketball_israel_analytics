@@ -426,6 +426,14 @@ for (const [league, season] of [
       .filter((r) => r[".person_id"])
       .sort((a, b) => Number(b.pts) - Number(a.pts))[0];
     expect(top, "a top scorer with a person key").toBeTruthy();
+    if (league === "il") {
+      // Israeli person keys are basket.co.il ids; a season-scoped slug
+      // (s<season>-<identity>) for most players means the person link broke.
+      expect(String(top[".person_id"]), "top scorer has a numeric person key").toMatch(/^\d+$/);
+      const keyed = table.filter((r) => r[".person_id"] != null);
+      const numeric = keyed.filter((r) => /^\d+$/.test(String(r[".person_id"])));
+      expect(numeric.length / keyed.length, "share of numeric person keys").toBeGreaterThanOrEqual(0.8);
+    }
     const slug = encodeURIComponent(String(top[".person_id"]));
     const answer = await get<PPage>(`player/${slug}?view=Per%20Game&from=${season}`);
     const year = answer.seasons.find((s) => s.season === season);

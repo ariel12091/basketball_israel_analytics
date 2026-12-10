@@ -194,6 +194,9 @@ async function build(
     if (version === "unknown") version = answer.meta.version;
     const rows = display.rows.filter((r) => r[".person_id"] === canonical);
     const mine = identityRows.filter((i) => mineIds.has(String(i.identity_id)));
+    // A season slug names its season's identity; one that season never had
+    // is an unknown player, not an empty page.
+    if (ref.kind === "season" && !mine.length) throw notFound();
     // His teams in his team rows' order; teams no row survived the filters
     // for follow in the identities' order.
     const teamRows = rows.filter((r) => r.is_multi_team_total !== true);
@@ -260,6 +263,17 @@ async function build(
   };
 }
 
+const CACHE_IGNORED = [
+  "teams",
+  "players",
+  "stats",
+  "min_gp",
+  "show_ineligible",
+  "cols",
+  "ranks",
+  // Not an API key (pageQuery refuses it); listed for the page query.
+  "season_sel",
+];
 const cache = new VersionedCache<PlayerPageAnswer>(
   32,
   (value) => value.meta.version,
@@ -272,6 +286,9 @@ export function playerPageAnswer(
   search: URLSearchParams,
 ): Promise<PlayerPageAnswer> {
   const query = pageQuery(league, search, PLAYER_PAGE_QUERY_DEFAULTS);
+  // Keys the page never reads: blank, so they neither split the cache nor
+  // reach a reader.
+  for (const k of CACHE_IGNORED) if (k in query) query[k] = "";
   const ref = parsePersonSlug(slug);
   if (!ref) return Promise.reject(notFound());
   // One entry per person whatever the slug's spelling ("007" is "7").

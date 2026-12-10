@@ -27,9 +27,11 @@ export function personSlug(ref: PersonRef): string {
     : `s${ref.season}-${ref.identity}`;
 }
 
+/** Ids are int4 in the database: at most nine digits, so a longer number
+ * is unknown rather than a query error. */
 export function parsePersonSlug(s: string): PersonRef | null {
-  if (/^\d+$/.test(s)) return { kind: "person", id: Number(s) };
-  const m = /^s(\d+)-(\d+)$/.exec(s);
+  if (/^\d{1,9}$/.test(s)) return { kind: "person", id: Number(s) };
+  const m = /^s(\d{4})-(\d{1,9})$/.exec(s);
   return m ? { kind: "season", season: Number(m[1]), identity: m[2] } : null;
 }
 

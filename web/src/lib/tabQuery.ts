@@ -267,6 +267,8 @@ export function playerStatsPath(league: League, query: Query): string {
     "cols",
     "ranks",
     "team",
+    // Ranks are league-wide: the team filter narrows the finished table only.
+    "teams",
     "stats",
     "own_starters",
     "opp_starters",

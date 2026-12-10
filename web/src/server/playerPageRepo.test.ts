@@ -147,7 +147,7 @@ vi.mock("./personKeys", () => ({
   readPersonSeasons: async (
     _q: unknown,
     _league: string,
-    ref: { kind: string; id?: number },
+    ref: { kind: string; id?: number; season?: number; identity?: string },
   ) =>
     ref.kind === "person" && ref.id === 5
       ? [
@@ -157,7 +157,8 @@ vi.mock("./personKeys", () => ({
       : ref.kind === "person" && ref.id === 6
         ? [{ season: 2027, identities: ["300"] }]
         : ref.kind === "season"
-          ? [{ season: 2027, identities: ["200"] }]
+          ? // As the real reader: the slug's own season and identity.
+            [{ season: ref.season!, identities: [ref.identity!] }]
           : [],
 }));
 vi.mock("./db", async (original) => ({
@@ -341,6 +342,25 @@ describe("playerPageAnswer", () => {
     await expect(page("abc", "")).rejects.toMatchObject({ status: 404 });
     // A well-formed slug with no seasons is unknown too.
     await expect(page("999", "")).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("a season slug whose identity has no row that season is unknown", async () => {
+    // 200 played in 2027, not 2026; 999 never.
+    await expect(page("s2026-200", "")).rejects.toMatchObject({ status: 404 });
+    await expect(page("s2027-999", "")).rejects.toMatchObject({ status: 404 });
+    expect((await page("s2027-200", "")).seasons).toHaveLength(1);
+  });
+
+  it("keys the page ignores do not split the cache", async () => {
+    statsCalls.length = 0;
+    const a = await page("5", "outcome=loss");
+    const n = statsCalls.length;
+    const b = await page(
+      "5",
+      "outcome=loss&teams=3&players=1:7&stats=%5B%5D&min_gp=5&show_ineligible=true&cols=all&ranks=1",
+    );
+    expect(statsCalls.length).toBe(n);
+    expect(b).toBe(a);
   });
 
   it("a season with no rows under the filters stays, with no rows", async () => {
