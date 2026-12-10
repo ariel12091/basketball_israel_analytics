@@ -408,10 +408,7 @@ export function playerDisplay(
     /** Ranked players (non-TOTAL rows with a PTS position): the hint's N. */
     rankedPlayers,
     removed: options.showIneligible ? 0 : ineligible,
-    maxGp: Math.max(
-      1,
-      ...teamRows.map((r) => n(r.gp)).filter(Number.isFinite),
-    ),
+    maxGp: Math.max(1, ...teamRows.map((r) => n(r.gp)).filter(Number.isFinite)),
   };
 }
 /** The modes' short labels (the mode switch on Player Stats and the player
@@ -432,5 +429,5 @@ export const PLAYER_GROUPS: { title: string; stats: string[] }[] = [
   },
   { title: "Playmaking", stats: ["ast", "tov"] },
   { title: "Rebounding", stats: ["reb", "oreb", "dreb"] },
-  { title: "Defence", stats: ["stl", "blk", "dfl"] },
+  { title: "Defense", stats: ["stl", "blk", "dfl"] },
 ];

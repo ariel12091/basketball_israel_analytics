@@ -178,8 +178,10 @@ export default function PlayerStatsClient({
       }}
       main={
         <>
-          {/* Teams and players sit above the table, always in reach, as on
-              Lineups (user 2026-10-28). */}
+          {/* Player search and the team filter sit above the table, always in
+              reach (user 2026-10-28). The Players dropdown was dropped for the
+              search box (user 2026-12-10); a `players` link still narrows the
+              table and shows its chip. */}
           <PlayerSearch
             key={`${league}/${query.season}`}
             league={league}
@@ -208,15 +210,6 @@ export default function PlayerStatsClient({
               }
               placeholder="All teams"
             />
-            <Selectize
-              id="ts_players"
-              label="Players"
-              multiple
-              choices={choices}
-              value={list(query.players)}
-              onChange={(v) => set({ players: v.join(",") })}
-              placeholder="All players"
-            />
           </div>
           {/* Column views take the tabs; the mode is a pill switch beside
               them (design 2026-11-17). */}
@@ -238,17 +231,19 @@ export default function PlayerStatsClient({
               value={mode}
               onChange={onMode}
             />
-            <div className="ibpl-pill-switch" role="group" aria-label="Ranks">
-              <button
-                type="button"
-                aria-pressed={ranks}
-                title="Show each value's league position"
-                className={`btn btn-sm ${ranks ? "btn-warning" : "btn-outline-secondary"}`}
-                onClick={() => set({ ranks: ranks ? null : "1" })}
-              >
-                Ranks
-              </button>
-            </div>
+            <PillSwitch
+              label="Ranks"
+              options={[
+                {
+                  value: "1",
+                  label: "Ranks",
+                  title: "Show each value's league position",
+                },
+              ]}
+              value={ranks ? "1" : ""}
+              onChange={(v) => set({ ranks: v || null })}
+              toggle
+            />
           </div>
           <ChipsRow
             p="ts"

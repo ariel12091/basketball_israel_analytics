@@ -441,7 +441,7 @@ describe("PLAYER_GROUPS", () => {
       "Shooting",
       "Playmaking",
       "Rebounding",
-      "Defence",
+      "Defense",
     ]);
     expect(PLAYER_GROUPS.flatMap((g) => g.stats)).toEqual([
       "pts", "usg_pct", "ts", "efg",

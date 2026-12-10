@@ -3,16 +3,29 @@ import type { ReactNode } from "react";
 // A small one-of-several switch (Player Stats' display mode, design
 // 2026-11-17): a labelled group of aria-pressed pill buttons, the same look
 // as Compare's metric pills. For the page's main views use ViewTabs.
+// With `toggle`, a press on the pressed pill clears it (value ""), so one pill
+// works as an on/off switch (Player Stats' Ranks).
+/** The value a press on `clicked` leads to, or null when nothing changes. */
+export function pillPress(
+  current: string,
+  clicked: string,
+  toggle = false,
+): string | null {
+  if (clicked !== current) return clicked;
+  return toggle ? "" : null;
+}
 export default function PillSwitch({
   label,
   options,
   value,
   onChange,
+  toggle = false,
 }: {
   label: string;
   options: { value: string; label: string; title?: string }[];
   value: string;
   onChange: (v: string) => void;
+  toggle?: boolean;
 }) {
   return (
     <div className="ibpl-pill-switch" role="group" aria-label={label}>
@@ -23,7 +36,10 @@ export default function PillSwitch({
           aria-pressed={o.value === value}
           title={o.title}
           className={`btn btn-sm ${o.value === value ? "btn-warning" : "btn-outline-secondary"}`}
-          onClick={() => o.value !== value && onChange(o.value)}
+          onClick={() => {
+            const next = pillPress(value, o.value, toggle);
+            if (next != null) onChange(next);
+          }}
         >
           {o.label}
         </button>

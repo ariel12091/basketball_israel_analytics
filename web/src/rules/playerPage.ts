@@ -23,7 +23,9 @@ export function selectedSeason(
 ): number | null {
   const have = (v?: string) =>
     v ? seasons.find((s) => String(s.season) === v)?.season : undefined;
-  return have(query.season_sel) ?? have(query.from) ?? seasons[0]?.season ?? null;
+  return (
+    have(query.season_sel) ?? have(query.from) ?? seasons[0]?.season ?? null
+  );
 }
 
 /** Below the ranking baseline: playerDisplay() gave the row no position
@@ -93,9 +95,7 @@ export function scopedLabels(
   if (scoped.min_gn || scoped.max_gn)
     out.push(`GN ${scoped.min_gn || "…"}-${scoped.max_gn || "…"}`);
   if (scoped.opponents)
-    out.push(
-      `${scoped.opponents.split(",").filter(Boolean).length} opponents`,
-    );
+    out.push(`${scoped.opponents.split(",").filter(Boolean).length} opponents`);
   if (scoped.phase) out.push(`Phase ${scoped.phase}`);
   return out;
 }
@@ -115,17 +115,55 @@ export const ONOFF_SUMMARY_LINES: { title: string; lines: OnOffLine[] }[] = [
   {
     title: "On court",
     lines: [
-      { key: "Off ON PPP", label: "ORtg", prKey: "pr_off_on", reverse: false, digits: 1 },
-      { key: "Def ON PPP", label: "DRtg", prKey: "pr_def_on_inv", reverse: false, digits: 1 },
-      { key: "On Net RTG", label: "Net", prKey: "pr_on_net", reverse: false, digits: 2, signed: true },
+      {
+        key: "Off ON PPP",
+        label: "ORtg",
+        prKey: "pr_off_on",
+        reverse: false,
+        digits: 1,
+      },
+      {
+        key: "Def ON PPP",
+        label: "DRtg",
+        prKey: "pr_def_on_inv",
+        reverse: false,
+        digits: 1,
+      },
+      {
+        key: "On Net RTG",
+        label: "Net",
+        prKey: "pr_on_net",
+        reverse: false,
+        digits: 2,
+        signed: true,
+      },
     ],
   },
   {
     title: "Off court",
     lines: [
-      { key: "Off OFF PPP", label: "ORtg", prKey: "pr_off_off", reverse: false, digits: 1 },
-      { key: "Def OFF PPP", label: "DRtg", prKey: "pr_def_off_inv", reverse: false, digits: 1 },
-      { key: "Off Net RTG", label: "Net", prKey: "pr_off_net", reverse: false, digits: 2, signed: true },
+      {
+        key: "Off OFF PPP",
+        label: "ORtg",
+        prKey: "pr_off_off",
+        reverse: false,
+        digits: 1,
+      },
+      {
+        key: "Def OFF PPP",
+        label: "DRtg",
+        prKey: "pr_def_off_inv",
+        reverse: false,
+        digits: 1,
+      },
+      {
+        key: "Off Net RTG",
+        label: "Net",
+        prKey: "pr_off_net",
+        reverse: false,
+        digits: 2,
+        signed: true,
+      },
     ],
   },
 ];
@@ -139,21 +177,77 @@ export const ONOFF_NET_DIFF: OnOffLine = {
 };
 export const ONOFF_FF_LINES: { title: string; lines: OnOffLine[] }[] = [
   {
-    title: "Offence (on - off)",
+    title: "Offense (on - off)",
     lines: [
-      { key: "Off eFG% Diff", label: "eFG%", prKey: "pr_diff_off_efg", reverse: false, digits: 1, signed: true },
-      { key: "Off OREB% Diff", label: "OREB%", prKey: "pr_diff_off_oreb", reverse: false, digits: 1, signed: true },
-      { key: "Off TOV% Diff", label: "TOV%", prKey: "pr_diff_off_tov", reverse: true, digits: 1, signed: true },
-      { key: "Off FTR Diff", label: "FTR", prKey: "pr_diff_off_ftr", reverse: false, digits: 1, signed: true },
+      {
+        key: "Off eFG% Diff",
+        label: "eFG%",
+        prKey: "pr_diff_off_efg",
+        reverse: false,
+        digits: 1,
+        signed: true,
+      },
+      {
+        key: "Off OREB% Diff",
+        label: "OREB%",
+        prKey: "pr_diff_off_oreb",
+        reverse: false,
+        digits: 1,
+        signed: true,
+      },
+      {
+        key: "Off TOV% Diff",
+        label: "TOV%",
+        prKey: "pr_diff_off_tov",
+        reverse: true,
+        digits: 1,
+        signed: true,
+      },
+      {
+        key: "Off FTR Diff",
+        label: "FTR",
+        prKey: "pr_diff_off_ftr",
+        reverse: false,
+        digits: 1,
+        signed: true,
+      },
     ],
   },
   {
-    title: "Defence (on - off)",
+    title: "Defense (on - off)",
     lines: [
-      { key: "Def eFG% Diff", label: "eFG%", prKey: "pr_diff_def_efg", reverse: true, digits: 1, signed: true },
-      { key: "Def OREB% Diff", label: "OREB%", prKey: "pr_diff_def_oreb", reverse: true, digits: 1, signed: true },
-      { key: "Def TOV% Diff", label: "TOV%", prKey: "pr_diff_def_tov", reverse: false, digits: 1, signed: true },
-      { key: "Def FTR Diff", label: "FTR", prKey: "pr_diff_def_ftr", reverse: true, digits: 1, signed: true },
+      {
+        key: "Def eFG% Diff",
+        label: "eFG%",
+        prKey: "pr_diff_def_efg",
+        reverse: true,
+        digits: 1,
+        signed: true,
+      },
+      {
+        key: "Def OREB% Diff",
+        label: "OREB%",
+        prKey: "pr_diff_def_oreb",
+        reverse: true,
+        digits: 1,
+        signed: true,
+      },
+      {
+        key: "Def TOV% Diff",
+        label: "TOV%",
+        prKey: "pr_diff_def_tov",
+        reverse: false,
+        digits: 1,
+        signed: true,
+      },
+      {
+        key: "Def FTR Diff",
+        label: "FTR",
+        prKey: "pr_diff_def_ftr",
+        reverse: true,
+        digits: 1,
+        signed: true,
+      },
     ],
   },
 ];
