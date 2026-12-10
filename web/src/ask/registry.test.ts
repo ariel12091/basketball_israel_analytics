@@ -14,7 +14,7 @@ describe("ask tool registry (spec: API mapping)", () => {
       ...Object.keys(NOT_TOOLS),
     ].sort();
     expect(routes).toEqual(mapped);
-    expect(Object.keys(NOT_TOOLS)).toEqual(["player-stat-filters", "player"]);
+    expect(Object.keys(NOT_TOOLS)).toEqual(["player-stat-filters", "player-search", "player"]);
     const top = readdirSync(api).filter((d) =>
       statSync(path.join(api, d)).isDirectory(),
     );

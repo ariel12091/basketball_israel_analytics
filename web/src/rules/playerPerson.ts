@@ -32,3 +32,45 @@ export function parsePersonSlug(s: string): PersonRef | null {
   const m = /^s(\d+)-(\d+)$/.exec(s);
   return m ? { kind: "season", season: Number(m[1]), identity: m[2] } : null;
 }
+
+/** One person-team in a season, as the search lists them. */
+export type SearchEntry = {
+  slug: string;
+  name: string;
+  nameHe: string | null;
+  team: string;
+  logo: string | null;
+};
+
+const fold = (s: string) =>
+  s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+
+/** Players whose English or Hebrew name contains `text` (case and accents
+ * ignored): a word that starts with it first, then any other substring,
+ * each group alphabetical. */
+export function matchPlayers(
+  list: SearchEntry[],
+  text: string,
+  limit = 8,
+): SearchEntry[] {
+  const t = fold(text);
+  if (!t) return [];
+  const hits: { e: SearchEntry; rank: number }[] = [];
+  for (const e of list) {
+    let rank = 2;
+    for (const name of [e.name, e.nameHe]) {
+      if (!name) continue;
+      const f = fold(name);
+      if (!f.includes(t)) continue;
+      rank = Math.min(
+        rank,
+        f.split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(t)) ? 0 : 1,
+      );
+    }
+    if (rank < 2) hits.push({ e, rank });
+  }
+  return hits
+    .sort((a, b) => a.rank - b.rank || a.e.name.localeCompare(b.e.name))
+    .slice(0, limit)
+    .map((h) => h.e);
+}

@@ -35,6 +35,7 @@ import {
   PlayerSeasons,
 } from "./PlayerPageSections";
 import { NameImage } from "./shiny/NameImage";
+import PlayerSearch from "./shiny/PlayerSearch";
 import { seasonLabel } from "./shiny/Navbar";
 import PillSwitch from "./shiny/PillSwitch";
 import ViewTabs from "./shiny/ViewTabs";
@@ -62,7 +63,7 @@ export default function PlayerPageClient({
   league: League;
   slug: string;
   initial?: { url: string; data: PlayerPageAnswer | null };
-  /** The "Find a player" box's slot in the header (player search). */
+  /** Replaces the header's "Find a player" box (the default is PlayerSearch). */
   search?: ReactNode;
 }) {
   const { query, set } = useTabQuery(league, PLAYER_PAGE_CLIENT_DEFAULTS),
@@ -222,11 +223,15 @@ export default function PlayerPageClient({
                 Back to Player Stats
               </Link>
             </div>
-            {search && (
-              <div className="pp-search" data-slot="player-search">
-                {search}
-              </div>
-            )}
+            <div className="pp-search" data-slot="player-search">
+              {search ?? (
+                <PlayerSearch
+                  league={league}
+                  season={String(sel ?? query.season)}
+                  query={{ season: String(sel ?? query.season) }}
+                />
+              )}
+            </div>
           </header>
           <div className="ps-views-row pp-controls">
             <PillSwitch

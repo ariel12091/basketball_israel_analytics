@@ -1,9 +1,11 @@
 import { describe, it, expect } from "vitest";
 import {
+  matchPlayers,
   ordinal,
   parsePersonSlug,
   personSlug,
   type PersonRef,
+  type SearchEntry,
 } from "./playerPerson";
 describe("ordinal", () => {
   it("spells positions", () => {
@@ -36,5 +38,44 @@ describe("person slugs", () => {
   it("rejects anything else", () => {
     for (const s of ["x", "s2027-", "-1", "", "s-1", "1.5", "s2027-4x"])
       expect(parsePersonSlug(s)).toBeNull();
+  });
+});
+
+const entry = (name: string, nameHe: string | null = null): SearchEntry => ({
+  slug: name,
+  name,
+  nameHe,
+  team: "T",
+  logo: null,
+});
+describe("matchPlayers", () => {
+  const list = [
+    entry("Alan Jones"),
+    entry("Jonathan X"),
+    entry("Zed Bonjon"),
+    entry("Ron Smith", "רון סמית"),
+  ];
+  it("finds a substring on any word, case-insensitive", () => {
+    expect(matchPlayers(list, "jon").map((e) => e.name)).toEqual([
+      "Alan Jones",
+      "Jonathan X",
+      "Zed Bonjon",
+    ]);
+  });
+  it("ignores accents in the text and in the names", () => {
+    expect(matchPlayers(list, "JÓN").map((e) => e.name)).toContain("Alan Jones");
+    expect(matchPlayers([entry("José Ruiz")], "jose")).toHaveLength(1);
+  });
+  it("finds by the Hebrew name", () => {
+    expect(matchPlayers(list, "סמי").map((e) => e.name)).toEqual(["Ron Smith"]);
+  });
+  it("ranks a word prefix above an inner match, then alphabetical", () => {
+    const names = matchPlayers(list, "jon").map((e) => e.name);
+    expect(names.indexOf("Zed Bonjon")).toBe(names.length - 1);
+    expect(names.slice(0, 2)).toEqual(["Alan Jones", "Jonathan X"]);
+  });
+  it("honours the limit and returns nothing for blank text", () => {
+    expect(matchPlayers(list, "jon", 1)).toHaveLength(1);
+    expect(matchPlayers(list, "  ")).toEqual([]);
   });
 });

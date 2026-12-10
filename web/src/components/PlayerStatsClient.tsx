@@ -20,6 +20,7 @@ import {
 import ui from "@/data/shinyUi.json";
 import { playerStatsPageOptions } from "@/lib/pageState/playerStats";
 import { playerFilterSections } from "./playerFilters";
+import PlayerSearch from "./shiny/PlayerSearch";
 import PlayerStatsTable from "./shiny/PlayerStatsTable";
 import Selectize from "./shiny/Selectize";
 import { type Block } from "./shiny/Blocks";
@@ -178,6 +179,7 @@ export default function PlayerStatsClient({
         <>
           {/* Teams and players sit above the table, always in reach, as on
               Lineups (user 2026-10-28). */}
+          <PlayerSearch league={league} season={query.season} query={query} />
           <div className="lineup-bar ps-bar">
             <Selectize
               id="ts_teams"
@@ -338,6 +340,7 @@ export default function PlayerStatsClient({
                 mode={mode}
                 columnView={columnView}
                 ranks={ranks}
+                query={query}
               />
             ) : (
               <p role="status">Loading Player Stats…</p>

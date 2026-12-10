@@ -15,6 +15,7 @@ const readers = new Set([
   "game-logs",
   "gameflow",
   "player-stats",
+  "player-search",
   "player-stat-filters",
   "compare",
 ]);

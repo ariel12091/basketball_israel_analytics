@@ -10,7 +10,9 @@ import {
   type PlayerColumnView,
   type PlayerMode,
 } from "@/rules/playerStatsTable";
+import Link from "next/link";
 import { ordinal } from "@/rules/playerPerson";
+import { playerPagePath, type Query } from "@/lib/tabQuery";
 import DataTable,{ formatNumber, heat, type Column } from "./DataTable";
 import ColumnsMenu from "./ColumnsMenu";
 import { useStoredList } from "@/lib/storedList";
@@ -45,6 +47,7 @@ export default function PlayerStatsTable({
   mode,
   columnView = "All",
   ranks = false,
+  query,
 }: {
   rows: Row[];
   league: League;
@@ -53,6 +56,9 @@ export default function PlayerStatsTable({
   columnView?: PlayerColumnView;
   /** Show each ranked value's league position beneath it. */
   ranks?: boolean;
+  /** The table's page query: with it, a Player cell opens the player's page
+   * (season and filters carried, `from` = this season). */
+  query?: Query;
 }) {
   const key =
     league === "il"
@@ -111,14 +117,28 @@ export default function PlayerStatsTable({
       ),
     );
   for (const c of columns.slice(0, 2))
-    c.render = (r) => ({
-      node: String(r[c.id] ?? ""),
-      text: String(r[c.id] ?? ""),
-      bg:
-        r.is_multi_team_total === true
-          ? "rgba(var(--ibpl-accent-rgb), 0.18)"
-          : undefined,
-    });
+    c.render = (r) => {
+      const slug = r[".person_id"];
+      return {
+        node:
+          c.id === "Player" && query && typeof slug === "string" && slug ? (
+            <Link
+              className="ibpl-player-link"
+              href={playerPagePath(league, slug, query, query.season)}
+              prefetch={false}
+            >
+              {String(r.Player ?? "")}
+            </Link>
+          ) : (
+            String(r[c.id] ?? "")
+          ),
+        text: String(r[c.id] ?? ""),
+        bg:
+          r.is_multi_team_total === true
+            ? "rgba(var(--ibpl-accent-rgb), 0.18)"
+            : undefined,
+      };
+    };
   const ordered = [
     ...saved
       .map((id) => columns.find((c) => c.id === id))

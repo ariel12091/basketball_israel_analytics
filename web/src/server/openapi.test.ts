@@ -72,6 +72,11 @@ describe("OpenAPI description of /api/v1", () => {
     expect(params.filter((p) => p.in === "path").map((p) => p.name).sort()).toEqual(["league", "person"]);
   });
 
+  it("describes the player search list: league, a required season, and v", () => {
+    const params = spec.paths["/api/v1/{league}/player-search"].get.parameters;
+    expect(params.map((p) => p.name).sort()).toEqual(["league", "season", "v"]);
+  });
+
   it("lists exactly the keys the smaller routes take", () => {
     for (const t of Object.values(TOOLS))
       if (t.route && t.keys) expect(names(t.route), t.route).toEqual([...t.keys, "v"].sort());

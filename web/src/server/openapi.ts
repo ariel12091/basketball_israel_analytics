@@ -165,6 +165,7 @@ const ROUTE_KEYS: Record<string, string[]> = {
   "game-logs": CONTEXT,
   compare: [...keysOf(compareDefaults), "kind"],
   "player-stat-filters": CONTEXT,
+  "player-search": ["season"],
 };
 /** Routes that serve the finished table on request (shape=table, format=csv). */
 const TABLES = new Set(["team-ratings", "player-stats", "onoff", "compare"]);
@@ -248,6 +249,23 @@ function playerPageOperation() {
   };
 }
 
+/** The player search list (no Ask tool): one season's people. */
+function playerSearchOperation() {
+  const op = operation("player-search");
+  return {
+    get: {
+      ...op.get,
+      operationId: "playerSearch",
+      summary: "player search list",
+      parameters: op.get.parameters.map((p) => (p.name === "season" ? { ...p, required: true } : p)),
+      responses: {
+        ...op.get.responses,
+        200: { description: "{ players: [{ slug, name, nameHe, team, logo }], meta }: one entry per person and team that season, TOTAL rows left out; slug is the player page's person key." },
+      },
+    },
+  };
+}
+
 let cached: object | undefined;
 export function openApiSpec() {
   if (cached) return cached;
@@ -267,6 +285,7 @@ export function openApiSpec() {
     paths: {
       ...Object.fromEntries(routes.sort().map((r) => [`/api/v1/{league}/${r}`, operation(r)])),
       "/api/v1/{league}/player/{person}": playerPageOperation(),
+      "/api/v1/{league}/player-search": playerSearchOperation(),
       "/api/v1/version": {
         get: {
           operationId: "version",
