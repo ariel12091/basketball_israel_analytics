@@ -43,9 +43,8 @@ comparison.
 ## Non-goals
 
 - New stats (see Why, item 2).
-- A career / multi-season view on the page (each season stays separate; the
-  season selector switches between them). Possible later, as part of the
-  visualisation follow-up.
+- Charts of a player's trend across seasons (the season table below is the
+  multi-season view for now; richer visuals are the follow-up).
 - A search in the navbar on every page (possible later).
 - Height, weight or birth date beyond what the app already shows.
 
@@ -126,12 +125,30 @@ comparison.
   data before relying on it.
 - **Player with no person key** (the ~0.3% unlinked Israeli registrations): the
   page still works for that season, keyed by the season identity (builder picks
-  the URL form, e.g. a prefixed season id); the season selector shows only that
-  season and says why.
-- **Season selector** on the page: the seasons this person has data in that
-  league. Default: the season in the URL; arriving without one, the latest
-  season the person played. Switching season drops the season-specific keys
-  (dates, teams, GN / last N) and keeps the mode and the rest (my call).
+  the URL form, e.g. a prefixed season id); its season table has one row and
+  says why the other seasons are missing.
+- **Two sections** (user 2026-12-10: all seasons on the page, to compare
+  them; layout "one row per season, like a career table"):
+  1. **Season profile** (top): one season's percentile bars (see Body).
+     Opens on the season in the URL; arriving without one, the latest season
+     the person played. Selecting a row of the season table switches it.
+  2. **By season** (below): one row per season the person played in that
+     league, newest first, each value with its league position in that season
+     ("21.0 96th"). Every season is ranked against **its own season's league**,
+     by the same `playerDisplay()` run on that season's population. The table
+     uses the same Main / Shooting / All column views as Player Stats. The
+     selected season's row is marked.
+- **Filters across seasons** (my call, proposed to the user twice, not
+  objected to): the filters that mean the same in every season -- mode,
+  clutch, home/away, game type, opponent, starters -- apply to every season.
+  The season-scoped ones -- dates, last N, game-number range -- apply only to
+  the season the link came from; that row carries a chip naming the filter,
+  and the other seasons are whole-season. The row the link came from always
+  equals the table the user clicked from. A team filter never changes ranks
+  (league-wide) and is not applied on the page.
+- **Cost:** a page reads one season population per season the person played
+  (cached per season and data version, as the table's answer is). Check the
+  latency on Preview for a player with every season.
 - **Team:** a player who played for two teams in a season shows the
   multi-team TOTAL row as the headline, with its bars and positions (it is
   ranked, see above); each team's row with its own values and positions is
