@@ -19,10 +19,9 @@ import {
 } from "@/lib/tabQuery";
 import ui from "@/data/shinyUi.json";
 import { playerStatsPageOptions } from "@/lib/pageState/playerStats";
+import { playerFilterSections } from "./playerFilters";
 import PlayerStatsTable from "./shiny/PlayerStatsTable";
 import Selectize from "./shiny/Selectize";
-import DateRangeInput from "./shiny/DateRangeInput";
-import ClutchFilters from "./shiny/ClutchFilters";
 import { type Block } from "./shiny/Blocks";
 import ViewTabs from "./shiny/ViewTabs";
 import PillSwitch from "./shiny/PillSwitch";
@@ -36,10 +35,6 @@ import {
   useTabData,
   useVersion,
   teamChoices,
-  seasonBounds,
-  defaultDates,
-  GameFiltersAccordion,
-  type DrawerSection,
   ChipsRow,
   Chip,
   activeChipCount,
@@ -77,8 +72,7 @@ export default function PlayerStatsClient({
     () => playerDisplay(data?.rows ?? [], data?.identities ?? [], options),
     [data, options],
   );
-  const teams = teamChoices(league, query.season, data?.meta.teams),
-    bounds = seasonBounds(league, query.season);
+  const teams = teamChoices(league, query.season, data?.meta.teams);
   const choices = (data?.players ?? [])
     .filter(
       (r) => !query.teams || list(query.teams).includes(String(r.team_id)),
@@ -149,47 +143,15 @@ export default function PlayerStatsClient({
   // The date chip is always shown (Shiny); it is not a filter until the
   // dates move off the season's bounds.
   const activeCount = activeChipCount(chips) - (!query.start && !query.end ? 1 : 0);
-  const drawerSections: DrawerSection[] = [
-    {
-      id: "dates",
-      title: "Dates",
-      body: (
-        <>
-          <DateRangeInput
-            id="ts_dates"
-            label="Date range"
-            start={query.start || defaultDates(league, query.season).start}
-            end={query.end || defaultDates(league, query.season).end}
-            min={bounds.start}
-            max={bounds.end}
-            onChange={(start, end) => set({ start, end })}
-          />
-        </>
-      ),
-    },
-    {
-      id: "clutch",
-      title: "Clutch",
-      body: <ClutchFilters p="ts" query={query} set={set} />,
-    },
-    {
-      id: "game",
-      title: "Game filters",
-      body: (
-        <GameFiltersAccordion
-          p="ts"
-          league={league}
-          query={query}
-          set={set}
-          teams={teams}
-          rounds={data?.meta.rounds ?? []}
-          phases={data?.meta.phases ?? []}
-          oppRank
-          bare
-        />
-      ),
-    },
-  ];
+  const drawerSections = playerFilterSections({
+    league,
+    query,
+    set,
+    teams,
+    rounds: data?.meta.rounds ?? [],
+    phases: data?.meta.phases ?? [],
+    seasonScoped: true,
+  });
   return (
     <TabFrame
       league={league}
