@@ -178,23 +178,32 @@ export function playerRateThreshold(possessions: number[]) {
     h = index - lo;
   return (1 - h) * s[lo - 1] + h * s[hi - 1];
 }
-export function playerPopulation(
-  raw: Row[],
-  lookup: Identity[],
-  teams: number[] = [],
-): Row[] {
-  let rows: Row[] = cleanTsRows(normalizeTsRows(raw))
-    .filter((r) => !teams.length || teams.includes(Number(r.team_id)))
-    .map((r) => {
-      const twoM = n(r.fgm) - n(r["3pm"]),
-        twoA = n(r.fga) - n(r["3pa"]);
-      return {
-        ...r,
-        "2pm": finite(twoM),
-        "2pa": finite(twoA),
-        two_pct: pct(twoM, twoA),
-      };
-    });
+export const playerRk = (label: string) =>
+  `rk_${label.replace(/[^A-Za-z0-9]+/g, "_")}`;
+/** 1 + count of strictly better non-null values; ties share the better
+ * position; null in, null out. */
+export function positionRank(
+  values: (number | null)[],
+  lowerIsBetter: boolean,
+): (number | null)[] {
+  const present = values.filter((v): v is number => v != null);
+  return values.map((v) =>
+    v == null
+      ? null
+      : 1 + present.filter((o) => (lowerIsBetter ? o < v : o > v)).length,
+  );
+}
+export function playerPopulation(raw: Row[], lookup: Identity[]): Row[] {
+  let rows: Row[] = cleanTsRows(normalizeTsRows(raw)).map((r) => {
+    const twoM = n(r.fgm) - n(r["3pm"]),
+      twoA = n(r.fga) - n(r["3pa"]);
+    return {
+      ...r,
+      "2pm": finite(twoM),
+      "2pa": finite(twoA),
+      two_pct: pct(twoM, twoA),
+    };
+  });
   rows = addUsagePct(rows);
   rows.sort(
     (a, b) =>
@@ -232,6 +241,10 @@ export function playerPopulation(
       Player: name,
       is_multi_team_total: true,
       ".identity_id": id,
+      // Row is scalar-typed; the team filter reads this list back.
+      ".team_ids": [
+        ...new Set(parts.map((r) => Number(r.team_id))),
+      ] as unknown as number,
     };
     for (const c of SUMS) {
       const values = parts.map((r) => n(r[c])).filter(Number.isFinite);
@@ -279,6 +292,8 @@ export function playerDisplay(
     minGp?: number;
     showIneligible?: boolean;
     filters?: StatFilter[];
+    /** Narrows the shown rows after ranking; ranks stay league-wide. */
+    teams?: number[];
   },
 ) {
   const pop = population.filter((r) => r.is_multi_team_total !== true);
@@ -312,14 +327,20 @@ export function playerDisplay(
   const baseline = adaptiveBaseline(
     rows.map((r) => finite(n(r[".poss_rank_base"]))),
   );
+  const rankCounts: Record<string, number> = {};
   for (const [c, label] of Object.entries(PLAYER_LABELS)) {
     if (["gp", "minutes", "poss_on_floor"].includes(c)) continue;
-    const pr = percentRank(
-      rows.map((r) =>
-        n(r[".poss_rank_base"]) >= baseline ? finite(n(r[c])) : null,
-      ),
+    const masked = rows.map((r) =>
+      n(r[".poss_rank_base"]) >= baseline ? finite(n(r[c])) : null,
     );
-    rows.forEach((r, i) => (r[playerPr(label)] = pr[i]));
+    const pr = percentRank(masked);
+    // Colour polarity: only turnovers are better when lower.
+    const rk = positionRank(masked, c === "tov");
+    rows.forEach((r, i) => {
+      r[playerPr(label)] = pr[i];
+      r[playerRk(label)] = rk[i];
+    });
+    rankCounts[label] = masked.filter((v) => v != null).length;
   }
   const selected = options.players ?? [],
     identities = new Set(
@@ -327,8 +348,15 @@ export function playerDisplay(
         .filter((r) => selected.includes(playerKey(r)))
         .map((r) => r.identity_id),
     );
+  const teams = options.teams ?? [];
   rows = rows.filter(
     (r) =>
+      (!teams.length ||
+        (r.is_multi_team_total === true
+          ? (r[".team_ids"] as unknown as number[]).filter((t) =>
+              teams.includes(t),
+            ).length >= 2
+          : teams.includes(Number(r.team_id)))) &&
       (!selected.length ||
         (r.is_multi_team_total === true
           ? identities.has(String(r[".identity_id"]))
@@ -364,6 +392,7 @@ export function playerDisplay(
     rows,
     threshold,
     ineligible,
+    rankCounts,
     removed: options.showIneligible ? 0 : ineligible,
     maxGp: Math.max(
       1,

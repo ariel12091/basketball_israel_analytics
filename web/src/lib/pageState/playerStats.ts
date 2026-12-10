@@ -34,6 +34,7 @@ export function playerStatsPageOptions(query: Query, rows: Row[]) {
     maxGp,
     mode,
     players: list(query.players),
+    teams: list(query.teams).map(Number),
     minGp: Math.min(maxGp, Math.max(1, Math.trunc(Number(query.min_gp) || 1))),
     showIneligible: query.show_ineligible === "true",
     filters: parseStats(query.stats ?? ""),

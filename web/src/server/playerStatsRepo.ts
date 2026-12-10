@@ -142,7 +142,7 @@ async function read(q: Query, p: ReturnType<typeof parsePlayerStats>) {
       q,
       c.league,
       c.season,
-      applyPlayerNames(playerPopulation(raw, identities, c.teams), names),
+      applyPlayerNames(playerPopulation(raw, identities), names),
     ),
     identities,
     players: namedPicker(players, names, "player_name"),
@@ -158,7 +158,10 @@ const cache = new VersionedCache<PlayerStatsPayload>(
   (value) => value.meta.version,
 );
 export function playerStatsAnswer(league: League, s: URLSearchParams) {
-  const p = parsePlayerStats(s, league),
+  // Ranks are league-wide: the team filter narrows rows in playerDisplay(),
+  // so the SQL and the cache key never see it.
+  const parsed = parsePlayerStats(s, league),
+    p = { ...parsed, c: { ...parsed.c, teams: [] } },
     key = JSON.stringify(p);
   return cache.get(league, key, () =>
     withSnapshot(new Deadline(25000, 20000), (q) => read(q, p)),
