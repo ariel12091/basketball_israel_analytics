@@ -245,6 +245,18 @@ roster_profile_links <- function(keys, pause_seconds = 5,
   profiles[c("game_year", "basket_player_id", "linked_basket_player_ids")]
 }
 
+# The team-page rows whose profile links to fetch. With --new-links-only
+# (2026-12-10) only rows that never had them: a new row's links are NULL, a
+# fetched profile writes an array (empty for a player with no past seasons),
+# and a failed fetch leaves NULL, so it is retried next run. Re-reading all
+# ~38 every run took 3.7 of the refresh's 22 minutes.
+roster_link_keys_sql <- function(new_links_only = FALSE) {
+  paste("SELECT game_year, basket_player_id FROM", BASKET_REGISTRATION_TABLE,
+        "WHERE game_year = $1 AND source = 'roster'",
+        if (new_links_only) "AND linked_basket_player_ids IS NULL",
+        "ORDER BY basket_player_id")
+}
+
 ROSTER_REGISTRATION_COLUMNS <- c("game_year", "basket_player_id", "player_name",
   "player_name_en", "basket_team_name", "basket_team_id", "jersey", "position_name",
   "position_en", "height_m", "date_of_birth", "source_url", "source_content_md5", "fetched_at")
@@ -352,7 +364,7 @@ write_basket_photos <- function(con, photos) {
 main_rosters <- function() {
   args <- commandArgs(trailingOnly = TRUE)
   known <- grepl("^--(?:season|pause-seconds|cache-dir|max-attempts|initial-backoff)=", args, perl = TRUE) |
-    args %in% c("--write", "--refresh-cache")
+    args %in% c("--write", "--refresh-cache", "--new-links-only")
   if (any(!known)) stop("Unknown argument(s): ", paste(args[!known], collapse = ", "))
   season <- as.integer(option_value(args, "season", NA))
   if (is.na(season)) stop("--season=YYYY is required (the current season)")
@@ -362,6 +374,7 @@ main_rosters <- function() {
   initial_backoff <- as.numeric(option_value(args, "initial-backoff", "15"))
   refresh_cache <- "--refresh-cache" %in% args
   write <- "--write" %in% args
+  new_links_only <- "--new-links-only" %in% args
 
   menu <- fetch_basket_page(season, 1L, cache_dir = cache_dir, refresh_cache = FALSE,
                             max_attempts = max_attempts, initial_backoff = initial_backoff)
@@ -392,9 +405,7 @@ main_rosters <- function() {
   cat(write_basket_rosters(con, rows, season), "\n")
 
   # Profile links of the team-page-only players, one polite request each.
-  keys <- DBI::dbGetQuery(con, paste("SELECT game_year, basket_player_id FROM", BASKET_REGISTRATION_TABLE,
-                                     "WHERE game_year = $1 AND source = 'roster' ORDER BY basket_player_id"),
-                          params = list(season))
+  keys <- DBI::dbGetQuery(con, roster_link_keys_sql(new_links_only), params = list(season))
   cat(sprintf("profile links: %d team-page players, %.0f s apart\n", nrow(keys), pause_seconds))
   fetch <- function(game_year, basket_player_id) fetch_basket_player_profile(
     game_year, basket_player_id, cache_dir = cache_dir, refresh_cache = refresh_cache,
