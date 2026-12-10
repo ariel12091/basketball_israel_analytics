@@ -261,8 +261,13 @@ export default function Navbar({
                       className={`ibpl-page${here ? " active" : ""}`}
                       aria-current={here ? "page" : undefined}
                       // The current page's link keeps its filters: a click
-                      // on it stays put, as in Shiny.
-                      onClick={here ? (e) => e.preventDefault() : undefined}
+                      // on it stays put, as in Shiny. A page under the tab
+                      // (a player's page) links back to the tab.
+                      onClick={
+                        here && (page ?? t.path) === t.path
+                          ? (e) => e.preventDefault()
+                          : undefined
+                      }
                     >
                       <i className={`bi ${t.icon}`} aria-hidden="true"></i>
                       <span className="ibpl-page-label">{t.label}</span>

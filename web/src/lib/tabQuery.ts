@@ -213,6 +213,53 @@ export function playerPagePath(
   q.set("from", originSeason);
   return `/${league}/players/${encodeURIComponent(slug)}?${q}`;
 }
+/** The player page's URL state: the API's keys plus the page's own,
+ * `season_sel` (the season the profile shows; never sent to the API). */
+export const PLAYER_PAGE_CLIENT_DEFAULTS = {
+  ...PLAYER_PAGE_QUERY_DEFAULTS,
+  season_sel: "",
+};
+/** Keys the page keeps to itself: its profile season and column view, and
+ * the table's own state, which the page answer never applies (ranks are
+ * league-wide; the page always shows the person, every row). */
+const PLAYER_PAGE_LOCAL = new Set([
+  "season",
+  "season_sel",
+  "cols",
+  "ranks",
+  "teams",
+  "players",
+  "min_gp",
+  "show_ineligible",
+  "stats",
+]);
+/** The player page's API request for its URL state: keys at their default
+ * and the page's own keys are left out, so switching the profile season or
+ * the columns never refetches. */
+export function playerPageApiPath(
+  league: League,
+  slug: string,
+  query: Query,
+): string {
+  const defaults = queryDefaults(league, PLAYER_PAGE_QUERY_DEFAULTS);
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(query))
+    if (v && k in defaults && !PLAYER_PAGE_LOCAL.has(k) && v !== defaults[k])
+      q.set(k, v);
+  return `/api/v1/${league}/player/${encodeURIComponent(slug)}?${q}`;
+}
+/** Player Stats with the page's query, on `season`. */
+export function playerStatsBackPath(
+  league: League,
+  query: Query,
+  season: string,
+): string {
+  const defaults = queryDefaults(league, PLAYER_QUERY_DEFAULTS);
+  const q = new URLSearchParams({ season });
+  for (const [k, v] of Object.entries(query))
+    if (v && k !== "season" && k in defaults && v !== defaults[k]) q.set(k, v);
+  return `/${league}/player-stats?${q}`;
+}
 export function playerStatsPath(league: League, query: Query): string {
   const q = contextParams(query, league);
   for (const k of [

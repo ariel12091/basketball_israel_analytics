@@ -21,6 +21,7 @@ import {
 } from "../lib/tabQuery";
 import { pageQuery, ParamError } from "./api";
 import { Deadline, withSnapshot } from "./db";
+import { onoffTable } from "../lib/pageState/onoff";
 import { onoffAnswer } from "./onoffApi";
 import { readPersonSeasons } from "./personKeys";
 import { readPlayerNames } from "./playerNames";
@@ -41,12 +42,29 @@ export type PlayerPageSeason = {
   /** One entry per team he played for that season, in his team rows'
    * order, each the On/Off tab's own rows for that (team, player). */
   onoff: { teams: PlayerPageOnOffTeam[] } | { unavailable: string };
+  /** The season's filter choices (the Player Stats answer's references),
+   * for the page's filter sheet. */
+  refs: {
+    teams: { id: number; name: string }[];
+    rounds: number[];
+    phases: string[];
+    gameTypes: string[];
+  };
 };
 export type PlayerPageOnOffTeam = {
   team_id: number;
   team_name: string;
   summary: Row | null;
   fourFactors: Row | null;
+  /** The On/Off tab's tags on his row of its default table (onoffTable():
+   * league-wide, auto bars), which need the whole population: `luck3pt` the
+   * three-point luck when the "3PT luck" tag shows, else null; `smallSample`
+   * the "small sample" tag. A row the default table hides has neither. */
+  tags: PlayerPageOnOffTags;
+};
+export type PlayerPageOnOffTags = {
+  luck3pt: number | null;
+  smallSample: boolean;
 };
 export type PlayerPageAnswer = {
   person: {
@@ -109,6 +127,19 @@ async function onoffFor(
   );
   const pick = (rows: Row[], p: Pair) =>
     rows.find((r) => pairKey(r) === pairKey(p)) ?? null;
+  // The tags as the On/Off tab draws them: its default Summary table over
+  // the whole league (the rule needs the league 3P% and the table's medians).
+  const table = onoffTable(summary, { ...q, view: "summary" }).rows;
+  const tags = (p: Pair): PlayerPageOnOffTags => {
+    const r = pick(table, p);
+    return {
+      luck3pt:
+        r?.luck_3pt_flag === true
+          ? Number(r.luck_3pt_ours) + Number(r.luck_3pt_theirs)
+          : null,
+      smallSample: r?.sample_flag === true,
+    };
+  };
   return {
     teams: pairs.map((p) => {
       const s = pick(summary.rows, p);
@@ -117,6 +148,7 @@ async function onoffFor(
         team_name: p.team_name || String(s?.team_name ?? ""),
         summary: s,
         fourFactors: pick(ff.rows, p),
+        tags: tags(p),
       };
     }),
   };
@@ -192,6 +224,12 @@ async function build(
       threshold: display.threshold,
       baseline: display.baseline,
       onoff,
+      refs: {
+        teams: answer.meta.teams ?? [],
+        rounds: answer.meta.rounds ?? [],
+        phases: answer.meta.phases ?? [],
+        gameTypes: answer.meta.gameTypes ?? [],
+      },
     });
     idents.push(mine);
   }

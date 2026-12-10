@@ -4,12 +4,12 @@ import type { League } from "@/rules/gameLogs";
 import type { PlayerStatsPayload } from "@/server/playerStatsRepo";
 import {
   PLAYER_COLUMN_VIEWS,
+  PLAYER_MODE_LABELS,
   PLAYER_MODES,
   parsePlayerColumnView,
   playerColumnViewParam,
   playerDisplay,
   type PlayerColumnView,
-  type PlayerMode,
 } from "@/rules/playerStatsTable";
 import {
   PLAYER_QUERY_DEFAULTS,
@@ -44,12 +44,6 @@ import {
   OutputArea,
   list,
 } from "./shiny/TabKit";
-const MODE_LABELS: Record<PlayerMode, string> = {
-  Totals: "Totals",
-  "Per Game": "Per game",
-  "Per 60 Possessions": "Per 60 poss",
-  "Per 30 Minutes": "Per 30 min",
-};
 export default function PlayerStatsClient({
   league,
   initial,
@@ -230,7 +224,7 @@ export default function PlayerStatsClient({
               label="Mode"
               options={PLAYER_MODES.map((m) => ({
                 value: m,
-                label: MODE_LABELS[m],
+                label: PLAYER_MODE_LABELS[m],
                 title: m,
               }))}
               value={mode}

@@ -402,3 +402,23 @@ export function playerDisplay(
     ),
   };
 }
+/** The modes' short labels (the mode switch on Player Stats and the player
+ * page). */
+export const PLAYER_MODE_LABELS: Record<PlayerMode, string> = {
+  Totals: "Totals",
+  "Per Game": "Per game",
+  "Per 60 Possessions": "Per 60 poss",
+  "Per 30 Minutes": "Per 30 min",
+};
+/** The player page's stat groups, in order (design 2026-12-10); a new stat
+ * group is one more entry. Keys are PLAYER_LABELS keys; DFL is Israeli only. */
+export const PLAYER_GROUPS: { title: string; stats: string[] }[] = [
+  { title: "Scoring", stats: ["pts", "usg_pct", "ts", "efg"] },
+  {
+    title: "Shooting",
+    stats: ["fg_pct", "two_pct", "tp_pct", "ft_pct", "3pa", "fta"],
+  },
+  { title: "Playmaking", stats: ["ast", "tov"] },
+  { title: "Rebounding", stats: ["reb", "oreb", "dreb"] },
+  { title: "Defence", stats: ["stl", "blk", "dfl"] },
+];

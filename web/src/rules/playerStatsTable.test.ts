@@ -10,6 +10,8 @@ import {
   parsePlayerColumnView,
   playerColumnViewParam,
   PLAYER_COLUMN_VIEWS,
+  PLAYER_GROUPS,
+  PLAYER_LABELS,
   PLAYER_SOFT_HEAT,
   PLAYER_MODES,
   type Identity,
@@ -354,5 +356,28 @@ describe("player column views", () => {
     expect(PLAYER_SOFT_HEAT.has("pts")).toBe(true);
     expect(PLAYER_SOFT_HEAT.has("ts")).toBe(false);
     expect(PLAYER_SOFT_HEAT.has("usg_pct")).toBe(false);
+  });
+});
+describe("PLAYER_GROUPS", () => {
+  it("are the page's five groups, every key a ranked label", () => {
+    expect(PLAYER_GROUPS.map((g) => g.title)).toEqual([
+      "Scoring",
+      "Shooting",
+      "Playmaking",
+      "Rebounding",
+      "Defence",
+    ]);
+    expect(PLAYER_GROUPS.flatMap((g) => g.stats)).toEqual([
+      "pts", "usg_pct", "ts", "efg",
+      "fg_pct", "two_pct", "tp_pct", "ft_pct", "3pa", "fta",
+      "ast", "tov",
+      "reb", "oreb", "dreb",
+      "stl", "blk", "dfl",
+    ]);
+    for (const g of PLAYER_GROUPS)
+      for (const k of g.stats) {
+        expect(PLAYER_LABELS[k], k).toBeTruthy();
+        expect(["gp", "minutes", "poss_on_floor"]).not.toContain(k);
+      }
   });
 });

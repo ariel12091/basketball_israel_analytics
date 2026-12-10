@@ -68,6 +68,32 @@ const SEASONS: Record<number, { raw: Row[]; identities: Identity[] }> = {
 const statsCalls: string[] = [];
 const onoffCalls: string[] = [];
 const onoffFails = { on: false };
+// A whole On/Off population (summary view) for the tag test: twelve rows, so
+// the tab's sample-size rule runs; (1, 7) has few off-court possessions and
+// an extreme Net, (2, 8) a Net that rests on hot three-point shooting.
+const onoffPopulation = { on: false };
+const ooRow = (team: number, player: number, net: number, extra: Row = {}): Row => ({
+  team_id: team,
+  player_id: player,
+  "ON Poss": 900,
+  "OFF Poss": 900,
+  "Net RTG Diff": net,
+  pr_net: 0.5,
+  off_on_fg3_made: 35,
+  off_on_fg3_att: 100,
+  off_off_fg3_made: 35,
+  off_off_fg3_att: 100,
+  def_on_fg3_made: 35,
+  def_on_fg3_att: 100,
+  def_off_fg3_made: 35,
+  def_off_fg3_att: 100,
+  ...extra,
+});
+const POPULATION: Row[] = [
+  ooRow(1, 7, 30, { "OFF Poss": 20, off_off_fg3_att: 3, off_off_fg3_made: 1 }),
+  ooRow(2, 8, 2, { off_on_fg3_made: 60 }),
+  ...Array.from({ length: 10 }, (_, i) => ooRow(3, 20 + i, i - 5)),
+];
 vi.mock("./playerStatsRepo", async () => {
   const { playerPopulation } = await import("../rules/playerStatsTable");
   return {
@@ -97,6 +123,12 @@ vi.mock("./onoffApi", async () => {
     // A ParamError: the page must not turn it into "unavailable".
     if (onoffFails.on) throw new ParamError("view", "on/off read failed");
     const view = s.get("view") ?? "summary";
+    if (onoffPopulation.on && view === "summary")
+      return {
+        rows: POPULATION,
+        league3p: 0.35,
+        meta: { version: "v1", view },
+      };
     return {
       rows: [
         { team_id: 1, player_id: 7, off_on_poss: 300, view },
@@ -124,7 +156,9 @@ vi.mock("./personKeys", () => ({
         ]
       : ref.kind === "person" && ref.id === 6
         ? [{ season: 2027, identities: ["300"] }]
-        : [],
+        : ref.kind === "season"
+          ? [{ season: 2027, identities: ["200"] }]
+          : [],
 }));
 vi.mock("./db", async (original) => ({
   ...(await original<typeof import("./db")>()),
@@ -185,7 +219,15 @@ describe("playerPageAnswer", () => {
     });
     // 2026: On/Off has no row for (2, 7): null, not an error.
     expect(a.seasons[1].onoff).toEqual({
-      teams: [{ team_id: 2, team_name: "T2", summary: null, fourFactors: null }],
+      teams: [
+        {
+          team_id: 2,
+          team_name: "T2",
+          summary: null,
+          fourFactors: null,
+          tags: { luck3pt: null, smallSample: false },
+        },
+      ],
     });
     expect(typeof a.seasons[0].baseline).toBe("number");
     expect(a.seasons[0].rankCounts.PTS).toBeGreaterThan(0);
@@ -247,6 +289,45 @@ describe("playerPageAnswer", () => {
     expect(Object.keys(a.seasons[0].rows[0])).toEqual(
       expect.arrayContaining(["pr_PTS", "rk_PTS"]),
     );
+  });
+
+  it("On/Off tags equal the On/Off tab's own for his row in the whole table", async () => {
+    const { onoffTable } = await import("../lib/pageState/onoff");
+    onoffPopulation.on = true;
+    try {
+      const tab = onoffTable(
+        { rows: POPULATION, league3p: 0.35, meta: { view: "summary" as const } },
+        { view: "summary" },
+      ).rows;
+      const tabTags = (team: number, player: number) => {
+        const r = tab.find((x) => x.team_id === team && x.player_id === player)!;
+        return {
+          luck3pt:
+            r.luck_3pt_flag === true
+              ? Number(r.luck_3pt_ours) + Number(r.luck_3pt_theirs)
+              : null,
+          smallSample: r.sample_flag === true,
+        };
+      };
+      const seen: { luck3pt: number | null; smallSample: boolean }[] = [];
+      for (const [slug, team, player] of [
+        ["5", 1, 7],
+        ["s2027-200", 2, 8],
+      ] as const) {
+        const a = await page(slug, "season=2027&home_away=away");
+        const s0 = a.seasons.find((s) => s.season === 2027)!;
+        const entry = (s0.onoff as { teams: { team_id: number; tags: unknown }[] }).teams.find(
+          (t) => t.team_id === team,
+        )!;
+        expect(entry.tags, slug).toEqual(tabTags(team, player));
+        seen.push(entry.tags as (typeof seen)[number]);
+      }
+      // The check can fail: one player carries each tag.
+      expect(seen[0].smallSample).toBe(true);
+      expect(seen[1].luck3pt).not.toBeNull();
+    } finally {
+      onoffPopulation.on = false;
+    }
   });
 
   it("clutch: onoff unavailable", async () => {
