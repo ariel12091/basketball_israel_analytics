@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { ordinal } from "./playerPerson";
+import {
+  ordinal,
+  parsePersonSlug,
+  personSlug,
+  type PersonRef,
+} from "./playerPerson";
 describe("ordinal", () => {
   it("spells positions", () => {
     const cases: [number, string][] = [
@@ -18,7 +23,6 @@ describe("ordinal", () => {
     for (const [n, s] of cases) expect(ordinal(n)).toBe(s);
   });
 });
-import { parsePersonSlug, personSlug, type PersonRef } from "./playerPerson";
 describe("person slugs", () => {
   it("round-trips both kinds", () => {
     const refs: PersonRef[] = [
