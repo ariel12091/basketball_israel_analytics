@@ -149,6 +149,7 @@ async function read(q: Query, p: ReturnType<typeof parsePlayerStats>) {
     meta: {
       ...(await readTabReferences(q, c, version)),
       version,
+      population: "league" as const,
     },
   };
 }
@@ -157,6 +158,12 @@ const cache = new VersionedCache<PlayerStatsPayload>(
   16,
   (value) => value.meta.version,
 );
+/**
+ * The league population for the context (season, dates, game filters), with
+ * league-wide percentiles and positions. `teams` does NOT narrow this answer
+ * (`meta.population === "league"`); it narrows only the finished table
+ * (`shape=table` / the `teams` option of `playerDisplay`), after ranking.
+ */
 export function playerStatsAnswer(league: League, s: URLSearchParams) {
   // Ranks are league-wide: the team filter narrows rows in playerDisplay(),
   // so the SQL and the cache key never see it.
