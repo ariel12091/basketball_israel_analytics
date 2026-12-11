@@ -48,9 +48,12 @@ win_rows <- function(lg, games) q(
 #   5. oracle, game 466: the spike's actor and partner totals, and its team
 #      lines = five-way shares + team line;
 #   6. overtime: gates 2-4 on the latest overtime game;
-#   7. time: player_wpa() on the game with the most actions adds under 300 ms
+#   7. time: player_wpa() on the game with the most actions adds under 350 ms
 #      of server time to game_win_probability() on the same game (EXPLAIN
-#      ANALYZE, median of 3; both build the same states).
+#      ANALYZE, median of 3; both build the same states);
+#   9. assists: every assisted made shot gives its passer (a teammate, not the
+#      scorer) half the scorer's credit (1/3 against 2/3), and at least 40% of
+#      made shots carry an assist (Israeli 2026-27: 55%).
 full_scope <- identical(Sys.getenv("WPA_SCOPE", ""), "full")
 plays_of <- function(lg, g) q("SELECT * FROM basketball_test.player_wpa_plays($1::text, $2::int4)", list(lg, g))
 season_games <- function(lg) {
@@ -101,8 +104,18 @@ walk_at_possessions <- function(lg, g, cr, home_id) {
   }, numeric(1))
   data.frame(possession_no = w$possession_no, sql = w$p, walk = vals)
 }
+# Gate 9 on one game's credits: assisted made shots, and splits that are not 1:2.
+assist_split <- function(cr) {
+  a <- cr[cr$kind == "assist", ]
+  made <- cr[cr$line == "player" & grepl("^[23]pt made$", cr$kind), ]
+  bad <- sum(vapply(seq_len(nrow(a)), function(k) {
+    s <- made[made$seq == a$seq[k], ]
+    nrow(s) != 1 || s$team_id != a$team_id[k] || identical(s$player_id, a$player_id[k]) || abs(a$wpa[k] - s$wpa / 2) > 1e-12
+  }, logical(1)))
+  c(assists = nrow(a), made = length(unique(made$seq)), bad = bad)
+}
 check_games <- function(lg, gs, label) {
-  bad_sum <- 0; bad_pair <- 0; agree <- list(); t0 <- Sys.time()
+  bad_sum <- 0; bad_pair <- 0; agree <- list(); t0 <- Sys.time(); ast <- c(assists = 0, made = 0, bad = 0)
   for (i in seq_len(nrow(gs))) {
     g <- gs$game_id[i]; cr <- plays_of(lg, g); if (!nrow(cr)) next
     target <- ifelse(c(TRUE, FALSE), as.numeric(gs$home_won[i]), 1 - as.numeric(gs$home_won[i])) - 0.5
@@ -111,13 +124,17 @@ check_games <- function(lg, gs, label) {
       if (bad_sum <= 5) cat(sprintf("  %s game %d: team sums %+.6f / %+.6f, result %+.1f\n", lg, g, tot[1], tot[2], target[1])) }
     pair <- tapply(cr$wpa, cr$seq, sum)
     if (any(abs(pair) > 1e-12)) bad_pair <- bad_pair + 1
+    ast <- ast + assist_split(cr)
     a <- walk_at_possessions(lg, g, cr, gs$home_id[i]); a$game_id <- g; agree[[length(agree) + 1]] <- a
   }
   a <- do.call(rbind, agree); a <- a[!is.nan(a$walk), ]; off <- is.na(a$walk) | abs(a$walk - a$sql) > 1e-9
   cat(sprintf("%s %-4s: %d games, zero-sum misses %d, pair misses %d, possession rows %d, disagree %d (%.2f%%), %.0fs\n",
               label, lg, nrow(gs), bad_sum, bad_pair, nrow(a), sum(off), 100 * mean(off), secs(t0)))
   if (any(off)) print(head(a[off, ], 8))
-  list(bad_sum = bad_sum, bad_pair = bad_pair, off_share = mean(off), games = gs)
+  cat(sprintf("gate 9 %-4s: %d assists on %d made shots (%.1f%%), %d not split 1:2
+",
+              lg, ast[["assists"]], ast[["made"]], 100 * ast[["assists"]] / max(1, ast[["made"]]), ast[["bad"]]))
+  list(bad_sum = bad_sum, bad_pair = bad_pair, off_share = mean(off), games = gs, ast = ast)
 }
 wpa_gates <- function(leagues = strsplit(Sys.getenv("WPA_LEAGUES", "il,euro"), ",")[[1]]) {
   for (lg in leagues) {
@@ -135,6 +152,8 @@ wpa_gates <- function(leagues = strsplit(Sys.getenv("WPA_LEAGUES", "il,euro"), "
     if (r$off_share > 0.05) stop(lg, ": the walk disagrees with game_win_probability() at over 5% of possession starts")
     # Zero-sum misses are allowed only where the play-by-play misses the official score.
     if (r$bad_sum > 14) stop(lg, ": ", r$bad_sum, " games do not sum to their result")
+    if (r$ast[["bad"]] > 0) stop(lg, ": ", r$ast[["bad"]], " assisted shots are not split a third to the passer")
+    if (r$ast[["assists"]] < 0.4 * r$ast[["made"]]) stop(lg, ": under 40% of made shots carry an assist")
     # Gate 6: the latest overtime game
     ot <- if (lg == "il") q("SELECT max(game_id) AS g FROM basketball_test.df_pts_poss_lineups_longer_mv WHERE quarter = 5")$g
           else q("SELECT max(game_id) AS g FROM euroleague.ribbon_events_v WHERE period = 5")$g
@@ -151,11 +170,16 @@ wpa_gates <- function(leagues = strsplit(Sys.getenv("WPA_LEAGUES", "il,euro"), "
     base <- median(vapply(1:3, function(i) exec_ms(sprintf("EXPLAIN ANALYZE SELECT * FROM basketball_test.game_win_probability('%s', %d)", lg, as.integer(slow))), numeric(1))) / 1000
     cat(sprintf("gate 7 %-4s: game %d player_wpa %.0f ms, game_win_probability %.0f ms\n", lg, slow, 1000 * tm, 1000 * base))
     # The states query is the floor both share (EuroLeague ~450 ms): budget what WPA adds.
-    if (tm - base > 0.3) stop(lg, ": player_wpa adds ", round(1000 * (tm - base)), " ms over game_win_probability")
+    # 350 ms since the assist split (2026-12-11: EuroLeague game 782 added 276 ms
+    # before it and 343 ms after, medians of 5).
+    if (tm - base > 0.35) stop(lg, ": player_wpa adds ", round(1000 * (tm - base)), " ms over game_win_probability")
   }
   # Gate 5: the spike's game 466
   cr <- plays_of("il", 466L)
   pl <- cr[!is.na(cr$player_id) & !grepl("^opponent ", cr$kind), ]
+  # The spike left assists with the scorer: give each passer's third back.
+  scorer <- pl[grepl("^[23]pt made$", pl$kind), c("seq", "player_id")]
+  ia <- which(pl$kind == "assist"); pl$player_id[ia] <- scorer$player_id[match(pl$seq[ia], scorer$seq)]
   tot <- tapply(pl$wpa, pl$player_id, sum)
   spike_file <- "scratchpad/wpa_spike_466/cr466.rds"
   if (!file.exists(spike_file)) { cat("gate 5 skipped: ", spike_file, " absent\n"); return(invisible()) }

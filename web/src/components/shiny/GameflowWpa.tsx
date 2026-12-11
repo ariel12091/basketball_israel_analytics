@@ -28,6 +28,7 @@ const KIND: Record<string, string> = {
   steal: "steals",
   block: "blocks",
   "foul drawn": "fouls drawn",
+  assist: "assists",
 };
 /** player_wpa()'s kind of play in words; "opponent X" is the player's share
  *  of the other team's play while on the floor. */

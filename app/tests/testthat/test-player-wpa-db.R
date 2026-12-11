@@ -89,4 +89,23 @@ for (lg in c("il", "euro")) {
       expect_lt(max(abs(walk - w$v)), 1e-9)
     }
   })
+
+  test_that(paste(lg, "an assisted made shot gives the passer a third of its swing"), {
+    skip_if(nrow(gs) == 0, "no games in scope")
+    # The passer's credit is half the scorer's (1/3 against 2/3), the passer
+    # is a teammate other than the scorer, and assists are found at all.
+    set.seed(13)
+    n <- 0L
+    for (g in sample(gs$game_id, min(5L, nrow(gs)))) {
+      p <- plays(lg, g); a <- p[p$kind == "assist", ]; n <- n + nrow(a)
+      for (k in seq_len(nrow(a))) {
+        s <- p[p$seq == a$seq[k] & p$line == "player" & grepl("^[23]pt made$", p$kind), ]
+        expect_equal(nrow(s), 1L)
+        expect_equal(s$team_id, a$team_id[k])
+        expect_false(identical(s$player_id, a$player_id[k]))
+        expect_lt(abs(a$wpa[k] - s$wpa / 2), 1e-12)
+      }
+    }
+    expect_gt(n, 0L)
+  })
 }

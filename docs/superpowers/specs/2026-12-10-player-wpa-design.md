@@ -23,6 +23,8 @@ The user expects to keep changing the credit rules after launch ("I believe we w
 - Season totals, leaderboards and a player rating. The contract's objection to player WPA, that it is "noisier than plain RAPM", is about a *rating*. This is a one-game description, and the contract row will say so. A season sum is possible later (see Approaches) but is not built now.
 - Changing the win-probability model or its fit.
 - Splitting off assists (the spike leaves them with the scorer).
+  **Changed 2026-12-11 (user: "Third seems fair"):** an assisted made shot gives
+  the passer a third of its swing; assists on free-throw trips are not split.
 
 ## Anti-goals (a failure even if it works)
 

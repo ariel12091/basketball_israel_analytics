@@ -83,7 +83,9 @@ $function$;
 -- no parent ids, so partners are paired by position: a steal to the turnover
 -- before it, a block to the shot before it, a foul drawn (RV) to the foul of
 -- its parent type at the same second (it is logged before or after it), a free
--- throw to the foul or made shot its trip hangs off. Granted to app_readonly
+-- throw to the foul or made shot its trip hangs off, an assist (AS) to the made
+-- basket logged just before it (an assist after a made free throw belongs to a
+-- trip and pairs with nothing). Granted to app_readonly
 -- (sql/security/enable_readonly_rls.sql); player_wpa_plays() runs as the caller.
 CREATE OR REPLACE VIEW euroleague.wpa_actions_v AS
 WITH base AS NOT MATERIALIZED (
@@ -115,7 +117,9 @@ near AS NOT MATERIALIZED (
          min(b.o) FILTER (WHERE b.play_type = 'CM') OVER post AS n_cm,
          min(b.o) FILTER (WHERE b.play_type = 'OF') OVER post AS n_of,
          max(b.o) FILTER (WHERE b.play_type IN ('CM', 'OF', 'CMT1', 'CMT2', 'CMTI', 'CMU_DI', 'CMU_FL', 'CMD')) OVER pre AS p_foul,
-         min(b.o) FILTER (WHERE b.play_type IN ('CM', 'OF', 'CMT1', 'CMT2', 'CMTI', 'CMU_DI', 'CMU_FL', 'CMD')) OVER post AS n_foul
+         min(b.o) FILTER (WHERE b.play_type IN ('CM', 'OF', 'CMT1', 'CMT2', 'CMTI', 'CMU_DI', 'CMU_FL', 'CMD')) OVER post AS n_foul,
+         lag(b.o) OVER (PARTITION BY b.game_id ORDER BY b.o) AS prev_o,
+         lag(b.play_type) OVER (PARTITION BY b.game_id ORDER BY b.o) AS prev_type
     FROM base b
   WINDOW pre AS (PARTITION BY b.game_id ORDER BY b.o ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),
          post AS (PARTITION BY b.game_id ORDER BY b.o ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING)
@@ -124,6 +128,7 @@ near AS NOT MATERIALIZED (
          CASE
            WHEN n.play_type = 'ST' THEN n.p_to
            WHEN n.play_type = 'FV' THEN n.p_miss
+           WHEN n.play_type = 'AS' AND n.prev_type IN ('2FGM', '3FGM') THEN n.prev_o
            WHEN n.play_type IN ('FTA', 'FTM') THEN
              CASE n.parent_play_type
                WHEN '2FGM' THEN n.p_2fgm WHEN '3FGM' THEN n.p_3fgm WHEN 'CM' THEN n.p_cm WHEN 'OF' THEN n.p_of
@@ -149,6 +154,7 @@ SELECT l.game_id, l.o AS id, l.pid, l.period AS per,
             WHEN l.play_type = 'ST' THEN 'steal'
             WHEN l.play_type = 'FV' THEN 'block'
             WHEN l.play_type = 'RV' THEN 'foul-drawn'
+            WHEN l.play_type = 'AS' THEN 'assist'
             WHEN l.play_type IN ('CM', 'OF', 'CMT1', 'CMT2', 'CMTI', 'CMU_DI', 'CMU_FL', 'CMD', 'B', 'C') THEN 'foul'
             ELSE l.play_type END AS type,
        CASE WHEN l.play_type = 'D' THEN 'defensive' WHEN l.play_type = 'O' THEN 'offensive'
@@ -190,7 +196,9 @@ GRANT SELECT ON euroleague.wpa_actions_v, euroleague.wpa_floor_v TO app_readonly
 -- swing to the other side: to the partner when the play has one (a steal for
 -- a turnover, a block for a shot, the fouled player for a foul), otherwise in
 -- five equal shares to the other team's credited lineup on that play
--- (`shares` below), otherwise to that team's line. A play with no player puts
+-- (`shares` below), otherwise to that team's line. An assisted made shot keeps
+-- two thirds of its swing for the scorer and gives a third to the passer
+-- (user 2026-12-11); an assist on a free-throw trip is not split. A play with no player puts
 -- its own side on its team's line. Time running between plays is the clock
 -- line; the ball reset at a period start, and the ball given to the first
 -- possession's team, is the period_start line. Both are mirrored, so each
@@ -286,6 +294,14 @@ AS $function$
      WHERE a.type IN ('steal', 'block', 'foul-drawn') AND a.player IS NOT NULL
      ORDER BY a.pid, a.type, a.id
   ),
+  -- The passer of a made shot: the first assist on it, by a teammate other
+  -- than the scorer (checked in eff).
+  assister AS (
+    SELECT DISTINCT ON (a.pid) a.pid, a.player
+      FROM act a
+     WHERE a.type = 'assist' AND a.player IS NOT NULL AND a.pid IS NOT NULL
+     ORDER BY a.pid, a.id
+  ),
   ft_last AS (
     SELECT a.pid, max(a.id) AS last_id FROM act a WHERE a.type = 'freeThrow' GROUP BY a.pid
   ),
@@ -322,6 +338,9 @@ AS $function$
                 WHEN ra.tid IS NULL THEN 1
                 WHEN ra.tid = p.off_id THEN 1 ELSE -1 END AS actor_rel,
            CASE p.type WHEN 'turnover' THEN ps.player WHEN 'shot' THEN pb.player WHEN 'foul' THEN pd.player END AS partner,
+           -- The passer's share of an assisted made shot; the scorer keeps the rest.
+           CASE WHEN rp.tid = ra.tid AND pa.player <> p.player THEN pa.player END AS assister,
+           CASE WHEN rp.tid = ra.tid AND pa.player <> p.player THEN 1.0::double precision / 3 ELSE 0 END AS assist_share,
            CASE p.type WHEN 'turnover' THEN 'steal' WHEN 'shot' THEN 'block' WHEN 'foul' THEN 'foul drawn' END AS partner_kind,
            CASE p.type
              WHEN 'shot' THEN p.points || 'pt ' || p.made
@@ -336,6 +355,8 @@ AS $function$
       LEFT JOIN partner pb ON pb.pid = p.id AND pb.type = 'block' AND p.type = 'shot'
       LEFT JOIN partner pd ON pd.pid = p.id AND pd.type = 'foul-drawn' AND p.type = 'foul'
       LEFT JOIN roster rd ON rd.player = pd.player
+      LEFT JOIN assister pa ON pa.pid = p.id AND p.type = 'shot' AND p.made = 'made'
+      LEFT JOIN roster rp ON rp.player = pa.player
   ),
   -- Score before and after each play (home minus away), and the ball after it
   -- as an absolute side, carried forward over plays that leave it unchanged.
@@ -414,10 +435,14 @@ AS $function$
       FROM unowned u CROSS JOIN (VALUES (1), (-1)) s(side)
      WHERE abs(u.d) >= 1e-12
     UNION ALL
-    -- the play's own side
+    -- the play's own side (an assisted made shot: the scorer's part)
     SELECT s.seq, s.id, s.per, s.t, s.actor_side, s.player,
-           CASE WHEN s.player IS NULL THEN 'team' ELSE 'player' END, s.kind, s.actor_side * s.d
+           CASE WHEN s.player IS NULL THEN 'team' ELSE 'player' END, s.kind, s.actor_side * s.d * (1 - s.assist_share)
       FROM swing s
+    UNION ALL
+    -- the passer of an assisted made shot
+    SELECT s.seq, s.id, s.per, s.t, s.actor_side, s.assister, 'player', 'assist', s.actor_side * s.d * s.assist_share
+      FROM swing s WHERE s.assister IS NOT NULL
     UNION ALL
     -- the partner
     SELECT s.seq, s.id, s.per, s.t, -s.actor_side, s.partner, 'player', s.partner_kind, -s.actor_side * s.d

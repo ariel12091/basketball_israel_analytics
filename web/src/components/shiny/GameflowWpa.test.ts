@@ -10,6 +10,7 @@ describe("GameflowWpa formatting", () => {
   it("names kinds of play, and a share of the opponent's play while on the floor", () => {
     expect(kindText("offensive rebound")).toBe("offensive rebounds");
     expect(kindText("opponent 3pt made")).toBe("on floor for opp. 3s made");
+    expect(kindText("assist")).toBe("assists");
     expect(kindText("something new")).toBe("something new");
   });
   it("orders lanes by win % added, highest first, players without it last in lane order", () => {
