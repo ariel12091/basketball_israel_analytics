@@ -402,10 +402,12 @@ test("Gameflow marks game 673's runs and explains the defining one", async ({
   await expect(tip).toBeVisible();
   const lines = await tip.locator(".gf-run-tip-line").allTextContents();
   expect(lines[0]).toContain("Maccabi Tel-Aviv 37-5 · Q3 2:25 – Q4 2:31");
-  // Its win-probability swing (runs are ranked by it since 2026-11-24).
+  // Its win chance before and after (runs are ranked by the swing since
+  // 2026-11-24), then what that is (user 2026-12-06).
   expect(lines[0]).toMatch(/ · win chance \d+% → (>99|\d+)%$/);
-  expect(lines[1]).toContain("since Q3 3:54");
-  expect(lines[1]).toContain("DIBARTOLOMEO");
+  expect(lines[1]).toMatch(/^Win chance: Maccabi Tel-Aviv's chance of winning just before the run and at its end\./);
+  expect(lines[2]).toContain("since Q3 3:54");
+  expect(lines[2]).toContain("DIBARTOLOMEO");
   const three = lines.findIndex((l) => l.includes("from three"));
   expect(three).toBeGreaterThan(2);
   expect(lines[three]).toMatch(/\d+% from three \(\d+\/\d+\), \d+% the rest of the game \(\d+\/\d+\) — shooting variance$/);

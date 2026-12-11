@@ -390,6 +390,15 @@ function standoutLine(team: string, s: Standout) {
 export const runWinChance = (run: Run, lead: string) =>
   run.wpFrom == null || run.wpTo == null ? "" : `${lead}${pctLabel(run.wpFrom)} → ${pctLabel(run.wpTo)}`;
 
+/** What the headline's win chance is, in words (user 2026-12-06: say what
+ *  the figures mean rather than only putting them out there; the two chances
+ *  matter more than their difference, so the line repeats neither and adds
+ *  no delta); "" with no series. */
+export const runWinChanceLine = (run: Run, team: string) =>
+  run.wpFrom == null || run.wpTo == null
+    ? ""
+    : `Win chance: ${team}'s chance of winning just before the run and at its end. It reads the score, the time left and who has the ball; every game starts at 50%. Runs are ranked by how much they moved it (WPA, win probability added).`;
+
 /**
  * The run's tooltip, line by line (spec: window and swing, then both teams'
  * lineups with the run team first, then the standouts, then an "Estimated
@@ -407,6 +416,7 @@ export function runExplanation(
     sign = run.side === "own" ? 1 : -1;
   const lines = [
     `${names[run.side]} ${run.pts}-${run.oppPts} · ${at(run.start)} – ${at(run.end)} · from ${swing(sign * run.fromMargin)} to ${swing(sign * run.toMargin)}${runWinChance(run, " · win chance ")}`,
+    ...(runWinChanceLine(run, names[run.side]) ? [runWinChanceLine(run, names[run.side])] : []),
     ...lineups.map((l) => {
       const change = l.cameIn.length
         ? ` (${l.cameIn.join(", ")} in for ${l.wentOut.join(", ")})`

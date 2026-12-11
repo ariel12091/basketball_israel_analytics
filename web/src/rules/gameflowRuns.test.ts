@@ -361,10 +361,16 @@ describe("detectRuns with win probability", () => {
     expect(pick(model673)).toEqual([["own", 375, 552, false], ["opp", 1030, 1542, false], ["own", 1655, 2249, true]]);
     expect(pick(model440)).toEqual([["opp", 184, 290, true], ["opp", 1124, 1271, false], ["opp", 1520, 1631, false]]);
   });
-  it("says the swing on the run's first line", () => {
+  it("says the win chance on the run's first line and what it is on the second", () => {
     const run = { ...detectRuns(model673.steps, model673.winProb)[0], wpFrom: 0.41, wpTo: 0.78 };
-    expect(runExplanation(model673, run, { own: "A", opp: "B" })[0]).toMatch(/ · win chance 41% → 78%$/);
-    const bare = { ...run, wpFrom: null, wpTo: null };
-    expect(runExplanation(model673, bare, { own: "A", opp: "B" })[0]).not.toContain("win chance");
+    const lines = runExplanation(model673, run, { own: "A", opp: "B" });
+    expect(lines[0]).toMatch(/ · win chance 41% → 78%$/);
+    expect(lines[1]).toBe(
+      "Win chance: A's chance of winning just before the run and at its end. It reads the score, the time left and who has the ball; every game starts at 50%. Runs are ranked by how much they moved it (WPA, win probability added).",
+    );
+    const bare = { ...run, wpFrom: null, wpTo: null },
+      plain = runExplanation(model673, bare, { own: "A", opp: "B" });
+    expect(plain.join(" ")).not.toContain("win chance");
+    expect(plain).toHaveLength(lines.length - 1);
   });
 });
