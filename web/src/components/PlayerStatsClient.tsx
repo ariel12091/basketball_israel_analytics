@@ -139,6 +139,29 @@ export default function PlayerStatsClient({
   // dates move off the season's bounds.
   const activeCount =
     activeChipCount(chips) - (!query.start && !query.end ? 1 : 0);
+  const teamPicker = (
+    <Selectize
+      id="ts_teams"
+      label="Teams"
+      multiple
+      choices={teams}
+      value={list(query.teams)}
+      onChange={(v) =>
+        set({
+          teams: v.join(","),
+          players: choices
+            .filter(
+              (c) =>
+                list(query.players).includes(c.value) &&
+                (!v.length || v.includes(c.value.split(":")[0])),
+            )
+            .map((c) => c.value)
+            .join(","),
+        })
+      }
+      placeholder="All teams"
+    />
+  );
   const drawerSections = playerFilterSections({
     league,
     query,
@@ -147,6 +170,7 @@ export default function PlayerStatsClient({
     rounds: data?.meta.rounds ?? [],
     phases: data?.meta.phases ?? [],
     seasonScoped: true,
+    teamPicker,
   });
   return (
     <TabFrame
@@ -178,39 +202,16 @@ export default function PlayerStatsClient({
       }}
       main={
         <>
-          {/* Player search and the team filter sit above the table, always in
-              reach (user 2026-10-28). The Players dropdown was dropped for the
-              search box (user 2026-12-10); a `players` link still narrows the
-              table and shows its chip. */}
+          {/* Player search sits above the table; the team filter moved into
+              the filters sheet (user 2026-12-11). The Players dropdown was
+              dropped for the search box (user 2026-12-10); a `players` link
+              still narrows the table and shows its chip. */}
           <PlayerSearch
             key={`${league}/${query.season}`}
             league={league}
             season={query.season}
             query={query}
           />
-          <div className="lineup-bar ps-bar">
-            <Selectize
-              id="ts_teams"
-              label="Teams"
-              multiple
-              choices={teams}
-              value={list(query.teams)}
-              onChange={(v) =>
-                set({
-                  teams: v.join(","),
-                  players: choices
-                    .filter(
-                      (c) =>
-                        list(query.players).includes(c.value) &&
-                        (!v.length || v.includes(c.value.split(":")[0])),
-                    )
-                    .map((c) => c.value)
-                    .join(","),
-                })
-              }
-              placeholder="All teams"
-            />
-          </div>
           {/* Column views take the tabs; the mode is a pill switch beside
               them (design 2026-11-17). */}
           <div className="ps-views-row">

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { League } from "@/rules/gameLogs";
 import DateRangeInput from "./shiny/DateRangeInput";
 import ClutchFilters from "./shiny/ClutchFilters";
@@ -13,7 +14,9 @@ import {
 
 /** The Dates, Clutch and Game filters sections of the player filter sheet,
  * shared by Player Stats and the player page. `seasonScoped: false` (a page
- * that spans seasons) labels the Dates section as this season only. */
+ * that spans seasons) labels the Dates section as this season only. A
+ * `teamPicker` (Player Stats; the page ignores teams) goes first, above the
+ * dates, as on every tab with both (user 2026-11-16). */
 export function playerFilterSections({
   league,
   query,
@@ -22,6 +25,7 @@ export function playerFilterSections({
   rounds,
   phases,
   seasonScoped = true,
+  teamPicker,
 }: {
   league: League;
   query: Query;
@@ -30,14 +34,20 @@ export function playerFilterSections({
   rounds: number[];
   phases: string[];
   seasonScoped?: boolean;
+  teamPicker?: ReactNode;
 }): DrawerSection[] {
   const bounds = seasonBounds(league, query.season);
   return [
     {
       id: "dates",
-      title: seasonScoped ? "Dates" : "Dates (this season only)",
+      title: teamPicker
+        ? "Teams and dates"
+        : seasonScoped
+          ? "Dates"
+          : "Dates (this season only)",
       body: (
         <>
+          {teamPicker}
           <DateRangeInput
             id="ts_dates"
             label="Date range"
