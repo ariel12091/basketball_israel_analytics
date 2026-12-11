@@ -54,10 +54,6 @@ export function gameflowSummary(
   wpaUnassigned: { side: Side; line: string; wpa: number }[];
   topPlayer: { side: Side; player_key: string; player: string; wpa: number } | null;
 } {
-  const sideOf = (teamId: number): Side => (Number(teamId) === Number(ownTeamId) ? "own" : "opp");
-  const credited = new Map(
-    wpa.filter((w) => w.line === "player" && w.player_id != null).map((w) => [`${sideOf(w.team_id)}:${w.player_id}`, w]),
-  );
   const runs = detectRuns(model.steps, model.winProb).map((r) => ({
     ...r,
     lines: runExplanation(model, r, names),
@@ -82,20 +78,41 @@ export function gameflowSummary(
       ortg: rated ? r.ortg : null,
       drtg: rated ? r.drtg : null,
       net: rated ? r.net : null,
-      ...wpaOf(credited.get(`${t.side}:${t.player_key}`)),
+      ...wpaOf(undefined),
     };
   });
+  return { runs, ...applyWpa(players, wpa, ownTeamId) };
+}
+
+/** Put player_wpa()'s rows on a summary's players, replacing any WPA they
+ *  carry, with the unassigned lines and the game's top player. The server
+ *  calls it inside gameflowSummary(); the page calls it again when WPA
+ *  arrives in its own request (GameflowPanel.tsx), so both read the same. */
+export function applyWpa<P extends PlayerRating>(
+  players: P[],
+  wpa: RawPlayerWpa[],
+  ownTeamId?: number,
+): {
+  players: P[];
+  wpaUnassigned: { side: Side; line: string; wpa: number }[];
+  topPlayer: { side: Side; player_key: string; player: string; wpa: number } | null;
+} {
+  const sideOf = (teamId: number): Side => (Number(teamId) === Number(ownTeamId) ? "own" : "opp");
+  const credited = new Map(
+    wpa.filter((w) => w.line === "player" && w.player_id != null).map((w) => [`${sideOf(w.team_id)}:${w.player_id}`, w]),
+  );
+  const out = players.map((p) => ({ ...p, ...wpaOf(credited.get(`${p.side}:${p.player_key}`)) }));
   const wpaUnassigned = wpa
     .filter((w) => w.line !== "player")
     .map((w) => ({ side: sideOf(w.team_id), line: w.line, wpa: w.wpa }));
-  const top = players.reduce<PlayerRating | null>(
+  const top = out.reduce<P | null>(
     (best, p) => (p.wpa != null && (best?.wpa == null || p.wpa > best.wpa) ? p : best),
     null,
   );
   const topPlayer = top && top.wpa != null
     ? { side: top.side, player_key: top.player_key, player: top.player, wpa: top.wpa }
     : null;
-  return { runs, players, wpaUnassigned, topPlayer };
+  return { players: out, wpaUnassigned, topPlayer };
 }
 
 function wpaOf(w: RawPlayerWpa | undefined): { wpa: number | null; wpaTop: WpaPart[] } {

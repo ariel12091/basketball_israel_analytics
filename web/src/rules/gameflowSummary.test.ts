@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { gameflowSummary, type RawPlayerWpa } from "./gameflowSummary";
+import { applyWpa, gameflowSummary, type RawPlayerWpa } from "./gameflowSummary";
 import { ribbonModel, type RawRibbon } from "./gameflow";
 import { detectRuns, runExplanation } from "./gameflowRuns";
 import { stintRatings } from "./gameflowRatings";
@@ -79,6 +79,19 @@ describe("gameflowSummary: player WPA", () => {
       { side: "opp", line: "clock", wpa: -0.05 },
       { side: "own", line: "team", wpa: 0.01 },
     ]);
+  });
+  it("applyWpa on a summary read without WPA gives the summary read with it", () => {
+    // The page reads WPA in a second request and merges it in the browser.
+    const none = gameflowSummary(model, names, [], 2);
+    expect(applyWpa(none.players, raw, 2)).toEqual({
+      players: w.players,
+      wpaUnassigned: w.wpaUnassigned,
+      topPlayer: w.topPlayer,
+    });
+  });
+  it("applyWpa replaces WPA already on the players", () => {
+    expect(applyWpa(w.players, [], 2)).toMatchObject({ topPlayer: null, wpaUnassigned: [] });
+    expect(applyWpa(w.players, [], 2).players.every((p) => p.wpa === null && p.wpaTop.length === 0)).toBe(true);
   });
   it("no WPA rows: wpa null, no top player, no unassigned lines", () => {
     const none = gameflowSummary(model, names, [], 2);

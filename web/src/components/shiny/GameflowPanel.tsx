@@ -18,7 +18,7 @@ import {
   type RefObject,
 } from "react";
 import type { League } from "@/rules/gameLogs";
-import type { GameflowPayload } from "@/server/gameflowRepo";
+import type { GameflowPayload, GameflowWpaPayload } from "@/server/gameflowRepo";
 import {
   aggregateSegments,
   clock,
@@ -62,7 +62,7 @@ import {
   windowLabel,
   type Run,
 } from "@/rules/gameflowRuns";
-import type { ExplainedRun } from "@/rules/gameflowSummary";
+import { applyWpa, type ExplainedRun } from "@/rules/gameflowSummary";
 import { paletteVars, type TeamIdentity } from "@/rules/teamColors";
 import {
   EMPTY_SELECTION,
@@ -87,7 +87,11 @@ export function useNarrow() {
   );
 }
 export function gameflowPath(league: League, game: number, team: number) {
-  return `/api/v1/${league}/gameflow?game_id=${game}&team_id=${team}`;
+  return `/api/v1/${league}/gameflow/base?game_id=${game}&team_id=${team}`;
+}
+/** The game's player WPA, its own request (gameflowWpaAnswer). */
+export function gameflowWpaPath(league: League, game: number, team: number) {
+  return `/api/v1/${league}/gameflow/wpa?game_id=${game}&team_id=${team}`;
 }
 /** Room left under the chart: the panel's padding and a little air. */
 const BELOW_CHART = 21;
@@ -1792,7 +1796,7 @@ export function GameflowSurface({
   standalone = false,
   backLabel = "Back",
   backLink,
-  data,
+  data: base,
   loading,
   error,
   retry,
@@ -1816,13 +1820,26 @@ export function GameflowSurface({
     // Closing returns focus to the link that opened it.
     return () => queueMicrotask(() => opener?.focus({ preventScroll: true }));
   }, [standalone]);
+  // Player WPA arrives in a second request once the chart is in, so the chart
+  // never waits for the slowest read; until then players' wpa is null.
+  const wpa = useTabData<GameflowWpaPayload>(
+      base?.lanes.length ? gameflowWpaPath(base.meta.league, base.meta.game, base.meta.team) : null,
+    ),
+    wpaPending = !!base?.lanes.length && wpa.loading && !wpa.error;
+  const data = useMemo(
+    () =>
+      base && wpa.data && wpa.data.meta.game === base.meta.game && wpa.data.meta.league === base.meta.league
+        ? { ...base, ...applyWpa(base.players, wpa.data.rows, base.meta.team) }
+        : base,
+    [base, wpa.data],
+  );
   const title = data
     ? `${data.meta.ownTeam} vs ${data.meta.oppTeam}`
     : "Gameflow";
   // The game's views (user 2026-12-11): the chart, and Win % added when the
   // game has player WPA. Not in the URL: the page opens on the chart.
   const [view, setView] = useState(GAME_VIEWS[0]),
-    hasWpa = !!data?.topPlayer && !!data.lanes.length;
+    hasWpa = (!!data?.topPlayer || wpaPending) && !!data?.lanes.length;
   const content = loading ? (
     <p role="status">Loading gameflow…</p>
   ) : error ? (
@@ -1904,7 +1921,9 @@ export function GameflowSurface({
       </div>
       {hasWpa && <ViewTabs views={GAME_VIEWS} view={view} onView={setView} />}
       <div className="ibpl-ribbon-inline-result">
-        {hasWpa && view === GAME_VIEWS[1] ? <WpaRanking data={data!} /> : content}
+        {hasWpa && view === GAME_VIEWS[1] ? (
+          data?.topPlayer ? <WpaRanking data={data} /> : <p role="status">Loading win % added…</p>
+        ) : content}
       </div>
     </section>
   );

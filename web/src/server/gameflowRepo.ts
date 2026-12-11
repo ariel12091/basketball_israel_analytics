@@ -1,7 +1,7 @@
 import "server-only";
 import type { League, Row } from "../rules/gameLogs";
 import { ribbonModel, type RawRibbon } from "../rules/gameflow";
-import { gameflowSummary } from "../rules/gameflowSummary";
+import { applyWpa, gameflowSummary, type RawPlayerWpa } from "../rules/gameflowSummary";
 import sql from "../data/gameflowSql.json";
 import { Deadline, withSnapshot } from "./db";
 import { ParamError } from "./api";
@@ -40,8 +40,8 @@ async function read(league: League, game: number, team: number) {
     // Win probability after every possession (winProbRepo.ts): a slow or
     // failing read costs only the win chances.
     raw.win_prob = await readWinProb(q, euro ? "euro" : "il", game);
-    // Each player's win probability added (player_wpa()), read the same way.
-    const playerWpa = await readPlayerWpa(q, euro ? "euro" : "il", game);
+    // Player WPA is not read here: it has its own request (readWpa below),
+    // so the chart never waits for it.
     // Names follow the display-name owner (D27); where it has none (a reused
     // provider id) the lane keeps this game's roster spelling. Twin:
     // fetch_stint_ribbon() in global.R.
@@ -73,7 +73,7 @@ async function read(league: League, game: number, team: number) {
       ownTeam = String(meta.team_name ?? "Own"),
       oppTeam = String(meta.opp_team_name ?? "Opponent");
     // Runs and player ratings, once, for the page and the API/chat alike.
-    const summary = gameflowSummary(model, { own: ownTeam, opp: oppTeam }, playerWpa, team);
+    const summary = gameflowSummary(model, { own: ownTeam, opp: oppTeam }, [], team);
     // Each club's colours and logo (catalogue rows): Gameflow draws each side
     // in its own club's colours.
     const oppId = Number(meta.opp_team_id),
@@ -120,8 +120,43 @@ const cache = new VersionedCache<GameflowPayload>(
   32,
   (value) => value.meta.version,
 );
-export function gameflowAnswer(league: League, s: URLSearchParams) {
+/** The page's Gameflow: everything but player WPA (players' wpa null, no
+ *  top player), which the page fetches from gameflowWpaAnswer() after the
+ *  chart is drawn. */
+export function gameflowBaseAnswer(league: League, s: URLSearchParams) {
   const { game, team } = parseGameflow(s),
     key = `${league}:${game}:${team}`;
   return cache.get(league, key, () => read(league, game, team));
+}
+
+/** One game's player_wpa() rows (shared_definitions.md, Player WPA), in their
+ *  own snapshot and request: the slowest read of a Gameflow (about 0.7 s in
+ *  EuroLeague) no longer holds up the chart. */
+async function readWpa(league: League, game: number) {
+  return withSnapshot(new Deadline(25000, 20000), async (q) => ({
+    rows: await readPlayerWpa(q, league === "il" ? "il" : "euro", game),
+    meta: { version: await readVersion(q, league), league, game },
+  }));
+}
+export type GameflowWpaPayload = Awaited<ReturnType<typeof readWpa>>;
+const wpaCache = new VersionedCache<GameflowWpaPayload>(
+  32,
+  (value) => value.meta.version,
+);
+export function gameflowWpaAnswer(league: League, s: URLSearchParams) {
+  const { game } = parseGameflow(s);
+  return wpaCache.get(league, `${league}:${game}`, () => readWpa(league, game));
+}
+
+/** The whole Gameflow, WPA included, for the API and the chat: both reads at once, merged
+ *  by the same applyWpa() the page uses. */
+export async function gameflowAnswer(league: League, s: URLSearchParams): Promise<GameflowPayload> {
+  const { team } = parseGameflow(s);
+  const [base, wpa] = await Promise.all([gameflowBaseAnswer(league, s), gameflowWpaAnswer(league, s)]);
+  return withWpa(base, wpa.rows, team);
+}
+
+/** A base Gameflow with player_wpa()'s rows merged in. */
+export function withWpa(base: GameflowPayload, rows: RawPlayerWpa[], team: number): GameflowPayload {
+  return { ...base, ...applyWpa(base.players, rows, team) };
 }
