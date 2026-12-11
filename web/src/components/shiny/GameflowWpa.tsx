@@ -60,6 +60,59 @@ export function wpaWhy(top: { kind: string; wpa: number }[]): string {
   return top.map((t) => `${kindText(t.kind)} ${wpaText(t.wpa)}`).join(" · ");
 }
 
+type Ranked = { side: "own" | "opp"; player_key: string; player: string; wpa: number | null; wpaTop: { kind: string; wpa: number }[] };
+
+/** Both teams' players by win % added, highest first; no credited play, no row. */
+export function wpaRanking<P extends Ranked>(players: P[]): (P & { wpa: number })[] {
+  return players
+    .filter((p): p is P & { wpa: number } => p.wpa != null)
+    .sort((a, b) => b.wpa - a.wpa);
+}
+
+const LINE: Record<string, string> = { clock: "clock", period_start: "period starts", team: "team plays" };
+
+/** "Hapoel: clock +3.1, team plays −1.0": per team, what no player owns, so
+ *  each team's total reconciles. */
+export function unassignedLines(
+  lines: { side: "own" | "opp"; line: string; wpa: number }[],
+  team: { own: string; opp: string },
+): string[] {
+  return (["own", "opp"] as const).flatMap((side) => {
+    const parts = lines.filter((u) => u.side === side).map((u) => `${LINE[u.line] ?? u.line} ${wpaText(u.wpa)}`);
+    return parts.length ? [`${team[side]}: ${parts.join(", ")}`] : [];
+  });
+}
+
+/** The Win % added tab: one ranking across both teams (user 2026-12-11). */
+export function WpaRanking({ data }: { data: GameflowPayload }) {
+  const team = { own: data.meta.ownTeam, opp: data.meta.oppTeam },
+    note = unassignedLines(data.wpaUnassigned, team);
+  return (
+    <section className="gf-wpa" aria-label="Win % added">
+      <p className="gf-wpa-lede">
+        Each player's win % added: how much the plays credited to them moved their team's chance of winning.
+      </p>
+      <ol className="gf-wpa-list">
+        {wpaRanking(data.players).map((p, i) => (
+          <li key={`${p.side}:${p.player_key}`} className="gf-wpa-row">
+            <span className="gf-wpa-rank">{i + 1}</span>
+            <span className="gf-wpa-name">
+              <span className={`gf-wpa-dot is-${p.side}`} aria-hidden="true" />
+              {p.player}
+              <span className="gf-wpa-team"> {team[p.side]}</span>
+            </span>
+            <b className="gf-wpa-val">{wpaText(p.wpa)}</b>
+            {p.wpaTop.length > 0 && <span className="gf-wpa-why">{wpaWhy(p.wpaTop)}</span>}
+          </li>
+        ))}
+      </ol>
+      {note.length > 0 && (
+        <p className="ibpl-ribbon-detail-meta gf-wpa-note">Not credited to a player · {note.join(" · ")}</p>
+      )}
+    </section>
+  );
+}
+
 /** "Top player: NAME (TEAM) +47.0 win %", for the title. */
 export function TopPlayerLine({ data }: { data: GameflowPayload }) {
   const t = data.topPlayer;

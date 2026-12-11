@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { wpaText, kindText, byWpa, wpaWhy } from "./GameflowWpa";
+import { wpaText, kindText, byWpa, wpaWhy, wpaRanking, unassignedLines } from "./GameflowWpa";
 
 describe("GameflowWpa formatting", () => {
   it("shows a fraction as signed percentage points to one decimal", () => {
@@ -22,5 +22,16 @@ describe("GameflowWpa formatting", () => {
     expect(wpaWhy([{ kind: "3pt made", wpa: 0.2 }, { kind: "opponent turnover", wpa: 0.05 }]))
       .toBe("3s made +20.0 · on floor for opp. turnovers +5.0");
     expect(wpaWhy([])).toBe("");
+  });
+  it("ranks both teams' players together, highest first, leaving out players with no credited play", () => {
+    const p = (player_key: string, side: "own" | "opp", wpa: number | null) => ({ player_key, side, player: player_key, wpa, wpaTop: [] });
+    expect(wpaRanking([p("a", "own", 0.1), p("b", "opp", 0.4), p("c", "own", null), p("d", "opp", -0.2)]).map((r) => r.player_key))
+      .toEqual(["b", "a", "d"]);
+  });
+  it("says what no player owns, per team, in plain words", () => {
+    expect(unassignedLines(
+      [{ side: "own", line: "clock", wpa: 0.031 }, { side: "own", line: "team", wpa: -0.01 }, { side: "opp", line: "period_start", wpa: 0.002 }],
+      { own: "Hapoel", opp: "Ness" },
+    )).toEqual(["Hapoel: clock +3.1, team plays −1.0", "Ness: period starts +0.2"]);
   });
 });

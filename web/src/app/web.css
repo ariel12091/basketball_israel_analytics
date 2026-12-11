@@ -576,6 +576,21 @@ a.ibpl-gameflow-back { text-decoration: none; }
 .ibpl-react-gameflow .ibpl-ribbon-col-head.is-sort { cursor: pointer; fill: var(--ibpl-accent); text-decoration: underline dotted; }
 .ibpl-react-gameflow .ibpl-ribbon-col-head.is-sort:focus-visible { outline: 2px solid var(--ibpl-accent); }
 .gf-stint-wpa dd { white-space: normal; }
+/* The Win % added view: one ranking, both teams, a readable column. */
+.ibpl-react-gameflow-panel .view-tabs { margin: 4px 0 10px; }
+.gf-wpa { max-width: 640px; margin: 0 auto; font-size: 0.875rem; line-height: 1.4; }
+.gf-wpa-lede { margin: 0 0 8px; color: var(--ibpl-text-muted); font-size: 0.8125rem; }
+.gf-wpa-list { list-style: none; margin: 0; padding: 0; }
+.gf-wpa-row { display: grid; grid-template-columns: 2ch 1fr auto; column-gap: 10px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--ibpl-border, rgba(127,127,127,.2)); }
+.gf-wpa-row:first-child { border-top: 0; }
+.gf-wpa-rank { color: var(--ibpl-text-faint, var(--ibpl-text-muted)); font-variant-numeric: tabular-nums; text-align: right; }
+.gf-wpa-name { min-width: 0; font-weight: 600; }
+.gf-wpa-team { font-weight: 400; font-size: 0.75rem; color: var(--ibpl-text-muted); }
+.gf-wpa-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: var(--gf-own, var(--ibpl-accent)); }
+.gf-wpa-dot.is-opp { background: var(--gf-opp, var(--ibpl-text-muted)); }
+.gf-wpa-val { font-family: var(--ibpl-font-mono); font-variant-numeric: tabular-nums; }
+.gf-wpa-why { grid-column: 2 / 4; font-size: 0.75rem; color: var(--ibpl-text-muted); }
+.gf-wpa .gf-wpa-note { margin: 10px 0 0; text-align: left; }
 .gf-stint-wpa-why { font-size: 0.75rem; font-weight: 400; color: var(--ibpl-text-muted); }
 @media (min-width: 768px) {
   .ibpl-react-gameflow-panel .ibpl-ribbon-inline-head { display: grid; grid-template-columns: 1fr auto 1fr; }

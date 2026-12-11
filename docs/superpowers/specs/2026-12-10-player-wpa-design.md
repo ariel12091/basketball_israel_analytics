@@ -132,6 +132,8 @@ Both are `LANGUAGE sql STABLE`, with `SET plan_cache_mode = force_custom_plan`. 
   **Changed 2026-12-10 (user: the list box crowded the page):** the list became a
   WPA column in the chart's player gutter whose header ranks each team's rows
   (usual order first); the value and its largest parts sit in the player's card.
+  **2026-12-11 (user: "its own tab under Gameflow"):** the ranked list returned as
+  a "Win % added" view next to the chart, on every width; the column stays.
 
 ## My calls (the user can overrule)
 

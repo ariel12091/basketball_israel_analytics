@@ -1,5 +1,6 @@
 "use client";
-import { TopPlayerLine, wpaText, wpaWhy } from "./GameflowWpa";
+import { TopPlayerLine, WpaRanking, wpaText, wpaWhy } from "./GameflowWpa";
+import ViewTabs from "./ViewTabs";
 import Image from "next/image";
 import {
   Fragment,
@@ -880,6 +881,7 @@ const stintLineups = (data: GameflowPayload, w: BarWindow) =>
     ),
   );
 const TIP_WIDTH = 400;
+const GAME_VIEWS = ["Gameflow", "Win % added"];
 const LINEUPS_SHORT = 3;
 /** The default list: each team's most-played lineups (user 2026-11-15). */
 const TOP_LINEUPS = 5;
@@ -1817,6 +1819,10 @@ export function GameflowSurface({
   const title = data
     ? `${data.meta.ownTeam} vs ${data.meta.oppTeam}`
     : "Gameflow";
+  // The game's views (user 2026-12-11): the chart, and Win % added when the
+  // game has player WPA. Not in the URL: the page opens on the chart.
+  const [view, setView] = useState(GAME_VIEWS[0]),
+    hasWpa = !!data?.topPlayer && !!data.lanes.length;
   const content = loading ? (
     <p role="status">Loading gameflow…</p>
   ) : error ? (
@@ -1896,7 +1902,10 @@ export function GameflowSurface({
           {data && <TopPlayerLine data={data} />}
         </div>
       </div>
-      <div className="ibpl-ribbon-inline-result">{content}</div>
+      {hasWpa && <ViewTabs views={GAME_VIEWS} view={view} onView={setView} />}
+      <div className="ibpl-ribbon-inline-result">
+        {hasWpa && view === GAME_VIEWS[1] ? <WpaRanking data={data!} /> : content}
+      </div>
     </section>
   );
 }
