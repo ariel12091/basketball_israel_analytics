@@ -736,8 +736,6 @@ a.ibpl-gameflow-back { text-decoration: none; }
 /* Team Ratings Traditional controls in the toolbar; Player Stats bar. */
 .tr-trad-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .tr-trad-controls .form-group, .tr-trad-controls .shiny-input-container { margin: 0; min-width: 180px; }
-.ps-bar { grid-template-columns: minmax(180px, 1fr) minmax(220px, 2fr); }
-body.ibpl-collapsed-nav .ps-bar { grid-template-columns: 1fr; }
 
 /* Gameflow: the whole gutter row (name, minutes, +/-) is one target, so the
    row button lights up wherever the pointer is in it (user 2026-10-28). */
@@ -2405,7 +2403,6 @@ html[data-nav-hidden] .ibpl-topbar { top: -57px; }
      Stats: teams beside players. */
   body .ibpl-drawer-layout .lineup-bar { grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; padding: 8px 10px; }
   body .ibpl-drawer-layout .lineup-bar > :nth-child(n + 3) { grid-column: 1 / -1; }
-  body .ibpl-drawer-layout .ps-bar { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .ibpl-drawer-layout .lineup-bar .control-label { margin-bottom: 4px; font-size: 0.75rem; }
 }
 
@@ -2545,6 +2542,9 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
 .pp-seasons-scroll { max-width: 100%; overflow-x: auto; }
 .pp-seasons { border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 0.88rem; }
 .pp-seasons th, .pp-seasons td { padding: 4px 8px; text-align: end; white-space: nowrap; border-bottom: 1px solid var(--ibpl-border); vertical-align: top; }
+/* Body cells take the theme's text colour: the vendored table rule painted
+   them #333, nearly invisible on the dark page (user 2026-12-11). */
+.pp-seasons tbody td, .pp-seasons tbody th { color: var(--ibpl-text); }
 .pp-seasons thead th { color: var(--ibpl-text-muted); font-weight: 600; }
 .pp-seasons th[scope="row"], .pp-seasons td:nth-child(2), .pp-seasons thead th:nth-child(-n + 2) { text-align: start; }
 .pp-seasons tbody tr { cursor: pointer; }

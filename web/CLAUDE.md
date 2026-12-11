@@ -116,7 +116,7 @@ Spec: `docs/superpowers/specs/2026-11-17-player-stats-views-design.md`.
 - `e2e/player-stats.spec.ts` is not run in CI (only the live smoke is); its
   column-view test was written while C: was full and has not been run yet.
 
-## Player page and ranks (branch `react/player-page`)
+## Player page and ranks (since 2026-12-10, PR #136, live)
 
 Spec: `docs/superpowers/specs/2026-12-10-player-page-and-ranks-design.md`.
 - Routes: page `/[league]/players/[person]`, API
@@ -146,6 +146,9 @@ Spec: `docs/superpowers/specs/2026-12-10-player-page-and-ranks-design.md`.
   GN/round, opponents, phase) apply only to the `from` season, which carries a
   chip; other seasons are whole-season. `teams`/`players`/starters are ignored.
   The `ranks=1` URL key switches the table to ranks.
+- Player Stats has no Players dropdown (search replaces it, user 2026-12-10);
+  its team filter is in the filters sheet, first in "Teams and dates"
+  (user 2026-12-11). A `players` link still narrows the table.
 - On/Off per team comes only from `onoffAnswer` with the On/Off tab's tags
   (3PT luck, small sample); clutch gives `onoff.unavailable`, never unfiltered
   numbers. On/Off values are never mixed into the box-score bars.
