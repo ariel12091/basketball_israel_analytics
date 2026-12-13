@@ -17,7 +17,7 @@ describe("flatten gameflow", () => {
     // Each run's win-probability swing, from the run team's side.
     expect(runs.every((r) => /^(<1|\d+)% → (>99|\d+)%$/.test(String(r.win_chance)))).toBe(true);
     expect(String(runs[2].win_chance)).toMatch(/→ (>99|\d+)%$/);
-    expect(String(runs[2].explanation)).toMatch(/Estimated cause: Hapoel Tel-Aviv's two-point shooting .* so no lineup is credited/);
+    expect(String(runs[2].explanation)).toMatch(/Estimated cause: Hapoel Tel-Aviv's two-point shooting .* Hapoel Tel-Aviv brought in Blayzer at Q3 3:01, who played 2:25 of the run and lost that stretch 10-1/);
   });
   it("and one row per player with the card's ratings", () => {
     const dib = rows.find((r) => r.section === "player" && String(r.player).includes("DIBARTOLOMEO"))!;
