@@ -63,8 +63,10 @@ for (const league of ["il", "euroleague", "eurocup"] as const)
         return r.fulfill({
           json: p.endsWith("/version")
             ? { leagues: [] }
-            : p.endsWith("/gameflow")
+            : p.endsWith("/gameflow/base")
               ? answer
+              : p.endsWith("/gameflow/wpa")
+              ? { rows: [], meta: { version: "golden", league, game: answer.meta.game } }
               : {
                   ...result,
                   meta: {
@@ -119,7 +121,9 @@ test("Gameflow follows viewport width at tablet size", async ({ page }) => {
     r.fulfill({
       json: new URL(r.request().url()).pathname.endsWith("/version")
         ? { leagues: [] }
-        : answer,
+        : r.request().url().includes("/gameflow/wpa")
+          ? { rows: [], meta: { version: "golden", league: "euroleague", game: 0 } }
+          : answer,
     }),
   );
   await page.setViewportSize({ width: 768, height: 1024 });

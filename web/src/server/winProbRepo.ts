@@ -1,5 +1,6 @@
 import "server-only";
 import type { RawWinProb } from "../rules/gameflow";
+import type { RawPlayerWpa } from "../rules/gameflowSummary";
 import { DeadlineError, type Query } from "./db";
 import { logEvent } from "../lib/logEvent";
 
@@ -29,5 +30,26 @@ export async function readWinProb(q: Query, league: "il" | "euro", game: number)
     return [];
   } finally {
     await q("ROLLBACK TO SAVEPOINT win_prob", []);
+  }
+}
+
+/**
+ * Each player's win probability added in one game (shared_definitions.md,
+ * Player WPA), from its owner player_wpa(); 'euro' covers EuroLeague and
+ * EuroCup. Read in a snapshot of its own (gameflowWpaAnswer) under the short
+ * timeout, so a slow read cannot cost the chart. It fails, never returns an
+ * empty list, on an error: no rows means the game has no WPA, and that answer
+ * is cached for the data version.
+ */
+export async function readPlayerWpa(q: Query, league: "il" | "euro", game: number): Promise<RawPlayerWpa[]> {
+  await q("SAVEPOINT player_wpa", []);
+  try {
+    await q(`SET LOCAL statement_timeout = '${WIN_PROB_TIMEOUT_MS}ms'`, []);
+    return await q<RawPlayerWpa>(
+      "SELECT team_id, player_id, line, wpa, kind1, wpa1, kind2, wpa2 FROM basketball_test.player_wpa($1::text, $2::int4)",
+      [league, game],
+    );
+  } finally {
+    await q("ROLLBACK TO SAVEPOINT player_wpa", []);
   }
 }

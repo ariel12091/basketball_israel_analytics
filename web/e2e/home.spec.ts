@@ -68,8 +68,10 @@ async function routes(
           ],
         },
       });
-    if (u.pathname.endsWith("/gameflow"))
+    if (u.pathname.endsWith("/gameflow/base"))
       return route.fulfill({ json: loadGameflow("il_regular.json").answer });
+    if (u.pathname.endsWith("/gameflow/wpa"))
+      return route.fulfill({ json: { rows: [], meta: { version: "golden", league: "il", game: 0 } } });
     if (handler) return handler(route);
     const season = u.searchParams.get("season")!,
       team = u.searchParams.get("team_id")!;

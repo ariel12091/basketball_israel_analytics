@@ -179,7 +179,28 @@ export const TOOLS: Record<ToolName, ToolEntry> = {
     async (l, s) => lineupGames(l, s),
     "lineups",
     ["LD-12"],
-    { keys: ["season", "team", "hash", "view"] },
+    {
+      // The table's game-level filters limit the games (lineupGamesPath).
+      keys: [
+        "season",
+        "team",
+        "hash",
+        "view",
+        "start",
+        "end",
+        "game_type",
+        "phase",
+        "opponents",
+        "home_away",
+        "outcome",
+        "opp_rank_side",
+        "opp_rank_n",
+        "opp_rank_metric",
+        "min_gn",
+        "max_gn",
+        "last_n",
+      ],
+    },
   ),
   lineup_roster: tool(
     "lineup_roster",
@@ -300,4 +321,8 @@ const GUIDE_PAGES: Record<string, string> = {
 export const NOT_TOOLS: Record<string, string> = {
   "player-stat-filters":
     "Internal helper the On/Off page uses for its Player Stats chips; the onoff tool reaches it through onoffAnswer's parameters.",
+  "player-search":
+    "The player search box's list (/{league}/player-search?season=): every person-team of a season, taken from the Player Stats answer. A lookup for the page's own box, not a chat tool.",
+  player:
+    "The player page's answer (/{league}/player/{person}): one person's every season, ranked as the Player Stats table ranks them, with On/Off. Not a chat tool yet; the player_stats tool answers per season.",
 };

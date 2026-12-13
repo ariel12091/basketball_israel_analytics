@@ -274,7 +274,7 @@ export function leagueShootingRates(rows: Row[]): ShootingRates {
   };
 }
 /** Shooting luck on a team's Net Rtg: own and opponents' 3PT luck plus the
- * opponents' FT luck (a defence has no say over the other team's free
+ * opponents' FT luck (a defense has no say over the other team's free
  * throws), per 100 possessions at league-average rates. Adds luck_3pt_ours,
  * luck_3pt_theirs, luck_ft_theirs, net_without_luck, luck_flag (rules/luck
  * teamLuckTagged: a sign flip, or luck of 80% of the Net and 1.5 per 100) and

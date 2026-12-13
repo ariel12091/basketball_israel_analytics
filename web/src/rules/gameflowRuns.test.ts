@@ -4,6 +4,7 @@ import {
   periodClock,
   windowLabel,
   runExplanation,
+  surnameOf,
   runLineupGroups,
   runLineups,
   runStandouts,
@@ -179,6 +180,17 @@ describe("runLineups", () => {
   });
 });
 
+describe("surnameOf", () => {
+  it("reads both leagues' labels, compound names included", () => {
+    expect(surnameOf("JOHN DIBARTOLOMEO")).toBe("Dibartolomeo");
+    expect(surnameOf("WALTER CLAYTON JR.")).toBe("Clayton");
+    expect(surnameOf("DE COLO, NANDO")).toBe("De Colo");
+    expect(surnameOf("WILLIAMS-GOSS, NIGEL")).toBe("Williams-Goss");
+    expect(surnameOf("KYLE O'QUINN")).toBe("O'Quinn");
+    expect(surnameOf("MCNEACE, TONY")).toBe("McNeace");
+  });
+});
+
 describe("runExplanation", () => {
   const names = { own: "Maccabi Tel-Aviv", opp: "Hapoel Tel-Aviv" };
   const runs = detectRuns(model673.steps);
@@ -202,9 +214,10 @@ describe("runExplanation", () => {
       "Hapoel Tel-Aviv 17% inside the arc (1/6), 54% the rest of the game (15/28)",
     );
     // The strongest result that is not from three leads; the threes follow;
-    // both teams changed just before, so neither lineup is credited.
+    // both teams changed just before, each with what its newcomer did in the
+    // run (user 2026-11-23).
     expect(l[5]).toBe(
-      "Estimated cause: Hapoel Tel-Aviv's two-point shooting (17% vs 54% the rest of the game), with Maccabi Tel-Aviv's hot three-point shooting on top; both teams also changed lineups just before (Maccabi Tel-Aviv at Q3 3:54, Hapoel Tel-Aviv at Q3 3:01), so no lineup is credited. A timing match, not proof.",
+      "Estimated cause: Hapoel Tel-Aviv's two-point shooting (17% vs 54% the rest of the game), with Maccabi Tel-Aviv's hot three-point shooting on top; both teams changed lineups just before: Maccabi Tel-Aviv brought in Dibartolomeo at Q3 3:54, who played the whole run, and Hapoel Tel-Aviv brought in Blayzer at Q3 3:01, who played 2:25 of the run and lost that stretch 10-1. A timing match, not proof.",
     );
     expect(l).toHaveLength(6);
   });
@@ -226,16 +239,45 @@ describe("runExplanation", () => {
     // Move Hapoel's change far back: only Maccabi's 3:54 change is close.
     const far = lu.map((x) => (x.side === "opp" ? { ...x, onSince: d.start - 400 } : x));
     expect(runExplanation(model673, d, names, [], far).at(-1)).toBe(
-      "Estimated cause: Maccabi Tel-Aviv's lineup change at Q3 3:54 lines up with the run. A timing match, not proof.",
+      "Estimated cause: Maccabi Tel-Aviv brought in Dibartolomeo just before (Q3 3:54), who played the whole run. A timing match, not proof.",
     );
     const oppOnly = lu.map((x) => (x.side === "own" ? { ...x, onSince: d.start - 400 } : x));
     expect(runExplanation(model673, d, names, [], oppOnly).at(-1)).toBe(
-      "Estimated cause: Hapoel Tel-Aviv's lineup change at Q3 3:01 lines up with the run. A timing match, not proof.",
+      "Estimated cause: Hapoel Tel-Aviv brought in Blayzer just before (Q3 3:01), who played 2:25 of the run and lost that stretch 10-1. A timing match, not proof.",
     );
     // A result and one team's change: both named.
     const twos = runStandouts(model673.events, d).filter((x) => !x.variance);
     expect(runExplanation(model673, d, names, twos, far).at(-1)).toBe(
-      "Estimated cause: Hapoel Tel-Aviv's two-point shooting (17% vs 54% the rest of the game); Maccabi Tel-Aviv's lineup change at Q3 3:54 also lines up with the run. A timing match, not proof.",
+      "Estimated cause: Hapoel Tel-Aviv's two-point shooting (17% vs 54% the rest of the game); Maccabi Tel-Aviv brought in Dibartolomeo just before (Q3 3:54), who played the whole run. A timing match, not proof.",
+    );
+  });
+  it("leaves points scored in the run's first second, before it began, out of a newcomer's stretch", () => {
+    const d = runs.find((r) => r.defining)!;
+    const stint = (m: typeof model673) => runLineups(m, d).find((l) => l.side === "opp")!.stint;
+    // The last score before the run, moved to the second of the run's first
+    // basket (live: EuroCup 1638's 14-6 run read "won that stretch 17-12").
+    const before = model673.steps.findLastIndex((s) => s.elapsed < d.start);
+    const same = {
+      ...model673,
+      steps: model673.steps.map((s, i) => (i === before ? { ...s, elapsed: d.start } : s)),
+    };
+    expect(stint(model673)).toMatchObject({ pf: 1, pa: 10, whole: false });
+    expect(stint(same)).toEqual(stint(model673));
+  });
+  it("leaves out a change whose newcomers played under a minute of the run", () => {
+    const d = runs.find((r) => r.defining)!;
+    const lu = runLineups(model673, d);
+    // Hapoel's Blayzer as if he had gone off after 40 s of the run.
+    const brief = lu.map((x) =>
+      x.side === "opp" ? { ...x, stint: { ...x.stint, secs: 40, whole: false } } : x,
+    );
+    expect(runExplanation(model673, d, names, [], brief).at(-1)).toBe(
+      "Estimated cause: Maccabi Tel-Aviv brought in Dibartolomeo just before (Q3 3:54), who played the whole run. A timing match, not proof.",
+    );
+    // Both brief: no lineup clause, and no false "neither team changed".
+    const none = lu.map((x) => ({ ...x, stint: { ...x.stint, secs: 40, whole: false } }));
+    expect(runExplanation(model673, d, names, [], none).at(-1)).toBe(
+      "Estimated cause: no result stood out against the rest of the game.",
     );
   });
   it("reads the margin from the run team's side", () => {
@@ -248,7 +290,7 @@ describe("runExplanation", () => {
       { side: "own" as const, metric: "fg3" as const, inRun: { made: 9, att: 12 }, rest: { made: 3, att: 17 }, variance: true },
     ];
     expect(runExplanation(model673, r, names, three).at(-1)).toBe(
-      "Estimated cause: Maccabi Tel-Aviv's hot three-point shooting; both teams also changed lineups just before (Maccabi Tel-Aviv at Q3 3:54, Hapoel Tel-Aviv at Q3 3:01), so no lineup is credited. A timing match, not proof.",
+      "Estimated cause: Maccabi Tel-Aviv's hot three-point shooting; both teams changed lineups just before: Maccabi Tel-Aviv brought in Dibartolomeo at Q3 3:54, who played the whole run, and Hapoel Tel-Aviv brought in Blayzer at Q3 3:01, who played 2:25 of the run and lost that stretch 10-1. A timing match, not proof.",
     );
     const lu = runLineups(model673, r).map((x) => ({ ...x, onSince: r.start - 400 }));
     expect(runExplanation(model673, r, names, three, lu).at(-1)).toBe(
@@ -361,16 +403,10 @@ describe("detectRuns with win probability", () => {
     expect(pick(model673)).toEqual([["own", 375, 552, false], ["opp", 1030, 1542, false], ["own", 1655, 2249, true]]);
     expect(pick(model440)).toEqual([["opp", 184, 290, true], ["opp", 1124, 1271, false], ["opp", 1520, 1631, false]]);
   });
-  it("says the win chance on the run's first line and what it is on the second", () => {
+  it("says the swing on the run's first line", () => {
     const run = { ...detectRuns(model673.steps, model673.winProb)[0], wpFrom: 0.41, wpTo: 0.78 };
-    const lines = runExplanation(model673, run, { own: "A", opp: "B" });
-    expect(lines[0]).toMatch(/ · win chance 41% → 78%$/);
-    expect(lines[1]).toBe(
-      "Win chance: A's chance of winning just before the run and at its end. It reads the score, the time left and who has the ball; every game starts at 50%. Runs are ranked by how much they moved it (WPA, win probability added).",
-    );
-    const bare = { ...run, wpFrom: null, wpTo: null },
-      plain = runExplanation(model673, bare, { own: "A", opp: "B" });
-    expect(plain.join(" ")).not.toContain("win chance");
-    expect(plain).toHaveLength(lines.length - 1);
+    expect(runExplanation(model673, run, { own: "A", opp: "B" })[0]).toMatch(/ · win chance 41% → 78%$/);
+    const bare = { ...run, wpFrom: null, wpTo: null };
+    expect(runExplanation(model673, bare, { own: "A", opp: "B" })[0]).not.toContain("win chance");
   });
 });

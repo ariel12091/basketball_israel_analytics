@@ -59,7 +59,13 @@ DECLARE
     'get_player_traditional_custom_clutch',
     -- 2026-11-24 win probability (sql/migrations/2026-11-24_win_probability.sql)
     'win_prob_states',
-    'game_win_probability'
+    'game_win_probability',
+    -- 2026-12-10 player WPA (sql/migrations/2026-12-10_player_wpa.sql)
+    'win_prob_mu',
+    'win_prob_value',
+    'wpa_state_value',
+    'player_wpa_plays',
+    'player_wpa'
   ];
   -- EuroLeague app API. The refresh_* functions are publication machinery and
   -- are deliberately absent: they mutate the schema and must never be callable
@@ -119,6 +125,10 @@ DECLARE
     'ribbon_segments_v',
     'ribbon_margin_v',
     'ribbon_events_v',
+    -- Player WPA (2026-12-10): EuroLeague plays and floor lineups for
+    -- basketball_test.player_wpa_plays().
+    'wpa_actions_v',
+    'wpa_floor_v',
     -- 067: headshots and heights the web reads on every EuroLeague player
     -- table. Granted by the migration but missing here, so the 2026-11-20
     -- re-apply revoked it and EuroLeague On/Off answered 503.

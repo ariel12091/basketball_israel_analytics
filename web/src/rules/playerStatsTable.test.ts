@@ -3,11 +3,15 @@ import {
   playerDisplay,
   playerPopulation,
   playerPr,
+  playerRk,
+  positionRank,
   playerRateThreshold,
   playerViewColumns,
   parsePlayerColumnView,
   playerColumnViewParam,
   PLAYER_COLUMN_VIEWS,
+  PLAYER_GROUPS,
+  PLAYER_LABELS,
   PLAYER_SOFT_HEAT,
   PLAYER_MODES,
   type Identity,
@@ -99,13 +103,179 @@ describe("Player Stats Tab 5 rules", () => {
     expect(
       playerPopulation([row({}), row({ team_id: 2, player_id: 8 })], []),
     ).toHaveLength(2);
+    const pop = playerPopulation(
+      [row({}), row({ team_id: 2, player_id: 8 })],
+      lookup,
+    );
     expect(
-      playerPopulation(
-        [row({}), row({ team_id: 2, player_id: 8 })],
-        lookup,
-        [1],
-      ),
+      playerDisplay(pop, lookup, { mode: "Totals", teams: [1] }).rows,
     ).toHaveLength(1);
+  });
+  it("positionRank ties share the better position", () => {
+    expect(positionRank([10, 20, 20, 5, null], false)).toEqual([
+      3,
+      1,
+      1,
+      4,
+      null,
+    ]);
+    expect(positionRank([1, 3, 3], true)).toEqual([1, 2, 2]);
+  });
+  const league = () =>
+    playerPopulation(
+      [
+        row({ pts: 10, tov: 5, poss_on_floor: 1000 }),
+        row({ player_id: 9, pts: 30, tov: 1, poss_on_floor: 1000 }),
+        row({
+          team_id: 2,
+          player_id: 10,
+          pts: 20,
+          tov: 3,
+          poss_on_floor: 1000,
+        }),
+        row({
+          team_id: 2,
+          player_id: 11,
+          pts: 25,
+          tov: 2,
+          poss_on_floor: 1000,
+        }),
+      ],
+      [],
+    );
+  it("ranks are league-wide under a team filter", () => {
+    const pop = league();
+    const all = playerDisplay(pop, [], { mode: "Totals" }).rows;
+    const t1 = playerDisplay(pop, [], { mode: "Totals", teams: [1] }).rows;
+    expect(t1.map((r) => r.team_id)).toEqual([1, 1]);
+    for (const r of t1) {
+      const f = all.find((a) => a.player_id === r.player_id)!;
+      expect(r[playerPr("PTS")]).toBe(f[playerPr("PTS")]);
+      expect(r[playerRk("PTS")]).toBe(f[playerRk("PTS")]);
+    }
+  });
+  it("positions agree with percentiles", () => {
+    const rows = playerDisplay(league(), [], { mode: "Totals" }).rows;
+    const byRk = [...rows].sort(
+      (a, b) => Number(a[playerRk("PTS")]) - Number(b[playerRk("PTS")]),
+    );
+    const byPr = [...rows].sort(
+      (a, b) => Number(b[playerPr("PTS")]) - Number(a[playerPr("PTS")]),
+    );
+    expect(byRk.map((r) => r.player_id)).toEqual(byPr.map((r) => r.player_id));
+    const low = rows.find((r) => r.tov === 1)!;
+    expect(low[playerRk("TOV")]).toBe(1);
+  });
+  it("rankCounts counts ranked rows", () => {
+    const res = playerDisplay(league(), [], { mode: "Totals" });
+    expect(res.rankCounts.PTS).toBe(
+      res.rows.filter((r) => r[playerPr("PTS")] != null).length,
+    );
+  });
+  it("below baseline: no position", () => {
+    const pop = playerPopulation(
+      [
+        ...Array.from({ length: 30 }, (_, i) =>
+          row({ player_id: i + 100, poss_on_floor: 1000 }),
+        ),
+        row({ player_id: 1, poss_on_floor: 1 }),
+      ],
+      [],
+    );
+    const r = playerDisplay(pop, [], { mode: "Totals" }).rows.find(
+      (x) => x.player_id === 1,
+    )!;
+    expect(r[playerPr("PTS")]).toBeNull();
+    expect(r[playerRk("PTS")]).toBeNull();
+  });
+  it("team filter after ranking keeps TOTAL only with two of its teams", () => {
+    const pop = playerPopulation(
+      [row({}), row({ team_id: 2, player_id: 8, team_name: "B" })],
+      lookup,
+    );
+    const one = playerDisplay(pop, lookup, { mode: "Totals", teams: [1] }).rows;
+    expect(one.map((r) => r.team_name)).toEqual(["A"]);
+    const both = playerDisplay(pop, lookup, {
+      mode: "Totals",
+      teams: [1, 2],
+    }).rows;
+    expect(both.map((r) => r.team_name).sort()).toEqual(["A", "B", "TOTAL"]);
+  });
+  it("team filter: rate threshold and min_gp ceiling come from the team, ranks stay league-wide", () => {
+    // 120 league rows (threshold > 0 league-wide), one team of 15 (< 120
+    // rows: threshold 0, as before ranking went league-wide).
+    const pop = playerPopulation(
+      Array.from({ length: 120 }, (_, i) =>
+        row({
+          team_id: i < 15 ? 1 : 2 + (i % 7),
+          player_id: i + 1,
+          poss_on_floor: 10 + i * 10,
+          gp: i < 15 ? 3 : 9,
+          pts: i,
+        }),
+      ),
+      [],
+    );
+    // showIneligible: the team's rows are below the league threshold.
+    const all = playerDisplay(pop, [], {
+      mode: "Per 60 Possessions",
+      showIneligible: true,
+    });
+    expect(all.threshold).toBeGreaterThan(0);
+    expect(all.maxGp).toBe(9);
+    const t1 = playerDisplay(pop, [], {
+      mode: "Per 60 Possessions",
+      teams: [1],
+    });
+    expect(t1.threshold).toBe(0);
+    expect(t1.maxGp).toBe(3);
+    expect(t1.ineligible).toBe(0);
+    expect(t1.rows).toHaveLength(15);
+    for (const r of t1.rows) {
+      const f = all.rows.find((a) => a.player_id === r.player_id)!;
+      expect(r[playerPr("PTS")]).toBe(f[playerPr("PTS")]);
+      expect(r[playerRk("PTS")]).toBe(f[playerRk("PTS")]);
+    }
+  });
+  it("team filter keeps TOTAL only when every one of its teams is selected", () => {
+    const lk: Identity[] = [1, 2, 3].map((t) => ({
+      team_id: t,
+      player_id: 7 + t,
+      identity_id: "p3",
+      display_name: "Three Teams",
+    }));
+    const pop = playerPopulation(
+      [1, 2, 3].map((t) =>
+        row({ team_id: t, player_id: 7 + t, team_name: `T${t}` }),
+      ),
+      lk,
+    );
+    const two = playerDisplay(pop, lk, { mode: "Totals", teams: [1, 2] }).rows;
+    expect(two.map((r) => r.team_name).sort()).toEqual(["T1", "T2"]);
+    const three = playerDisplay(pop, lk, {
+      mode: "Totals",
+      teams: [1, 2, 3],
+    }).rows;
+    expect(three.map((r) => r.team_name).sort()).toEqual([
+      "T1",
+      "T2",
+      "T3",
+      "TOTAL",
+    ]);
+  });
+  it("rankedPlayers counts ranked players, not TOTAL rows", () => {
+    const pop = playerPopulation(
+      [row({}), row({ team_id: 2, player_id: 8, team_name: "B" })],
+      lookup,
+    );
+    const res = playerDisplay(pop, lookup, { mode: "Totals" });
+    expect(res.rows.some((r) => r.is_multi_team_total === true)).toBe(true);
+    expect(res.rankedPlayers).toBe(
+      res.rows.filter(
+        (r) => r.is_multi_team_total !== true && r[playerPr("PTS")] != null,
+      ).length,
+    );
+    expect(res.rankedPlayers).toBe(2);
   });
   it("keeps percentages and actual sample sizes when scaling rate modes", () => {
     const population = playerPopulation([row({ fg_pct: 50 })], []);
@@ -262,5 +432,28 @@ describe("player column views", () => {
     expect(PLAYER_SOFT_HEAT.has("pts")).toBe(true);
     expect(PLAYER_SOFT_HEAT.has("ts")).toBe(false);
     expect(PLAYER_SOFT_HEAT.has("usg_pct")).toBe(false);
+  });
+});
+describe("PLAYER_GROUPS", () => {
+  it("are the page's five groups, every key a ranked label", () => {
+    expect(PLAYER_GROUPS.map((g) => g.title)).toEqual([
+      "Scoring",
+      "Shooting",
+      "Playmaking",
+      "Rebounding",
+      "Defense",
+    ]);
+    expect(PLAYER_GROUPS.flatMap((g) => g.stats)).toEqual([
+      "pts", "usg_pct", "ts", "efg",
+      "fg_pct", "two_pct", "tp_pct", "ft_pct", "3pa", "fta",
+      "ast", "tov",
+      "reb", "oreb", "dreb",
+      "stl", "blk", "dfl",
+    ]);
+    for (const g of PLAYER_GROUPS)
+      for (const k of g.stats) {
+        expect(PLAYER_LABELS[k], k).toBeTruthy();
+        expect(["gp", "minutes", "poss_on_floor"]).not.toContain(k);
+      }
   });
 });

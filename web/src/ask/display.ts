@@ -13,6 +13,7 @@ import { PLAYER_LABELS } from "@/rules/playerStatsTable";
 import { rRound } from "@/rules/round";
 import { clock, pmLabel, ratingLabel } from "@/rules/gameflow";
 import { netLabel } from "@/rules/gameflowRatings";
+import { wpaText } from "@/rules/gameflowWpa";
 import type { ToolName } from "./registry";
 import type { AskRow } from "./run";
 
@@ -425,6 +426,9 @@ function build(tool: ToolName, league: League, view: string | null): Record<stri
         ["drtg", "DRtg", (v) => ratingLabel(num(v))],
         ["off_poss", "Off poss", text],
         ["def_poss", "Def poss", text],
+        ["wpa", "Win % added", (v) => (num(v) == null ? "" : wpaText(Number(v)))],
+        ["wpa_why", "Win % added, largest parts", text],
+        ["top_player", "Top player of the game (most win % added)", text],
       ]);
     case "team_overview":
       return spec([
@@ -462,7 +466,7 @@ function build(tool: ToolName, league: League, view: string | null): Record<stri
  * its yes/no, Home's storylines). A Hebrew answer describes them in its own
  * words; quoting one is rejected (markers.ts). */
 const ENGLISH_PROSE: Partial<Record<ToolName, string[]>> = {
-  gameflow: ["explanation", "defining"],
+  gameflow: ["explanation", "defining", "wpa_why", "top_player"],
   team_overview: ["text"],
 };
 export const isEnglishProse = (tool: ToolName, key: string) =>

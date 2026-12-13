@@ -91,6 +91,52 @@ for (const [league, game, team] of [
     expect(body.events).toBeGreaterThan(0);
     expect(body.winProb).toBeGreaterThan(50);
   });
+test("Gameflow page reads WPA in its own request live", async ({ page }) => {
+  // /gameflow/base (the page's read) has no WPA; /gameflow/wpa has the game's
+  // player rows; /gameflow (API, chat) carries both, merged.
+  await page.goto("/il/gameflow?game_id=673&team_id=2");
+  const body = await page.evaluate(async () => {
+    const get = async (u: string) => (await fetch(u)).json();
+    const q = "?game_id=673&team_id=2";
+    const [base, wpa, full] = await Promise.all([
+      get(`/api/v1/il/gameflow/base${q}`),
+      get(`/api/v1/il/gameflow/wpa${q}`),
+      get(`/api/v1/il/gameflow${q}`),
+    ]);
+    return {
+      baseTop: base.topPlayer,
+      baseWpa: (base.players ?? []).some((p: { wpa: unknown }) => p.wpa != null),
+      wpaPlayers: (wpa.rows ?? []).filter((r: { line: string }) => r.line === "player").length,
+      fullTop: full.topPlayer != null,
+    };
+  });
+  expect(body.baseTop).toBeNull();
+  expect(body.baseWpa).toBe(false);
+  expect(body.wpaPlayers).toBeGreaterThan(10);
+  expect(body.fullTop).toBe(true);
+});
+// Every point of win chance shown belongs to a player or to a named line: each
+// team's players plus its unassigned lines equal its result minus 50%. A credit
+// filed under the wrong team is on no player and breaks this (2026-12-13).
+for (const [league, game, team] of [
+  ["il", 673, 2],
+  ["euroleague", 781, 8],
+  ["eurocup", 671, 966],
+] as const)
+  test(`Gameflow win % added reconciles live ${league}`, async ({ page }) => {
+    await page.goto(`/${league}/gameflow?game_id=${game}&team_id=${team}`);
+    const a = await page.evaluate(
+      async (u) => (await fetch(u)).json(),
+      `/api/v1/${league}/gameflow?game_id=${game}&team_id=${team}`,
+    );
+    const won = a.meta.ownScore > a.meta.oppScore ? 0.5 : -0.5;
+    for (const [side, want] of [["own", won], ["opp", -won]] as const) {
+      const sum = [...a.players, ...a.wpaUnassigned]
+        .filter((x: { side: string }) => x.side === side)
+        .reduce((t: number, x: { wpa: number | null }) => t + (x.wpa ?? 0), 0);
+      expect(sum, side).toBeCloseTo(want, 6);
+    }
+  });
 test("Gameflow lineups list players shortest to tallest live", async ({ page }) => {
   // basket.co.il heights (user 2026-11-12): DiBartolomeo 1.83 m always
   // before Sorkin 2.08 m in any lineup that has both.

@@ -9,6 +9,8 @@ import {
 } from "@/rules/lineups";
 import {
   LINEUP_QUERY_DEFAULTS,
+  lineupGamesPath,
+  lineupLogWholeGame,
   lineupsPagePath,
   lineupsPath,
   queryDefaults,
@@ -536,7 +538,14 @@ export default function LineupsClient({
                 clicked && same(clicked, r) ? (
                   <LineupGameLog
                     league={league}
-                    season={query.season}
+                    url={lineupGamesPath(
+                      league,
+                      query,
+                      String(clicked.team_id),
+                      String(clicked.sub_lineup_hash),
+                      view,
+                    )}
+                    wholeGame={lineupLogWholeGame(query)}
                     row={clicked}
                     view={view}
                     onClose={() => setClicked(null)}

@@ -500,6 +500,7 @@ table.dataTable tr.ibpl-row-detail > td { padding: 0 !important; background: var
 /* Lineups: a lineup's game log, in place under its row. */
 .ibpl-lineup-games-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 .ibpl-lineup-games-head h4 { margin: 0; font-size: .95rem; font-weight: 700; color: var(--ibpl-accent); }
+.ibpl-lineup-games-note { margin: 0 0 8px; font-size: .8rem; opacity: .75; }
 /* Room under the page so the floating Ask button never covers a table's
    last controls (pagination), at any width. */
 body { padding-bottom: calc(76px + var(--ibpl-tabbar-h, 0px)); }
@@ -563,6 +564,36 @@ a.ibpl-gameflow-back { text-decoration: none; }
   .gf-title-pts { display: block; grid-column: 3; color: var(--ibpl-text); font-family: var(--ibpl-font-mono); font-variant-numeric: tabular-nums; text-align: right; }
 }
 .gf-title-date { color: var(--ibpl-text-muted); font-size: 0.78rem; }
+/* Player WPA (GameflowWpa.tsx): the title line and the ranked list. */
+.gf-title-top { font-size: 0.82rem; color: var(--ibpl-text-muted); }
+.gf-title-top b { color: var(--gf-own, var(--ibpl-accent)); }
+.gf-title-top b.is-opp { color: var(--gf-opp, var(--ibpl-text)); }
+/* Its own column beside the top lineups, as the player cards are; the
+   lineups keep the rest of the row. Body font as the lineup list. */
+.gf-title-top span { white-space: nowrap; }
+/* Player WPA: the gutter column's header ranks each team (a button), and a
+   player's card carries the value with its largest parts. */
+.ibpl-react-gameflow .ibpl-ribbon-col-head.is-sort { cursor: pointer; fill: var(--ibpl-accent); text-decoration: underline dotted; }
+.ibpl-react-gameflow .ibpl-ribbon-col-head.is-sort:focus-visible { outline: 2px solid var(--ibpl-accent); }
+.gf-details .gf-stint-wpa { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
+.gf-details .gf-stint-stats .gf-stint-wpa dd { white-space: normal; min-width: 0; }
+/* The Win % added view: one ranking, both teams, a readable column. */
+.ibpl-react-gameflow-panel .view-tabs { margin: 0 0 4px; }
+.ibpl-react-gameflow-panel .view-tabs-list { margin: 4px 0 0; }
+.gf-wpa { max-width: 640px; margin: 0 auto; font-size: 0.875rem; line-height: 1.4; }
+.gf-wpa-lede { margin: 0 0 8px; color: var(--ibpl-text-muted); font-size: 0.8125rem; }
+.gf-wpa-list { list-style: none; margin: 0; padding: 0; }
+.gf-wpa-row { display: grid; grid-template-columns: 2ch 1fr auto; column-gap: 10px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--ibpl-border, rgba(127,127,127,.2)); }
+.gf-wpa-row:first-child { border-top: 0; }
+.gf-wpa-rank { color: var(--ibpl-text-faint, var(--ibpl-text-muted)); font-variant-numeric: tabular-nums; text-align: right; }
+.gf-wpa-name { min-width: 0; font-weight: 600; }
+.gf-wpa-team { font-weight: 400; font-size: 0.75rem; color: var(--ibpl-text-muted); }
+.gf-wpa-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: var(--gf-own, var(--ibpl-accent)); }
+.gf-wpa-dot.is-opp { background: var(--gf-opp, var(--ibpl-text-muted)); }
+.gf-wpa-val { font-family: var(--ibpl-font-mono); font-variant-numeric: tabular-nums; }
+.gf-wpa-why { grid-column: 2 / 4; font-size: 0.75rem; color: var(--ibpl-text-muted); }
+.gf-wpa .gf-wpa-note { margin: 10px 0 0; text-align: left; }
+.gf-stint-wpa-why { font-size: 0.75rem; font-weight: 400; color: var(--ibpl-text-muted); }
 @media (min-width: 768px) {
   .ibpl-react-gameflow-panel .ibpl-ribbon-inline-head { display: grid; grid-template-columns: 1fr auto 1fr; }
   .ibpl-react-gameflow-panel .ibpl-ribbon-inline-head > :first-child:not(.gf-title) { justify-self: start; }
@@ -728,15 +759,17 @@ a.ibpl-gameflow-back { text-decoration: none; }
    on one line, so all of them fit without scrolling (user 2026-11-11). */
 .gf-details .gf-player-cards.is-multi { flex-basis: 470px; width: 470px; }
 .gf-player-cards.is-multi .gf-stint-stats { flex-wrap: nowrap; gap: 4px 12px; }
-.gf-player-cards.is-multi .ibpl-ribbon-detail.is-card { padding: 6px 10px; }
+/* Several cards: win % added joins the numbers' line, without its parts. */
+.gf-details .gf-player-cards.is-multi .gf-stint-wpa { flex: none; display: block; }
+.gf-player-cards.is-multi .gf-stint-wpa-why, .gf-player-cards.is-multi .gf-stint-wpa .is-long, .gf-player-cards:not(.is-multi) .gf-stint-wpa .is-short { display: none; }
+.gf-details .gf-player-cards.is-multi { gap: 5px; }
+.gf-player-cards.is-multi .ibpl-ribbon-detail.is-card { padding: 5px 10px; }
 .gf-player-cards.is-multi .ibpl-ribbon-detail-head { margin-bottom: 2px; }
 .ibpl-react-gameflow-panel .gf-details .ibpl-ribbon-detail-list { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); margin-bottom: 6px; }
 .gf-details .ibpl-ribbon-shared-lineups .ibpl-ribbon-shared-lineup { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 3px 6px; }
 /* Team Ratings Traditional controls in the toolbar; Player Stats bar. */
 .tr-trad-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .tr-trad-controls .form-group, .tr-trad-controls .shiny-input-container { margin: 0; min-width: 180px; }
-.ps-bar { grid-template-columns: minmax(180px, 1fr) minmax(220px, 2fr); }
-body.ibpl-collapsed-nav .ps-bar { grid-template-columns: 1fr; }
 
 /* Gameflow: the whole gutter row (name, minutes, +/-) is one target, so the
    row button lights up wherever the pointer is in it (user 2026-10-28). */
@@ -2404,7 +2437,6 @@ html[data-nav-hidden] .ibpl-topbar { top: -57px; }
      Stats: teams beside players. */
   body .ibpl-drawer-layout .lineup-bar { grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; padding: 8px 10px; }
   body .ibpl-drawer-layout .lineup-bar > :nth-child(n + 3) { grid-column: 1 / -1; }
-  body .ibpl-drawer-layout .ps-bar { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .ibpl-drawer-layout .lineup-bar .control-label { margin-bottom: 4px; font-size: 0.75rem; }
 }
 
@@ -2460,6 +2492,8 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
    when the row is too narrow (phones). */
 .ps-views-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; }
 .ps-views-row .view-tabs { flex: 1 1 280px; min-width: 0; }
+.ps-rank { display: block; font-size: 0.68rem; line-height: 1; color: var(--ibpl-text-dim); }
+.ps-rank-hint { margin: 0 0 6px; font-size: 0.82rem; color: var(--ibpl-text-dim); }
 .ibpl-pill-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 8px; }
 .ibpl-pill-switch .btn { border-radius: 20px; }
 /* Opponent strength (2026-11-22): one filter; its N and metric rest greyed out while it is off. */
@@ -2502,3 +2536,70 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
 .filter-drawer { scrollbar-width: auto; scrollbar-color: rgba(var(--ibpl-accent-rgb), 0.7) transparent; scrollbar-gutter: stable; }
 /* After the sticky heads it switches off (the same specificity, later wins). */
 @media (prefers-reduced-motion: reduce) { .ibpl-topbar, .ibpl-pages, .cmp-heads, .gf-m-head, .gf-m-panel, .ibpl-ask-fab, .ibpl-drawer-layout .chips-row .chips-drawer-toggle { transition: none; } }
+/* Player page (design 2026-12-10). Mobile first: one column of sections;
+   the stat groups sit side by side from 768 px. The season table is the only
+   thing that may scroll sideways, inside its own wrapper. */
+.pp-page { max-width: 1200px; }
+.pp-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 16px; margin: 4px 0 10px; }
+.pp-photo { flex: none; width: 64px; height: 64px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: var(--ibpl-surface); border: 1px solid var(--ibpl-border); color: var(--ibpl-text-dim); font-size: 2rem; }
+.pp-photo-img { width: 64px; height: 64px; object-fit: cover; }
+.pp-id { flex: 1 1 220px; min-width: 0; }
+.pp-name { margin: 0; font-size: 1.5rem; line-height: 1.2; overflow-wrap: anywhere; }
+.pp-name-he { margin: 2px 0 0; color: var(--ibpl-text-muted); text-align: start; }
+.pp-teams { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; margin: 6px 0 0; padding: 0; }
+.pp-teams li { display: inline-flex; align-items: center; gap: 6px; }
+.pp-facts { margin: 4px 0 0; color: var(--ibpl-text-muted); font-size: 0.9rem; }
+.pp-back { display: inline-block; margin-top: 6px; color: var(--ibpl-accent); text-decoration: underline; text-decoration-color: rgba(var(--ibpl-accent-rgb), 0.4); text-underline-offset: 3px; }
+.pp-back::before { content: "\2039\00A0"; }
+.pp-search { flex: 1 1 100%; }
+.pp-controls { margin-bottom: 2px; }
+.pp-section { margin: 18px 0 8px; }
+.pp-title { margin: 0 0 8px; font-size: 1.15rem; }
+.pp-sub, .pp-note { margin: 0 0 8px; font-size: 0.85rem; color: var(--ibpl-text-dim); }
+.pp-groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px 24px; }
+@media (min-width: 768px) { .pp-groups { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); } }
+.pp-group { min-width: 0; }
+.pp-group-title { margin: 0 0 4px; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ibpl-text-muted); }
+.pp-stats, .pp-oo-lines { list-style: none; margin: 0; padding: 0; }
+.pp-stat, .pp-oo-line { display: grid; grid-template-columns: 4.2em 3.6em minmax(0, 1fr) 6.5em; align-items: center; gap: 8px; padding: 3px 0; font-variant-numeric: tabular-nums; }
+.pp-oo-line { grid-template-columns: 4.2em 4.5em minmax(0, 1fr); }
+.pp-stat-label { color: var(--ibpl-text-muted); font-size: 0.85rem; }
+.pp-stat-value { text-align: end; font-weight: 600; }
+.pp-bar-track { position: relative; height: 10px; border-radius: 5px; background: var(--ibpl-surface); border: 1px solid var(--ibpl-border); overflow: hidden; }
+.pp-bar { position: absolute; inset: 0 auto 0 0; border-radius: 5px; }
+.pp-stat-rank { font-size: 0.78rem; color: var(--ibpl-text-dim); white-space: nowrap; }
+.pp-oo-value { justify-self: start; min-width: 4em; padding: 1px 6px; border-radius: 4px; text-align: end; font-weight: 600; }
+.pp-oo-team + .pp-oo-team { margin-top: 14px; }
+.pp-oo-net { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 8px; }
+.pp-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.pp-tag { padding: 1px 8px; border-radius: 20px; font-size: 0.78rem; border: 1px solid rgba(var(--ibpl-accent-rgb), 0.6); color: var(--ibpl-accent); }
+.pp-seasons-scroll { max-width: 100%; overflow-x: auto; }
+.pp-seasons { border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 0.88rem; }
+.pp-seasons th, .pp-seasons td { padding: 4px 8px; text-align: end; white-space: nowrap; border-bottom: 1px solid var(--ibpl-border); vertical-align: top; }
+/* Body cells take the theme's text colour: the vendored table rule painted
+   them #333, nearly invisible on the dark page (user 2026-12-11). */
+.pp-seasons tbody td, .pp-seasons tbody th { color: var(--ibpl-text); }
+.pp-seasons thead th { color: var(--ibpl-text-muted); font-weight: 600; }
+.pp-seasons th[scope="row"], .pp-seasons td:nth-child(2), .pp-seasons thead th:nth-child(-n + 2) { text-align: start; }
+.pp-seasons tbody tr { cursor: pointer; }
+.pp-seasons tbody tr:hover { background: var(--ibpl-surface-hover); }
+.pp-seasons tr.is-selected > th[scope="row"] { box-shadow: inset 3px 0 0 var(--ibpl-accent); }
+.pp-season-btn { padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: var(--ibpl-accent); text-decoration: underline; text-decoration-color: rgba(var(--ibpl-accent-rgb), 0.4); text-underline-offset: 3px; cursor: pointer; }
+.pp-season-btn[aria-pressed="true"] { text-decoration: none; }
+.pp-scope-chip { display: block; width: max-content; margin-top: 4px; font-size: 0.72rem; }
+
+/* Player search: an inline listbox under the input (no pop-up). */
+.ibpl-psearch { position: relative; max-width: 420px; margin: 0 0 10px; }
+.ibpl-psearch-label { display: block; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ibpl-text-muted); margin-bottom: 2px; }
+.ibpl-psearch-note { margin: 4px 0 0; font-size: 0.85rem; color: var(--ibpl-text-dim); }
+.ibpl-psearch-list { list-style: none; margin: 2px 0 0; padding: 4px 0; background: var(--ibpl-surface); border: 1px solid var(--ibpl-border); border-radius: 8px; max-height: 340px; overflow-y: auto; }
+.ibpl-psearch-list[hidden] { display: none; }
+.ibpl-psearch-list li { display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer; min-height: 36px; }
+.ibpl-psearch-list li.is-active { background: rgba(var(--ibpl-accent-rgb), 0.16); }
+.ibpl-psearch-name { font-weight: 600; }
+.ibpl-psearch-he { color: var(--ibpl-text-muted); }
+.ibpl-psearch-team { margin-inline-start: auto; color: var(--ibpl-text-dim); font-size: 0.85rem; text-align: end; }
+.pp-search .ibpl-psearch { margin-bottom: 0; }
+/* A name in the table that opens the player's page: the amber link look. */
+.ibpl-player-link { color: var(--ibpl-accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: rgba(var(--ibpl-accent-rgb), 0.35); }
+.ibpl-player-link:hover, .ibpl-player-link:focus-visible { color: var(--ibpl-accent-hover, var(--ibpl-accent)); text-decoration-color: currentColor; }

@@ -4,6 +4,7 @@ import { homeDashboard, type HomeFrames } from "@/rules/home";
 import type { League } from "@/rules/gameLogs";
 import type { ExplainedRun, PlayerRating } from "@/rules/gameflowSummary";
 import { periodClock, runWinChance } from "@/rules/gameflowRuns";
+import { wpaWhy } from "@/rules/gameflowWpa";
 import type { ToolName } from "./registry";
 
 type Cells = Record<string, unknown>;
@@ -47,6 +48,7 @@ function gameflowRows(payload: unknown): Cells[] {
   const p = (payload ?? {}) as {
     runs?: ExplainedRun[];
     players?: (PlayerRating & { player_he?: string; team_name_he?: string })[];
+    topPlayer?: { side: string; player_key: string } | null;
     bounds?: number[];
     meta?: { ownTeam?: string; oppTeam?: string; ownTeamHe?: string; oppTeamHe?: string };
   };
@@ -77,6 +79,9 @@ function gameflowRows(payload: unknown): Cells[] {
       drtg: x.drtg,
       off_poss: x.off_poss,
       def_poss: x.def_poss,
+      // Win % added (Player WPA); absent for a player with no credited play.
+      ...(x.wpa != null ? { wpa: x.wpa, wpa_why: wpaWhy(x.wpaTop) } : {}),
+      ...(p.topPlayer && p.topPlayer.side === x.side && p.topPlayer.player_key === x.player_key ? { top_player: "yes" } : {}),
     }));
   return [...runs, ...players];
 }

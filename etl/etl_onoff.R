@@ -314,7 +314,9 @@ KNOWN_CLOCK_STAMP_CORRECTIONS <- tibble::tribble(
   406L, 4060231L, "00:01", "10:00", "Q2 opening reset OUT stamped at the false period endpoint",
   406L, 4060232L, "00:01", "10:00", "Q2 opening reset OUT stamped at the false period endpoint",
   406L, 4060233L, "00:00", "10:00", "Q2 opening reset OUT stamped at the false period endpoint",
-  406L, 4060234L, "00:00", "10:00", "Q2 opening reset OUT stamped at the false period endpoint"
+  406L, 4060234L, "00:00", "10:00", "Q2 opening reset OUT stamped at the false period endpoint",
+  463L, 4630618L, "10:00", "09:55", "Q4 dead-ball sub (after the 09:55 turnover) stamped with the period-start clock",
+  463L, 4630619L, "10:00", "09:55", "Q4 dead-ball sub (after the 09:55 turnover) stamped with the period-start clock"
 )
 
 # Game 402's archived Basket payload contains a coherent Q4 action stream, but

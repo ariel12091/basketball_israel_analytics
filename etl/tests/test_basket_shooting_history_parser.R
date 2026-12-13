@@ -396,3 +396,14 @@ test_that("the cached 21797 profile links his earlier registrations", {
   expect_false(21797L %in% ids)
   expect_false(21795L %in% ids)
 })
+
+test_that("--new-profiles-only fetches only player-seasons with no stored profile", {
+  players <- data.frame(game_year = c(2027L, 2027L, 2027L, 2026L),
+                        basket_player_id = c(1L, 2L, 3L, 1L))
+  stored <- data.frame(game_year = c(2027L, 2027L), basket_player_id = c(1L, 3L))
+  out <- players_needing_profiles(players, stored)
+  # Player 1 in 2026 is a different player-season from player 1 in 2027.
+  expect_equal(paste(out$game_year, out$basket_player_id), c("2027 2", "2026 1"))
+  expect_equal(nrow(players_needing_profiles(players, stored[0, ])), 4L)
+  expect_equal(nrow(players_needing_profiles(players[0, ], stored)), 0L)
+})

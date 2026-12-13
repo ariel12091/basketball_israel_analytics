@@ -183,3 +183,9 @@ test_that("cached team cards and profiles give one headshot row each, labelled b
   # The SQL that picks one per registration ranks the roster card first.
   expect_match(BASKET_PHOTO_PICK_SQL, "(s.photo_source = 'roster') DESC", fixed = TRUE)
 })
+
+test_that("--new-links-only reads only team-page rows that never had links", {
+  expect_false(grepl("linked_basket_player_ids IS NULL", roster_link_keys_sql(FALSE)))
+  expect_match(roster_link_keys_sql(TRUE),
+               "source = 'roster' AND linked_basket_player_ids IS NULL ORDER BY")
+})

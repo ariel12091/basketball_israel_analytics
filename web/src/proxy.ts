@@ -15,6 +15,7 @@ const readers = new Set([
   "game-logs",
   "gameflow",
   "player-stats",
+  "player-search",
   "player-stat-filters",
   "compare",
 ]);
@@ -62,10 +63,25 @@ function rejection(
 }
 function dashboardReader(pathname: string): string | null {
   if (pathname === "/api/v1/version") return "version";
-  const match = /^(?:\/api\/v1)?\/(il|euroleague|eurocup)\/([^/]+)\/?$/.exec(
-    pathname,
-  );
-  return match && readers.has(match[2]) ? `${match[1]}:${match[2]}` : null;
+  const match =
+    /^(?:\/api\/v1)?\/(il|euroleague|eurocup)\/([^/]+)(?:\/([^/]+))?\/?$/.exec(
+      pathname,
+    );
+  if (!match) return null;
+  const [, league, name, person] = match;
+  // Gameflow's page reads its chart and its player WPA apart (gameflowRepo.ts):
+  // the chart counts as Gameflow, WPA as its own reader.
+  if (name === "gameflow" && pathname.startsWith("/api/")) {
+    if (person === "base") return `${league}:gameflow`;
+    if (person === "wpa") return `${league}:gameflow-wpa`;
+  }
+  // A player's page (/il/players/5) and its answer (/api/v1/il/player/5) are
+  // one reader, as a tab page and its API are.
+  if (person != null)
+    return name === (pathname.startsWith("/api/") ? "player" : "players")
+      ? `${league}:player`
+      : null;
+  return readers.has(name) ? `${league}:${name}` : null;
 }
 export function proxy(request: NextRequest) {
   const reader = dashboardReader(request.nextUrl.pathname);

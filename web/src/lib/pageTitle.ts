@@ -14,6 +14,7 @@ export const PAGE_LABEL = {
   "player-stats": "Player Stats",
   compare: "Compare",
   gameflow: "Gameflow",
+  players: "Player",
 } as const;
 export type PagePath = keyof typeof PAGE_LABEL;
 
