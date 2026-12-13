@@ -745,7 +745,8 @@ a.ibpl-gameflow-back { text-decoration: none; }
   background: var(--ibpl-surface-2, var(--ibpl-bg)); border: 1px solid var(--ibpl-border);
   border-radius: 8px; padding: 9px 10px; color: var(--ibpl-text); }
 .gf-m-runrow b { flex: 1 1 auto; min-width: 0; }
-.gf-m-when { color: var(--ibpl-text-muted); font-size: 0.75rem; white-space: nowrap; }
+/* The window over the win chance: on one line they squeeze the team's name. */
+.gf-m-when { display: grid; text-align: right; color: var(--ibpl-text-muted); font-size: 0.75rem; white-space: nowrap; }
 .gf-m-dot { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--gf-own, var(--ibpl-accent)); }
 .gf-m-runrow.is-opp .gf-m-dot { border-color: var(--gf-opp, var(--ibpl-text-muted)); }
 .gf-m-runrow.is-defining .gf-m-dot { background: var(--gf-own, var(--ibpl-accent)); }

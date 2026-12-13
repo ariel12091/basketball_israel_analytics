@@ -999,8 +999,8 @@ function PhonePanel({
           {r.defining ? " · defining" : ""}
         </b>
         <span className="gf-m-when">
-          {window(r)}
-          {runWinChance(r, " · win chance ")}
+          <span>{window(r)}</span>
+          <span>{runWinChance(r, "win chance ")}</span>
         </span>
       </button>
     ));
