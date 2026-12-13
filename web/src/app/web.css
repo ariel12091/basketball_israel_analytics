@@ -575,9 +575,11 @@ a.ibpl-gameflow-back { text-decoration: none; }
    player's card carries the value with its largest parts. */
 .ibpl-react-gameflow .ibpl-ribbon-col-head.is-sort { cursor: pointer; fill: var(--ibpl-accent); text-decoration: underline dotted; }
 .ibpl-react-gameflow .ibpl-ribbon-col-head.is-sort:focus-visible { outline: 2px solid var(--ibpl-accent); }
-.gf-stint-wpa dd { white-space: normal; }
+.gf-details .gf-stint-wpa { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
+.gf-details .gf-stint-stats .gf-stint-wpa dd { white-space: normal; min-width: 0; }
 /* The Win % added view: one ranking, both teams, a readable column. */
-.ibpl-react-gameflow-panel .view-tabs { margin: 4px 0 10px; }
+.ibpl-react-gameflow-panel .view-tabs { margin: 0 0 4px; }
+.ibpl-react-gameflow-panel .view-tabs-list { margin: 4px 0 0; }
 .gf-wpa { max-width: 640px; margin: 0 auto; font-size: 0.875rem; line-height: 1.4; }
 .gf-wpa-lede { margin: 0 0 8px; color: var(--ibpl-text-muted); font-size: 0.8125rem; }
 .gf-wpa-list { list-style: none; margin: 0; padding: 0; }
@@ -757,7 +759,11 @@ a.ibpl-gameflow-back { text-decoration: none; }
    on one line, so all of them fit without scrolling (user 2026-11-11). */
 .gf-details .gf-player-cards.is-multi { flex-basis: 470px; width: 470px; }
 .gf-player-cards.is-multi .gf-stint-stats { flex-wrap: nowrap; gap: 4px 12px; }
-.gf-player-cards.is-multi .ibpl-ribbon-detail.is-card { padding: 6px 10px; }
+/* Several cards: win % added joins the numbers' line, without its parts. */
+.gf-details .gf-player-cards.is-multi .gf-stint-wpa { flex: none; display: block; }
+.gf-player-cards.is-multi .gf-stint-wpa-why, .gf-player-cards.is-multi .gf-stint-wpa .is-long, .gf-player-cards:not(.is-multi) .gf-stint-wpa .is-short { display: none; }
+.gf-details .gf-player-cards.is-multi { gap: 5px; }
+.gf-player-cards.is-multi .ibpl-ribbon-detail.is-card { padding: 5px 10px; }
 .gf-player-cards.is-multi .ibpl-ribbon-detail-head { margin-bottom: 2px; }
 .ibpl-react-gameflow-panel .gf-details .ibpl-ribbon-detail-list { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); margin-bottom: 6px; }
 .gf-details .ibpl-ribbon-shared-lineups .ibpl-ribbon-shared-lineup { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 3px 6px; }

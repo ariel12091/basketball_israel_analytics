@@ -18,6 +18,12 @@ import { stintRatings, windowsRatings } from "../src/rules/gameflowRatings";
 import { rRound } from "../src/rules/round";
 import { gamePalette } from "../src/rules/teamColors";
 type Page = import("@playwright/test").Page;
+/** The page reads its chart, then its player WPA (/gameflow/wpa): these
+ *  fixtures have none, so that read answers a game without WPA. */
+const wpaOr = <T,>(r: import("@playwright/test").Route, answer: T) =>
+  new URL(r.request().url()).pathname.endsWith("/gameflow/wpa")
+    ? { rows: [], meta: { version: "golden", league: "il", game: 0 } }
+    : answer;
 const isPhone = (info: { project: { name: string } }) =>
   info.project.name === "phone";
 // Phones (user 2026-11-11): one quarter at a time behind tabs, and every
@@ -45,7 +51,7 @@ for (const file of gameflowFiles)
       route.fulfill({
         json: new URL(route.request().url()).pathname.endsWith("/version")
           ? { leagues: [{ league: g.case.league, version: "golden" }] }
-          : answer,
+          : wpaOr(route, answer),
       }),
     );
     await page.goto(url);
@@ -103,7 +109,7 @@ for (const league of ["il", "euroleague", "eurocup"] as const)
       r.fulfill({
         json: new URL(r.request().url()).pathname.endsWith("/version")
           ? { leagues: [{ league, version: "golden" }] }
-          : answer,
+          : wpaOr(r, answer),
       }),
     );
     await page.goto(url);
@@ -195,16 +201,31 @@ for (const league of ["il", "euroleague", "eurocup"] as const)
 const routeFixture = async (
   page: import("@playwright/test").Page,
   game: keyof typeof GAMEFLOW_FIXTURES,
+  withWpa = false,
 ) => {
   const f = loadFixture(game);
+  // Every player with a value and its two largest parts, as a real game has.
+  const wpa = {
+    rows: f.answer.players.map((p, i) => ({
+      team_id: p.side === "own" ? f.answer.meta.team : -1, player_id: Number(p.player_key), line: "player",
+      wpa: 0.385 - i * 0.03, kind1: "assist", wpa1: 0.161, kind2: "opponent turnover", wpa2: 0.052,
+    })),
+    meta: { version: "golden", league: f.league, game: f.answer.meta.game },
+  };
   await page.route("**/api/v1/**", (r) =>
     r.fulfill({
       json: new URL(r.request().url()).pathname.endsWith("/version")
         ? { leagues: [{ league: f.league, version: "golden" }] }
-        : f.answer,
+        : withWpa && r.request().url().includes("/gameflow/wpa")
+          ? wpa
+          : wpaOr(r, f.answer),
     }),
   );
+  // Wait for the WPA read too: its view buttons stay or go, which moves the page.
+  const read = page.waitForResponse((r) => r.url().includes("/gameflow/wpa"));
   await page.goto(f.url);
+  await read;
+  await expect(page.getByRole("button", { name: "Win % added", exact: true })).toHaveCount(withWpa ? 1 : 0);
   return f;
 };
 /** A lineup row reads "+/- +6 (20–14)": raw points beside the +/-, which
@@ -492,10 +513,11 @@ test("Gameflow run edges are drawn over the bars", async ({ page }, info) => {
   if (info.project.name === "desktop") expect(edges).toBe(2 * bands);
   else expect(edges).toBe(2);
 });
-test("Together comes first and every card fits without scrolling", async ({
+for (const withWpa of [false, true])
+test(`Together comes first and every card fits without scrolling${withWpa ? ", with win % added" : ""}`, async ({
   page,
 }, info) => {
-  const { answer } = await routeFixture(page, 673);
+  const { answer } = await routeFixture(page, 673, withWpa);
   const row = (label: string) =>
     page
       .locator("svg.ibpl-ribbon")
@@ -718,7 +740,7 @@ test("Gameflow draws no run in a game without one", async ({ page }) => {
     r.fulfill({
       json: new URL(r.request().url()).pathname.endsWith("/version")
         ? { leagues: [{ league: f.league, version: "golden" }] }
-        : { ...f.answer, runs: [] },
+        : wpaOr(r, { ...f.answer, runs: [] }),
     }),
   );
   await page.goto(f.url);
@@ -732,8 +754,8 @@ test("Gameflow errors can be retried", async ({ page }) => {
   const { answer, url } = loadGameflow("il_regular.json");
   let failed = true;
   await page.route("**/api/v1/**", (r) =>
-    !new URL(r.request().url()).pathname.endsWith("/gameflow")
-      ? r.fulfill({ json: { leagues: [] } })
+    !new URL(r.request().url()).pathname.endsWith("/gameflow/base")
+      ? r.fulfill({ json: wpaOr(r, { leagues: [] }) })
       : failed
         ? r.fulfill({
             status: 503,
@@ -750,6 +772,42 @@ test("Gameflow errors can be retried", async ({ page }) => {
   await expect(page.locator("svg.ibpl-ribbon").first()).toBeVisible();
 });
 
+test("Win % added: the chart never waits for it, and a failed read can be retried", async ({ page }) => {
+  const { g, answer, url } = loadGameflow("il_regular.json"),
+    p = answer.players[0],
+    errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  let calls = 0;
+  await page.route("**/api/v1/**", async (r) => {
+    const path = new URL(r.request().url()).pathname;
+    if (path.endsWith("/version")) return r.fulfill({ json: { leagues: [] } });
+    if (!path.endsWith("/gameflow/wpa")) return r.fulfill({ json: answer });
+    if (++calls === 1) {
+      await held;
+      return r.fulfill({ status: 504, json: { error: "Request deadline exceeded" } });
+    }
+    return r.fulfill({
+      json: {
+        rows: [{ team_id: p.side === "own" ? answer.meta.team : -1, player_id: Number(p.player_key), line: "player", wpa: 0.25, kind1: "steal", wpa1: 0.25, kind2: null, wpa2: null }],
+        meta: { version: "golden", league: g.case.league, game: answer.meta.game },
+      },
+    });
+  });
+  await page.goto(url);
+  await expect(page.locator("svg.ibpl-ribbon").first()).toBeVisible();
+  await page.getByRole("button", { name: "Win % added", exact: true }).click();
+  await expect(page.getByText("Loading win % added…")).toBeVisible();
+  release();
+  const alert = page.getByRole("alert").filter({ hasText: "Request deadline exceeded" });
+  await expect(alert).toBeVisible();
+  await alert.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(page.locator(".gf-wpa-row")).toHaveCount(1);
+  await expect(page.locator(".gf-wpa-row")).toContainText("+25.0");
+  expect(errors).toEqual([]);
+});
+
 test("Each team is drawn in its club colour", async ({ page }) => {
   // Fixture 673 is Maccabi Tel-Aviv (own) v Hapoel Tel-Aviv, with the
   // colours stored on their catalogue rows.
@@ -760,7 +818,7 @@ test("Each team is drawn in its club colour", async ({ page }) => {
     r.fulfill({
       json: new URL(r.request().url()).pathname.endsWith("/version")
         ? { leagues: [{ league: f.league, version: "golden" }] }
-        : { ...f.answer, meta: { ...f.answer.meta, ownIdentity, oppIdentity } },
+        : wpaOr(r, { ...f.answer, meta: { ...f.answer.meta, ownIdentity, oppIdentity } }),
     }),
   );
   await page.goto(f.url);

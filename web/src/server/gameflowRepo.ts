@@ -1,8 +1,9 @@
 import "server-only";
 import type { League, Row } from "../rules/gameLogs";
 import { ribbonModel, type RawRibbon } from "../rules/gameflow";
-import { applyWpa, gameflowSummary, type RawPlayerWpa } from "../rules/gameflowSummary";
+import { applyWpa, gameflowSummary } from "../rules/gameflowSummary";
 import sql from "../data/gameflowSql.json";
+import { logEvent } from "../lib/logEvent";
 import { Deadline, withSnapshot } from "./db";
 import { ParamError } from "./api";
 import { readVersion } from "./gameLogsRepo";
@@ -148,15 +149,24 @@ export function gameflowWpaAnswer(league: League, s: URLSearchParams) {
   return wpaCache.get(league, `${league}:${game}`, () => readWpa(league, game));
 }
 
-/** The whole Gameflow, WPA included, for the API and the chat: both reads at once, merged
- *  by the same applyWpa() the page uses. */
+/** The whole Gameflow, WPA included, for the API and the chat: both reads at
+ *  once, merged by the same applyWpa() the page uses. */
 export async function gameflowAnswer(league: League, s: URLSearchParams): Promise<GameflowPayload> {
   const { team } = parseGameflow(s);
-  const [base, wpa] = await Promise.all([gameflowBaseAnswer(league, s), gameflowWpaAnswer(league, s)]);
-  return withWpa(base, wpa.rows, team);
+  const [base, wpa] = await Promise.allSettled([gameflowBaseAnswer(league, s), gameflowWpaAnswer(league, s)]);
+  if (base.status === "rejected") throw base.reason;
+  return withSettledWpa(base.value, wpa, team);
 }
 
-/** A base Gameflow with player_wpa()'s rows merged in. */
-export function withWpa(base: GameflowPayload, rows: RawPlayerWpa[], team: number): GameflowPayload {
-  return { ...base, ...applyWpa(base.players, rows, team) };
+/** A base Gameflow with player_wpa()'s rows merged in. When only the WPA read
+ *  failed the Gameflow still answers, without WPA and with no data version, so
+ *  neither the CDN nor the browser keeps it. */
+export function withSettledWpa(
+  base: GameflowPayload,
+  wpa: PromiseSettledResult<GameflowWpaPayload>,
+  team: number,
+): GameflowPayload {
+  if (wpa.status === "fulfilled") return { ...base, ...applyWpa(base.players, wpa.value.rows, team) };
+  logEvent("player_wpa_unavailable", { league: base.meta.league, code: (wpa.reason as { code?: string }).code }, "warn");
+  return { ...base, meta: { ...base.meta, version: "unknown" } };
 }

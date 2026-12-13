@@ -48,9 +48,9 @@ describe("readPlayerWpa", () => {
     expect(seen[2]).toContain('basketball_test.player_wpa($1::text, $2::int4) ["il",466]');
     expect(seen[3]).toBe("ROLLBACK TO SAVEPOINT player_wpa");
   });
-  it("returns no rows on a SQL error without failing the page", async () => {
-    const { q, seen } = fake(Object.assign(new Error("function does not exist"), { code: "42883" }));
-    expect(await readPlayerWpa(q, "euro", 1147)).toEqual([]);
+  it("fails on a SQL error or a timeout: an empty list means the game has no WPA, and is cached", async () => {
+    const { q, seen } = fake(Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014" }));
+    await expect(readPlayerWpa(q, "euro", 1147)).rejects.toMatchObject({ code: "57014" });
     expect(seen.at(-1)).toBe("ROLLBACK TO SAVEPOINT player_wpa");
   });
   it("still fails the request when its deadline has passed", async () => {

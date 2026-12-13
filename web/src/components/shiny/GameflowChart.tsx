@@ -28,7 +28,8 @@ import {
   type Window,
 } from "@/rules/gameflow";
 import geometry from "@/data/gameflowLayout.json";
-import { byWpa, wpaText } from "./GameflowWpa";
+import { byWpa } from "./GameflowWpa";
+import { wpaText } from "../../rules/gameflowWpa";
 import { winLabels } from "@/rules/gameflowWinProb";
 import { claimSideways, tickerClass, tickerPlace, type TickerPlace } from "./gameflowTicker";
 import type { BarWindow } from "@/rules/gameflowSelection";

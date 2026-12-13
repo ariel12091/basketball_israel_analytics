@@ -1,5 +1,6 @@
 "use client";
-import { TopPlayerLine, WpaRanking, wpaText, wpaWhy } from "./GameflowWpa";
+import { TopPlayerLine, WpaRanking } from "./GameflowWpa";
+import { wpaText, wpaWhy } from "../../rules/gameflowWpa";
 import ViewTabs from "./ViewTabs";
 import Image from "next/image";
 import {
@@ -104,6 +105,7 @@ const DETAILS_MARGINS = 12;
 function useChartSpace(
   compact: boolean,
   box: RefObject<HTMLDivElement | null>,
+  viewTabs: boolean,
 ) {
   const [size, setSize] = useState<{ width: number; height: number } | null>(
     null,
@@ -128,15 +130,19 @@ function useChartSpace(
     void document.fonts?.ready.then(measure);
     addEventListener("resize", measure);
     return () => removeEventListener("resize", measure);
-  }, [compact, box]);
+    // The view buttons come and go above the chart with the WPA read.
+  }, [compact, box, viewTabs]);
   return compact ? null : size;
 }
 export function GameflowView({
   data,
   compact,
+  viewTabs = false,
 }: {
   data: GameflowPayload;
   compact: boolean;
+  /** The view buttons are shown above the chart. */
+  viewTabs?: boolean;
 }) {
   const [selection, dispatch] = useReducer(selectionReducer, EMPTY_SELECTION),
     { selected, active, hover, focus, preview, run } = selection,
@@ -197,7 +203,7 @@ export function GameflowView({
   const detail = useRef<HTMLElement>(null),
     chartBox = useRef<HTMLDivElement>(null),
     lineupsBox = useRef<HTMLDivElement>(null),
-    space =useChartSpace(compact, chartBox),
+    space =useChartSpace(compact, chartBox, viewTabs),
     // The click that opened the chart leaves the pointer resting on a bar. That
     // is not a hover: acting on it would cover the first look with a tooltip.
     pointerMoved = useRef(false),
@@ -1386,7 +1392,11 @@ function StintStats({ d }: { d: CardStats }) {
         ))}
       {d.wpa && (
         <div className="gf-stint-wpa">
-          <dt>Win % added</dt>
+          {/* Several cards: the short name, on the numbers' line (web.css). */}
+          <dt>
+            <span className="is-long">Win % added</span>
+            <span className="is-short">WPA</span>
+          </dt>
           <dd>
             {d.wpa.value}
             {d.wpa.why && <span className="gf-stint-wpa-why"> · {d.wpa.why}</span>}
@@ -1839,7 +1849,7 @@ export function GameflowSurface({
   // The game's views (user 2026-12-11): the chart, and Win % added when the
   // game has player WPA. Not in the URL: the page opens on the chart.
   const [view, setView] = useState(GAME_VIEWS[0]),
-    hasWpa = (!!data?.topPlayer || wpaPending) && !!data?.lanes.length;
+    hasWpa = (!!data?.topPlayer || wpaPending || !!wpa.error) && !!data?.lanes.length;
   const content = loading ? (
     <p role="status">Loading gameflow…</p>
   ) : error ? (
@@ -1851,8 +1861,21 @@ export function GameflowSurface({
     </div>
   ) : !data?.lanes.length ? (
     <p>{labels.empty}</p>
+  ) : hasWpa && view === GAME_VIEWS[1] ? (
+    data.topPlayer ? (
+      <WpaRanking data={data} />
+    ) : wpa.error ? (
+      <div role="alert">
+        {wpa.error}{" "}
+        <button type="button" className="btn btn-default" onClick={wpa.retry}>
+          Retry
+        </button>
+      </div>
+    ) : (
+      <p role="status">Loading win % added…</p>
+    )
   ) : (
-    <GameflowView data={data} compact={narrow} />
+    <GameflowView data={data} compact={narrow} viewTabs={hasWpa} />
   );
   // Always in the page, never a dialog (user 2026-10-28): the opener shows
   // it in place of its own content, with a Back bar on top.
@@ -1916,15 +1939,11 @@ export function GameflowSurface({
           {data?.meta.gameDate && (
             <span className="gf-title-date">{gameDateLabel(data.meta.gameDate)}</span>
           )}
-          {data && <TopPlayerLine data={data} />}
+          {data && <TopPlayerLine data={data} pending={wpaPending} />}
         </div>
       </div>
       {hasWpa && <ViewTabs views={GAME_VIEWS} view={view} onView={setView} />}
-      <div className="ibpl-ribbon-inline-result">
-        {hasWpa && view === GAME_VIEWS[1] ? (
-          data?.topPlayer ? <WpaRanking data={data} /> : <p role="status">Loading win % added…</p>
-        ) : content}
-      </div>
+      <div className="ibpl-ribbon-inline-result">{content}</div>
     </section>
   );
 }

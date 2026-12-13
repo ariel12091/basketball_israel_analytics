@@ -80,12 +80,16 @@ $function$;
 
 -- Part D: EuroLeague play-by-play in the shape player_wpa_plays() reads, so
 -- the credit rules have one body for both leagues (rule 7). The provider has
--- no parent ids, so partners are paired by position: a steal to the turnover
--- before it, a block to the shot before it, a foul drawn (RV) to the foul of
--- its parent type at the same second (it is logged before or after it), a free
+-- no parent ids, so partners are paired by position: a steal to the nearest
+-- turnover, and a block to the nearest missed shot, of the team that lost the
+-- ball or shot (its row names that team as the offence), in the same period, at
+-- most 3 events before or after (about one block in ten is logged before its
+-- shot); a foul drawn (RV) to the nearest foul, at most 3 events away; a free
 -- throw to the foul or made shot its trip hangs off, an assist (AS) to the made
 -- basket logged just before it (an assist after a made free throw belongs to a
--- trip and pairs with nothing). Granted to app_readonly
+-- trip and pairs with nothing). 2025-26 writes a technical CMT and an
+-- unsportsmanlike CMU, 2026-27 CMT1/CMT2 and CMU_DI/CMU_FL: the same fouls
+-- (euroleague/src/euroleague_possessions/parser.py). Granted to app_readonly
 -- (sql/security/enable_readonly_rls.sql); player_wpa_plays() runs as the caller.
 CREATE OR REPLACE VIEW euroleague.wpa_actions_v AS
 WITH base AS NOT MATERIALIZED (
@@ -100,12 +104,16 @@ WITH base AS NOT MATERIALIZED (
 -- (n_) row of each type a partner or a free throw can hang off.
 near AS NOT MATERIALIZED (
   SELECT b.*,
-         max(b.o) FILTER (WHERE b.play_type = 'TO') OVER pre AS p_to,
-         max(b.o) FILTER (WHERE b.play_type IN ('2FGA', '3FGA')) OVER pre AS p_miss,
+         max(b.o) FILTER (WHERE b.play_type = 'TO') OVER team_pre AS p_to,
+         min(b.o) FILTER (WHERE b.play_type = 'TO') OVER team_post AS n_to,
+         max(b.o) FILTER (WHERE b.play_type IN ('2FGA', '3FGA')) OVER team_pre AS p_miss,
+         min(b.o) FILTER (WHERE b.play_type IN ('2FGA', '3FGA')) OVER team_post AS n_miss,
          max(b.o) FILTER (WHERE b.play_type = '2FGM') OVER pre AS p_2fgm,
          max(b.o) FILTER (WHERE b.play_type = '3FGM') OVER pre AS p_3fgm,
          max(b.o) FILTER (WHERE b.play_type = 'CM') OVER pre AS p_cm,
          max(b.o) FILTER (WHERE b.play_type = 'OF') OVER pre AS p_of,
+         max(b.o) FILTER (WHERE b.play_type = 'CMT') OVER pre AS p_cmt,
+         max(b.o) FILTER (WHERE b.play_type = 'CMU') OVER pre AS p_cmu,
          max(b.o) FILTER (WHERE b.play_type = 'CMT1') OVER pre AS p_cmt1,
          max(b.o) FILTER (WHERE b.play_type = 'CMT2') OVER pre AS p_cmt2,
          max(b.o) FILTER (WHERE b.play_type = 'CMTI') OVER pre AS p_cmti,
@@ -116,22 +124,29 @@ near AS NOT MATERIALIZED (
          max(b.o) FILTER (WHERE b.play_type = 'C') OVER pre AS p_c,
          min(b.o) FILTER (WHERE b.play_type = 'CM') OVER post AS n_cm,
          min(b.o) FILTER (WHERE b.play_type = 'OF') OVER post AS n_of,
-         max(b.o) FILTER (WHERE b.play_type IN ('CM', 'OF', 'CMT1', 'CMT2', 'CMTI', 'CMU_DI', 'CMU_FL', 'CMD')) OVER pre AS p_foul,
-         min(b.o) FILTER (WHERE b.play_type IN ('CM', 'OF', 'CMT1', 'CMT2', 'CMTI', 'CMU_DI', 'CMU_FL', 'CMD')) OVER post AS n_foul,
+         max(b.o) FILTER (WHERE b.play_type IN ('CM', 'OF', 'CMT', 'CMT1', 'CMT2', 'CMTI', 'CMU', 'CMU_DI', 'CMU_FL', 'CMD')) OVER pre AS p_foul,
+         min(b.o) FILTER (WHERE b.play_type IN ('CM', 'OF', 'CMT', 'CMT1', 'CMT2', 'CMTI', 'CMU', 'CMU_DI', 'CMU_FL', 'CMD')) OVER post AS n_foul,
          lag(b.o) OVER (PARTITION BY b.game_id ORDER BY b.o) AS prev_o,
          lag(b.play_type) OVER (PARTITION BY b.game_id ORDER BY b.o) AS prev_type
     FROM base b
   WINDOW pre AS (PARTITION BY b.game_id ORDER BY b.o ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),
-         post AS (PARTITION BY b.game_id ORDER BY b.o ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING)
+         post AS (PARTITION BY b.game_id ORDER BY b.o ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING),
+         -- the rows of one team's offence in one period
+         team_pre AS (PARTITION BY b.game_id, b.team_id, b.period ORDER BY b.o ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),
+         team_post AS (PARTITION BY b.game_id, b.team_id, b.period ORDER BY b.o ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING)
 ), linked AS NOT MATERIALIZED (
   SELECT n.game_id, n.o, n.team_id, n.action_player_id, n.play_type, n.period, n.el,
          CASE
-           WHEN n.play_type = 'ST' THEN n.p_to
-           WHEN n.play_type = 'FV' THEN n.p_miss
+           WHEN n.play_type IN ('ST', 'FV') THEN (
+             SELECT x.o FROM (VALUES (CASE n.play_type WHEN 'ST' THEN n.p_to ELSE n.p_miss END),
+                                     (CASE n.play_type WHEN 'ST' THEN n.n_to ELSE n.n_miss END)) x(o)
+              WHERE x.o IS NOT NULL AND abs(x.o - n.o) <= 3
+              ORDER BY abs(x.o - n.o), x.o LIMIT 1)
            WHEN n.play_type = 'AS' AND n.prev_type IN ('2FGM', '3FGM') THEN n.prev_o
            WHEN n.play_type IN ('FTA', 'FTM') THEN
              CASE n.parent_play_type
                WHEN '2FGM' THEN n.p_2fgm WHEN '3FGM' THEN n.p_3fgm WHEN 'CM' THEN n.p_cm WHEN 'OF' THEN n.p_of
+               WHEN 'CMT' THEN n.p_cmt WHEN 'CMU' THEN n.p_cmu
                WHEN 'CMT1' THEN n.p_cmt1 WHEN 'CMT2' THEN n.p_cmt2 WHEN 'CMTI' THEN n.p_cmti
                WHEN 'CMU_DI' THEN n.p_cmu_di WHEN 'CMU_FL' THEN n.p_cmu_fl WHEN 'CMD' THEN n.p_cmd
                WHEN 'B' THEN n.p_b WHEN 'C' THEN n.p_c END
@@ -155,12 +170,12 @@ SELECT l.game_id, l.o AS id, l.pid, l.period AS per,
             WHEN l.play_type = 'FV' THEN 'block'
             WHEN l.play_type = 'RV' THEN 'foul-drawn'
             WHEN l.play_type = 'AS' THEN 'assist'
-            WHEN l.play_type IN ('CM', 'OF', 'CMT1', 'CMT2', 'CMTI', 'CMU_DI', 'CMU_FL', 'CMD', 'B', 'C') THEN 'foul'
+            WHEN l.play_type IN ('CM', 'OF', 'CMT', 'CMT1', 'CMT2', 'CMTI', 'CMU', 'CMU_DI', 'CMU_FL', 'CMD', 'B', 'C') THEN 'foul'
             ELSE l.play_type END AS type,
        CASE WHEN l.play_type = 'D' THEN 'defensive' WHEN l.play_type = 'O' THEN 'offensive'
             WHEN l.play_type = 'CM' THEN 'personal' WHEN l.play_type = 'OF' THEN 'offensive'
-            WHEN l.play_type IN ('CMT1', 'CMT2', 'CMTI', 'B', 'C') THEN 'technical'
-            WHEN l.play_type IN ('CMU_DI', 'CMU_FL') THEN 'unsportsmanlike'
+            WHEN l.play_type IN ('CMT', 'CMT1', 'CMT2', 'CMTI', 'B', 'C') THEN 'technical'
+            WHEN l.play_type IN ('CMU', 'CMU_DI', 'CMU_FL') THEN 'unsportsmanlike'
             WHEN l.play_type = 'CMD' THEN 'disqualifying' END AS ptype,
        CASE WHEN l.play_type IN ('2FGM', '3FGM', 'FTM') THEN 'made'
             WHEN l.play_type IN ('2FGA', '3FGA') AND blk.pid IS NOT NULL THEN 'blocked'
@@ -190,11 +205,15 @@ GRANT SELECT ON euroleague.wpa_actions_v, euroleague.wpa_floor_v TO app_readonly
 -- league offensive-rebound rate R_FG = 6654/21381 after a missed or blocked
 -- shot and R_FT = 156/1172 after a missed last free throw. At or after the end
 -- of a period (seconds <= 0) the value is the result: 1, 0, or 0.5 if level.
+-- The free throws of a technical foul leave the ball where it was, and those of
+-- an unsportsmanlike or disqualifying foul give it to the shooting team, made or
+-- missed (contract, Possession: the shooting team keeps the ball).
 --
 -- Each play (shot, free throw, rebound, turnover, foul) swings the value; the
 -- swing goes to its player, from that player's team's side, and the mirror
 -- swing to the other side: to the partner when the play has one (a steal for
--- a turnover, a block for a shot, the fouled player for a foul), otherwise in
+-- a turnover, a block for a shot, the fouled player for a foul; always a player
+-- of the other team), otherwise in
 -- five equal shares to the other team's credited lineup on that play
 -- (`shares` below), otherwise to that team's line. An assisted made shot keeps
 -- two thirds of its swing for the scorer and gives a third to the passer
@@ -289,8 +308,9 @@ AS $function$
   -- The partner of a play: the first steal of a turnover, block of a shot,
   -- player fouled of a foul.
   partner AS (
-    SELECT DISTINCT ON (a.pid, a.type) a.pid, a.type, a.player
+    SELECT DISTINCT ON (a.pid, a.type) a.pid, a.type, a.player, r.tid
       FROM act a
+      JOIN roster r ON r.player = a.player
      WHERE a.type IN ('steal', 'block', 'foul-drawn') AND a.player IS NOT NULL
      ORDER BY a.pid, a.type, a.id
   ),
@@ -304,6 +324,19 @@ AS $function$
   ),
   ft_last AS (
     SELECT a.pid, max(a.id) AS last_id FROM act a WHERE a.type = 'freeThrow' GROUP BY a.pid
+  ),
+  -- Fouls whose free throws keep the ball (SPECIAL_FOUL_WORDS,
+  -- etl/possession_rules.R), by the id a free throw can hang off: the foul, or
+  -- the made shot an unsportsmanlike foul belongs to.
+  special_foul AS (
+    SELECT x.ft_pid, bool_and(x.technical) AS technical
+      FROM (SELECT a.id AS ft_pid, a.ptype ~* 'technical' AS technical
+              FROM act a WHERE a.type = 'foul' AND a.ptype ~* 'technical|unsportsmanlike|disqualif'
+            UNION ALL
+            SELECT a.pid, FALSE
+              FROM act a JOIN act s ON s.id = a.pid AND s.type = 'shot'
+             WHERE a.type = 'foul' AND a.ptype ~* 'unsportsmanlike|disqualif') x
+     GROUP BY x.ft_pid
   ),
   -- The plays, in the order the spike walks them: by parent (or own id), then id.
   plays AS (
@@ -324,15 +357,17 @@ AS $function$
                   CASE WHEN EXISTS (SELECT 1 FROM plays z WHERE z.pkey = p.pkey AND z.id > p.id
                                       AND z.type IN ('foul', 'freeThrow')) THEN 1 ELSE -1 END
                 WHEN p.type = 'shot' THEN 1
+                WHEN p.type = 'freeThrow' AND sf.technical THEN NULL
+                WHEN p.type = 'freeThrow' AND sf.ft_pid IS NOT NULL THEN 1
                 WHEN p.type = 'freeThrow' THEN
                   CASE WHEN p.id <> fl.last_id THEN 1 WHEN p.made = 'made' THEN -1 ELSE 1 END
                 WHEN p.type = 'rebound' THEN CASE WHEN p.ptype = 'offensive' THEN 1 ELSE -1 END
                 WHEN p.type = 'turnover' THEN -1
                 WHEN p.type = 'foul' AND pd.player IS NOT NULL THEN
-                  CASE WHEN rd.tid = p.off_id THEN 1 WHEN rd.tid IS NOT NULL THEN -1 END
+                  CASE WHEN pd.tid = p.off_id THEN 1 ELSE -1 END
            END AS ball_rel,  -- relative to the offence
            CASE WHEN p.type = 'shot' AND p.made <> 'made' THEN 6654.0 / 21381
-                WHEN p.type = 'freeThrow' AND p.id = fl.last_id AND p.made <> 'made' THEN 156.0 / 1172
+                WHEN p.type = 'freeThrow' AND p.id = fl.last_id AND p.made <> 'made' AND sf.ft_pid IS NULL THEN 156.0 / 1172
            END AS loose_rate,
            CASE WHEN p.type = 'rebound' THEN CASE WHEN p.ptype = 'offensive' THEN 1 ELSE -1 END
                 WHEN ra.tid IS NULL THEN 1
@@ -351,10 +386,13 @@ AS $function$
      CROSS JOIN game g
       LEFT JOIN ft_last fl ON fl.pid = p.pid
       LEFT JOIN roster ra ON ra.player = p.player
+      LEFT JOIN special_foul sf ON sf.ft_pid = p.pid AND p.type = 'freeThrow'
       LEFT JOIN partner ps ON ps.pid = p.id AND ps.type = 'steal' AND p.type = 'turnover'
+                          AND ps.tid <> coalesce(ra.tid, p.off_id)
       LEFT JOIN partner pb ON pb.pid = p.id AND pb.type = 'block' AND p.type = 'shot'
+                          AND pb.tid <> coalesce(ra.tid, p.off_id)
       LEFT JOIN partner pd ON pd.pid = p.id AND pd.type = 'foul-drawn' AND p.type = 'foul'
-      LEFT JOIN roster rd ON rd.player = pd.player
+                          AND pd.tid IS DISTINCT FROM ra.tid
       LEFT JOIN assister pa ON pa.pid = p.id AND p.type = 'shot' AND p.made = 'made'
       LEFT JOIN roster rp ON rp.player = pa.player
   ),

@@ -54,6 +54,13 @@ win_rows <- function(lg, games) q(
 #   9. assists: every assisted made shot gives its passer (a teammate, not the
 #      scorer) half the scorer's credit (1/3 against 2/3), and at least 40% of
 #      made shots carry an assist (Israeli 2026-27: 55%).
+#  10. every player credited is on the roster of the team credited, and a made
+#      free throw of a technical, unsportsmanlike or disqualifying foul never
+#      costs its shooter (the shooting team keeps the ball).
+# Gate 8 (EuroLeague partners, paired by position): at least 95% of steals and
+# blocks pair, every free throw's foul is recognised (under 0.5% unpaired), and
+# the blocked shot's shooter is the player the provider's own "shot blocked" row
+# (AG) names next to the block, at least 99% of the time.
 full_scope <- identical(Sys.getenv("WPA_SCOPE", ""), "full")
 plays_of <- function(lg, g) q("SELECT * FROM basketball_test.player_wpa_plays($1::text, $2::int4)", list(lg, g))
 season_games <- function(lg) {
@@ -114,7 +121,25 @@ assist_split <- function(cr) {
   }, logical(1)))
   c(assists = nrow(a), made = length(unique(made$seq)), bad = bad)
 }
+# Gate 10 on one game's credits: players credited to a team they do not play
+# for, and made special-foul free throws (ids `special`) that cost the shooter.
+stray_credits <- function(lg, g, cr) {
+  ro <- if (lg == "il") q("SELECT DISTINCT team_id, player_id FROM basketball_test.lineups_lookup WHERE game_id = $1", list(g))
+        else q("SELECT DISTINCT team_id, player_id::int AS player_id FROM euroleague.full_rosters WHERE game_id = $1", list(g))
+  pl <- cr[!is.na(cr$player_id), ]
+  sum(!paste(pl$team_id, pl$player_id) %in% paste(ro$team_id, ro$player_id))
+}
+special_fts <- function(lg, g) {
+  if (lg == "il") q("SELECT DISTINCT f.id::bigint AS id FROM basketball_test.df_pts_poss_lineups_longer_mv f
+                       JOIN basketball_test.df_pts_poss_lineups_longer_mv p ON p.game_id = f.game_id AND p.id = f.parent_action_id
+                      WHERE f.game_id = $1 AND f.type = 'freeThrow' AND p.type = 'foul'
+                        AND p.parameters_type ~* 'technical|unsportsmanlike|disqualif'", list(g))$id
+  else q("WITH w AS MATERIALIZED (SELECT id, pid, type, ptype FROM euroleague.wpa_actions_v WHERE game_id = $1)
+          SELECT f.id FROM w f JOIN w p ON p.id = f.pid
+           WHERE f.type = 'freeThrow' AND p.type = 'foul' AND p.ptype IN ('technical', 'unsportsmanlike', 'disqualifying')", list(g))$id
+}
 check_games <- function(lg, gs, label) {
+  stray <- 0; ft_n <- 0; ft_neg <- 0
   bad_sum <- 0; bad_pair <- 0; agree <- list(); t0 <- Sys.time(); ast <- c(assists = 0, made = 0, bad = 0)
   for (i in seq_len(nrow(gs))) {
     g <- gs$game_id[i]; cr <- plays_of(lg, g); if (!nrow(cr)) next
@@ -125,6 +150,9 @@ check_games <- function(lg, gs, label) {
     pair <- tapply(cr$wpa, cr$seq, sum)
     if (any(abs(pair) > 1e-12)) bad_pair <- bad_pair + 1
     ast <- ast + assist_split(cr)
+    stray <- stray + stray_credits(lg, g, cr)
+    sf <- cr[cr$action_id %in% special_fts(lg, g) & cr$line == "player" & cr$kind == "free throw made", ]
+    ft_n <- ft_n + nrow(sf); ft_neg <- ft_neg + sum(sf$wpa < -1e-12)
     a <- walk_at_possessions(lg, g, cr, gs$home_id[i]); a$game_id <- g; agree[[length(agree) + 1]] <- a
   }
   a <- do.call(rbind, agree); a <- a[!is.nan(a$walk), ]; off <- is.na(a$walk) | abs(a$walk - a$sql) > 1e-9
@@ -134,7 +162,8 @@ check_games <- function(lg, gs, label) {
   cat(sprintf("gate 9 %-4s: %d assists on %d made shots (%.1f%%), %d not split 1:2
 ",
               lg, ast[["assists"]], ast[["made"]], 100 * ast[["assists"]] / max(1, ast[["made"]]), ast[["bad"]]))
-  list(bad_sum = bad_sum, bad_pair = bad_pair, off_share = mean(off), games = gs, ast = ast)
+  cat(sprintf("gate 10 %-4s: %d credits to a player not on that team, %d made special-foul free throws, %d cost the shooter\n", lg, stray, ft_n, ft_neg))
+  list(stray = stray, ft_n = ft_n, ft_neg = ft_neg, bad_sum = bad_sum, bad_pair = bad_pair, off_share = mean(off), games = gs, ast = ast)
 }
 wpa_gates <- function(leagues = strsplit(Sys.getenv("WPA_LEAGUES", "il,euro"), ",")[[1]]) {
   for (lg in leagues) {
@@ -145,7 +174,16 @@ wpa_gates <- function(leagues = strsplit(Sys.getenv("WPA_LEAGUES", "il,euro"), "
                         WHERE game_id IN (%s) AND type IN ('steal', 'block', 'foul-drawn', 'freeThrow') GROUP BY type",
                       paste(gs$game_id, collapse = ",")))
       lk$share <- round(lk$linked / lk$n, 4); cat("gate 8 euro partner pairing:\n"); print(lk)
-      if (lk$share[lk$type == "steal"] < 0.95) stop("euro: under 95% of steals pair with a turnover")
+      if (any(lk$share[lk$type %in% c("steal", "block")] < 0.95)) stop("euro: under 95% of steals or blocks pair")
+      if (lk$share[lk$type == "freeThrow"] < 0.995) stop("euro: over 0.5% of free throws have no foul or basket")
+      ag <- q(sprintf("WITH w AS MATERIALIZED (SELECT * FROM euroleague.wpa_actions_v WHERE game_id IN (%s))
+                       SELECT count(*) AS n, count(*) FILTER (WHERE s.player = a.player) AS same
+                         FROM w b JOIN w s ON s.game_id = b.game_id AND s.id = b.pid
+                        CROSS JOIN LATERAL (SELECT x.player FROM w x WHERE x.game_id = b.game_id AND x.type = 'AG'
+                                             AND x.id BETWEEN b.id - 3 AND b.id + 3 ORDER BY abs(x.id - b.id), x.id LIMIT 1) a
+                        WHERE b.type = 'block'", paste(gs$game_id, collapse = ",")))
+      cat(sprintf("gate 8 euro: %d of %d paired blocks name the shooter the AG row names (%.2f%%)\n", ag$same, ag$n, 100 * ag$same / ag$n))
+      if (ag$n == 0 || ag$same / ag$n < 0.99) stop("euro: blocks are paired with the wrong shot")
     }
     r <- check_games(lg, gs, "gates 2-4")
     if (r$bad_pair) stop(lg, ": a play's two sides do not cancel")
@@ -154,6 +192,8 @@ wpa_gates <- function(leagues = strsplit(Sys.getenv("WPA_LEAGUES", "il,euro"), "
     if (r$bad_sum > 14) stop(lg, ": ", r$bad_sum, " games do not sum to their result")
     if (r$ast[["bad"]] > 0) stop(lg, ": ", r$ast[["bad"]], " assisted shots are not split a third to the passer")
     if (r$ast[["assists"]] < 0.4 * r$ast[["made"]]) stop(lg, ": under 40% of made shots carry an assist")
+    if (r$stray > 0) stop(lg, ": ", r$stray, " credits to a player who is not on that team")
+    if (r$ft_n == 0 || r$ft_neg > 0) stop(lg, ": ", r$ft_neg, " of ", r$ft_n, " made special-foul free throws cost the shooter")
     # Gate 6: the latest overtime game
     ot <- if (lg == "il") q("SELECT max(game_id) AS g FROM basketball_test.df_pts_poss_lineups_longer_mv WHERE quarter = 5")$g
           else q("SELECT max(game_id) AS g FROM euroleague.ribbon_events_v WHERE period = 5")$g
@@ -187,7 +227,14 @@ wpa_gates <- function(leagues = strsplit(Sys.getenv("WPA_LEAGUES", "il,euro"), "
   spike <- tapply(sp$d, sp$who, sum)
   both <- union(names(spike), names(tot))
   cmp <- data.frame(player_id = both, spike = as.numeric(spike[both]), sql = as.numeric(tot[both]))
-  cmp[is.na(cmp)] <- 0; cmp$diff <- cmp$sql - cmp$spike
+  cmp[is.na(cmp)] <- 0
+  # The spike gave the ball away after every last free throw. Here player 1073's
+  # made flagrant-foul free throw (action 4660583, 3rd quarter) keeps it, so his
+  # value rises and that of the next play, 1082's missed three (4660586), falls
+  # (2026-12-13; traced play by play, every other player unchanged).
+  keeps_ball <- c("1073" = 0.039008, "1082" = -0.039109)
+  i <- match(names(keeps_ball), cmp$player_id); cmp$spike[i] <- cmp$spike[i] + keeps_ball
+  cmp$diff <- cmp$sql - cmp$spike
   cat(sprintf("gate 5 game 466: %d players, largest actor+partner difference from the spike %.4f\n", nrow(cmp), max(abs(cmp$diff))))
   if (any(abs(cmp$diff) > 0.001)) { print(cmp[order(-abs(cmp$diff)), ][1:min(8, nrow(cmp)), ]); stop("game 466 player totals differ from the spike") }
   teamline <- tapply(cr$wpa[(is.na(cr$player_id) & cr$line == "team") | grepl("^opponent ", cr$kind)],

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { wpaText, kindText, byWpa, wpaWhy, wpaRanking, unassignedLines } from "./GameflowWpa";
+import { byWpa, wpaRanking, unassignedLines } from "./GameflowWpa";
+import { wpaText, kindText, wpaWhy } from "../../rules/gameflowWpa";
 
 describe("GameflowWpa formatting", () => {
   it("shows a fraction as signed percentage points to one decimal", () => {

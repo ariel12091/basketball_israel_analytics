@@ -108,4 +108,26 @@ for (lg in c("il", "euro")) {
     }
     expect_gt(n, 0L)
   })
+
+  test_that(paste(lg, "player_wpa credits only players of the team credited"), {
+    skip_if(nrow(gs) == 0, "no games in scope")
+    # A steal or block paired with the wrong play lands under the other team,
+    # and the zero-sum check cannot see it (2026-12-13: about 8% of EuroLeague blocks).
+    ids <- paste(gs$game_id, collapse = ",")
+    roster <- if (lg == "il") "SELECT DISTINCT game_id, team_id, player_id FROM basketball_test.lineups_lookup"
+              else "SELECT DISTINCT game_id, team_id, player_id::int AS player_id FROM euroleague.full_rosters"
+    r <- q(sprintf("WITH w AS (SELECT g AS game_id, p.* FROM unnest('{%s}'::int4[]) g
+                                CROSS JOIN LATERAL basketball_test.player_wpa('%s', g) p WHERE p.player_id IS NOT NULL)
+                    SELECT count(*) AS n, count(*) FILTER (WHERE r.player_id IS NULL) AS stray
+                      FROM w LEFT JOIN (%s) r USING (game_id, team_id, player_id)", ids, lg, roster))
+    expect_gt(r$n, 0)
+    expect_equal(r$stray, 0)
+  })
 }
+
+test_that("every EuroLeague foul code is one player_wpa knows", {
+  # The provider renames codes between seasons (CMT -> CMT1/CMT2): an unknown
+  # one passes through the view with its raw name and its free throws lose their foul.
+  r <- q("SELECT DISTINCT type FROM euroleague.wpa_actions_v WHERE type LIKE 'CM%' OR type = 'OF'")
+  expect_equal(r$type, character(0))
+})
