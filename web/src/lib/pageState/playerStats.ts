@@ -27,13 +27,21 @@ export function playerStatsPageOptions(query: Query, rows: Row[]) {
   const mode = (
     PLAYER_MODES.includes(query.view as PlayerMode) ? query.view : "Per Game"
   ) as PlayerMode;
-  // A minimum above every player's games would empty the table.
-  const maxGp = Math.max(1, ...rows.map((r) => Number(r.gp) || 0));
+  // A minimum above every player's games would empty the table. The rows
+  // are league-wide; the ceiling is the selected teams' (as playerDisplay).
+  const teams = list(query.teams).map(Number);
+  const maxGp = Math.max(
+    1,
+    ...rows
+      .filter((r) => !teams.length || teams.includes(Number(r.team_id)))
+      .map((r) => Number(r.gp) || 0),
+  );
   return {
     /** The min_gp stepper's ceiling; playerDisplay ignores it. */
     maxGp,
     mode,
     players: list(query.players),
+    teams,
     minGp: Math.min(maxGp, Math.max(1, Math.trunc(Number(query.min_gp) || 1))),
     showIneligible: query.show_ineligible === "true",
     filters: parseStats(query.stats ?? ""),

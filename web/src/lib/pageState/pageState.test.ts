@@ -51,6 +51,11 @@ describe("playerStatsPageOptions", () => {
     // An empty season (Review Focus 5).
     expect(playerStatsPageOptions({ min_gp: "5" }, []).minGp).toBe(1);
   });
+  it("under a team filter the min_gp ceiling is the selected teams' (rows arrive league-wide)", () => {
+    const o = playerStatsPageOptions({ min_gp: "99", teams: "3" }, rows);
+    expect(o.maxGp).toBe(6);
+    expect(o.minGp).toBe(6);
+  });
   it("reads players, show_ineligible and the stat filters", () => {
     const o = playerStatsPageOptions(
       { players: "2:10,3:12", show_ineligible: "true", stats: '[{"col":"pts","op":"ge","value":10}]' },

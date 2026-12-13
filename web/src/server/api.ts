@@ -118,13 +118,14 @@ export function rawQueryGuard(url: URL) {
  * either). */
 export function handleError(e: unknown): Response {
   const f = failureOf(e);
-  const status = f.reason === "param" ? 400 : f.reason === "timeout" ? 504 : 503;
+  const status =
+    e instanceof ParamError ? e.status : f.reason === "param" ? 400 : f.reason === "timeout" ? 504 : 503;
   logEvent(
     "api_error",
     { ...requestContext(), status, reason: f.reason, code: f.code, name: f.name },
     f.reason === "param" ? "log" : f.reason === "busy" || f.reason === "timeout" ? "warn" : "error",
   );
-  if (e instanceof ParamError) return apiError(400, e.param, e.message);
+  if (e instanceof ParamError) return apiError(e.status, e.param, e.message);
   if (e instanceof BusyError) return apiError(503, null, e.message);
   if (f.reason === "timeout") return apiError(504, null, "Request deadline exceeded");
   return apiError(503, null, "Data temporarily unavailable");
