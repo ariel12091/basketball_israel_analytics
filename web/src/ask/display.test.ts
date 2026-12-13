@@ -273,5 +273,8 @@ describe("cellText equals the page column text", () => {
     expect(g("ortg", { ortg: null })).toBe("–");
     expect(g("secs", { secs: 1604 })).toBe("26:44");
     expect(g("run_score", { run_score: "37-5" })).toBe("37-5");
+    expect(g("wpa", { wpa: 0.385 })).toBe("+38.5");
+    expect(g("wpa", { wpa: null })).toBe("");
+    expect(g("wpa_why", { wpa_why: "assists +16.1" })).toBe("assists +16.1");
   });
 });

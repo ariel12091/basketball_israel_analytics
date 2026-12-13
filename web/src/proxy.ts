@@ -69,6 +69,12 @@ function dashboardReader(pathname: string): string | null {
     );
   if (!match) return null;
   const [, league, name, person] = match;
+  // Gameflow's page reads its chart and its player WPA apart (gameflowRepo.ts):
+  // the chart counts as Gameflow, WPA as its own reader.
+  if (name === "gameflow" && pathname.startsWith("/api/")) {
+    if (person === "base") return `${league}:gameflow`;
+    if (person === "wpa") return `${league}:gameflow-wpa`;
+  }
   // A player's page (/il/players/5) and its answer (/api/v1/il/player/5) are
   // one reader, as a tab page and its API are.
   if (person != null)

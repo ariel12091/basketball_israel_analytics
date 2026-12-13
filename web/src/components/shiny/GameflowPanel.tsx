@@ -1,4 +1,7 @@
 "use client";
+import { TopPlayerLine, WpaRanking } from "./GameflowWpa";
+import { wpaText, wpaWhy } from "../../rules/gameflowWpa";
+import ViewTabs from "./ViewTabs";
 import Image from "next/image";
 import {
   Fragment,
@@ -16,7 +19,7 @@ import {
   type RefObject,
 } from "react";
 import type { League } from "@/rules/gameLogs";
-import type { GameflowPayload } from "@/server/gameflowRepo";
+import type { GameflowPayload, GameflowWpaPayload } from "@/server/gameflowRepo";
 import {
   aggregateSegments,
   clock,
@@ -60,7 +63,7 @@ import {
   windowLabel,
   type Run,
 } from "@/rules/gameflowRuns";
-import type { ExplainedRun } from "@/rules/gameflowSummary";
+import { applyWpa, type ExplainedRun } from "@/rules/gameflowSummary";
 import { paletteVars, type TeamIdentity } from "@/rules/teamColors";
 import {
   EMPTY_SELECTION,
@@ -85,7 +88,11 @@ export function useNarrow() {
   );
 }
 export function gameflowPath(league: League, game: number, team: number) {
-  return `/api/v1/${league}/gameflow?game_id=${game}&team_id=${team}`;
+  return `/api/v1/${league}/gameflow/base?game_id=${game}&team_id=${team}`;
+}
+/** The game's player WPA, its own request (gameflowWpaAnswer). */
+export function gameflowWpaPath(league: League, game: number, team: number) {
+  return `/api/v1/${league}/gameflow/wpa?game_id=${game}&team_id=${team}`;
 }
 /** Room left under the chart: the panel's padding and a little air. */
 const BELOW_CHART = 21;
@@ -98,6 +105,7 @@ const DETAILS_MARGINS = 12;
 function useChartSpace(
   compact: boolean,
   box: RefObject<HTMLDivElement | null>,
+  viewTabs: boolean,
 ) {
   const [size, setSize] = useState<{ width: number; height: number } | null>(
     null,
@@ -122,15 +130,19 @@ function useChartSpace(
     void document.fonts?.ready.then(measure);
     addEventListener("resize", measure);
     return () => removeEventListener("resize", measure);
-  }, [compact, box]);
+    // The view buttons come and go above the chart with the WPA read.
+  }, [compact, box, viewTabs]);
   return compact ? null : size;
 }
 export function GameflowView({
   data,
   compact,
+  viewTabs = false,
 }: {
   data: GameflowPayload;
   compact: boolean;
+  /** The view buttons are shown above the chart. */
+  viewTabs?: boolean;
 }) {
   const [selection, dispatch] = useReducer(selectionReducer, EMPTY_SELECTION),
     { selected, active, hover, focus, preview, run } = selection,
@@ -155,6 +167,9 @@ export function GameflowView({
     [panelOpen, setPanelOpen] = useState(false),
     [panelRuns, setPanelRuns] = useState(false),
     [menuOpen, setMenuOpen] = useState(false),
+    // The WPA column header ranks each team by win % added (user 2026-12-10:
+    // the usual order first, the ranking a click away).
+    [wpaSort, setWpaSort] = useState(false),
     // Wide: the default top lineups fold away under their heading.
     [topOpen, setTopOpen] = useState(true),
     // A swipe across the quarter, and a tap that only closes the run
@@ -188,7 +203,7 @@ export function GameflowView({
   const detail = useRef<HTMLElement>(null),
     chartBox = useRef<HTMLDivElement>(null),
     lineupsBox = useRef<HTMLDivElement>(null),
-    space =useChartSpace(compact, chartBox),
+    space =useChartSpace(compact, chartBox, viewTabs),
     // The click that opened the chart leaves the pointer resting on a bar. That
     // is not a hover: acting on it would cover the first look with a tooltip.
     pointerMoved = useRef(false),
@@ -319,6 +334,8 @@ export function GameflowView({
   const common = {
     data,
     compact,
+    wpaSort,
+    onWpaSort: () => setWpaSort((v) => !v),
     selected,
     highlight,
     onPlayer: (bar: Bar) => toggle(bar),
@@ -874,6 +891,7 @@ const stintLineups = (data: GameflowPayload, w: BarWindow) =>
     ),
   );
 const TIP_WIDTH = 400;
+const GAME_VIEWS = ["Gameflow", "Win % added"];
 const LINEUPS_SHORT = 3;
 /** The default list: each team's most-played lineups (user 2026-11-15). */
 const TOP_LINEUPS = 5;
@@ -1230,6 +1248,11 @@ function stintHoverLine(data: GameflowPayload, window: BarWindow) {
     hint: "Click the bar for its lineups ›",
   };
 }
+/** A player's win % added for their game card, when the game has it. */
+function playerWpa(data: GameflowPayload, key: string) {
+  const p = data.players.find((r) => laneKey(r) === key);
+  return p?.wpa == null ? undefined : { value: wpaText(p.wpa), why: wpaWhy(p.wpaTop) };
+}
 /** A hovered name in one line: the player's whole game -- time on the floor,
  * +/-, points for and against while on it, Net, ORtg and DRtg. Its lineups
  * are a click away (user 2026-11-18). */
@@ -1242,7 +1265,8 @@ function playerHoverLine(data: GameflowPayload, bar: Bar) {
     pa = stints.reduce((s, b) => s + (b.pa ?? 0), 0),
     rtg = data.events.length
       ? stintRatings(data.events, bar.side, [bar.player_key])
-      : null;
+      : null,
+    wpa = playerWpa(data, key);
   return {
     head: bar.player_label,
     stats:
@@ -1250,7 +1274,8 @@ function playerHoverLine(data: GameflowPayload, bar: Bar) {
       (known && stints.length ? ` · ${pf} for, ${pa} against` : "") +
       (rtg
         ? ` · Net ${netLabel(rtg.net)} · ORtg ${ratingLabel(rtg.ortg)} · DRtg ${ratingLabel(rtg.drtg)}`
-        : ""),
+        : "") +
+      (wpa ? ` · Win % added ${wpa.value}${wpa.why ? ` (${wpa.why})` : ""}` : ""),
     hint: "Click the name for their lineups ›",
   };
 }
@@ -1296,6 +1321,8 @@ type CardStats = {
   pa: number | null;
   /** Head to head: the score from both sides, in place of +/- and points. */
   score?: string;
+  /** A player's whole game: win % added and its largest parts (Player WPA). */
+  wpa?: { value: string; why: string };
   /** Credited-lineup ratings (shared_definitions.md, Gameflow stint rating). */
   ratings?: StintRatings;
   /** Head to head over the shared minutes: the +/- and Net once, signed for
@@ -1363,6 +1390,19 @@ function StintStats({ d }: { d: CardStats }) {
             <dd>{row.value(d.ratings!)}</dd>
           </div>
         ))}
+      {d.wpa && (
+        <div className="gf-stint-wpa">
+          {/* Several cards: the short name, on the numbers' line (web.css). */}
+          <dt>
+            <span className="is-long">Win % added</span>
+            <span className="is-short">WPA</span>
+          </dt>
+          <dd>
+            {d.wpa.value}
+            {d.wpa.why && <span className="gf-stint-wpa-why"> · {d.wpa.why}</span>}
+          </dd>
+        </div>
+      )}
     </dl>
   );
 }
@@ -1473,6 +1513,7 @@ function GameflowDetails({
             data.steps,
           ),
           ratings: rate(own[0].side, [key]),
+          wpa: playerWpa(data, key),
         },
       });
     }
@@ -1765,7 +1806,7 @@ export function GameflowSurface({
   standalone = false,
   backLabel = "Back",
   backLink,
-  data,
+  data: base,
   loading,
   error,
   retry,
@@ -1789,9 +1830,26 @@ export function GameflowSurface({
     // Closing returns focus to the link that opened it.
     return () => queueMicrotask(() => opener?.focus({ preventScroll: true }));
   }, [standalone]);
+  // Player WPA arrives in a second request once the chart is in, so the chart
+  // never waits for the slowest read; until then players' wpa is null.
+  const wpa = useTabData<GameflowWpaPayload>(
+      base?.lanes.length ? gameflowWpaPath(base.meta.league, base.meta.game, base.meta.team) : null,
+    ),
+    wpaPending = !!base?.lanes.length && wpa.loading && !wpa.error;
+  const data = useMemo(
+    () =>
+      base && wpa.data && wpa.data.meta.game === base.meta.game && wpa.data.meta.league === base.meta.league
+        ? { ...base, ...applyWpa(base.players, wpa.data.rows, base.meta.team) }
+        : base,
+    [base, wpa.data],
+  );
   const title = data
     ? `${data.meta.ownTeam} vs ${data.meta.oppTeam}`
     : "Gameflow";
+  // The game's views (user 2026-12-11): the chart, and Win % added when the
+  // game has player WPA. Not in the URL: the page opens on the chart.
+  const [view, setView] = useState(GAME_VIEWS[0]),
+    hasWpa = (!!data?.topPlayer || wpaPending || !!wpa.error) && !!data?.lanes.length;
   const content = loading ? (
     <p role="status">Loading gameflow…</p>
   ) : error ? (
@@ -1803,8 +1861,21 @@ export function GameflowSurface({
     </div>
   ) : !data?.lanes.length ? (
     <p>{labels.empty}</p>
+  ) : hasWpa && view === GAME_VIEWS[1] ? (
+    data.topPlayer ? (
+      <WpaRanking data={data} />
+    ) : wpa.error ? (
+      <div role="alert">
+        {wpa.error}{" "}
+        <button type="button" className="btn btn-default" onClick={wpa.retry}>
+          Retry
+        </button>
+      </div>
+    ) : (
+      <p role="status">Loading win % added…</p>
+    )
   ) : (
-    <GameflowView data={data} compact={narrow} />
+    <GameflowView data={data} compact={narrow} viewTabs={hasWpa} />
   );
   // Always in the page, never a dialog (user 2026-10-28): the opener shows
   // it in place of its own content, with a Back bar on top.
@@ -1868,8 +1939,10 @@ export function GameflowSurface({
           {data?.meta.gameDate && (
             <span className="gf-title-date">{gameDateLabel(data.meta.gameDate)}</span>
           )}
+          {data && <TopPlayerLine data={data} pending={wpaPending} />}
         </div>
       </div>
+      {hasWpa && <ViewTabs views={GAME_VIEWS} view={view} onView={setView} />}
       <div className="ibpl-ribbon-inline-result">{content}</div>
     </section>
   );

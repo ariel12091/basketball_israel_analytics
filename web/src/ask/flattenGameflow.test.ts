@@ -24,6 +24,20 @@ describe("flatten gameflow", () => {
     expect(dib).toMatchObject({ team: "Maccabi Tel-Aviv", off_poss: 47, def_poss: 49 });
     expect(Number(dib.net)).toBeCloseTo(54.4, 1);
   });
+  it("carries each player's win % added, its largest parts and the game's top player", () => {
+    const players = answer.players.map((p) =>
+      p.player.includes("DIBARTOLOMEO")
+        ? { ...p, wpa: 0.272, wpaTop: [{ kind: "assist", wpa: 0.161 }, { kind: "opponent turnover", wpa: 0.05 }] }
+        : p,
+    );
+    const top = players.find((p) => p.player.includes("DIBARTOLOMEO"))!;
+    const got = flatten("gameflow", "il", { ...answer, players, topPlayer: { side: top.side, player_key: top.player_key, player: top.player, wpa: 0.272 } }, new URLSearchParams()).rows
+      .filter((r) => r.section === "player");
+    expect(got.filter((r) => r.top_player)).toHaveLength(1);
+    expect(got.find((r) => r.top_player)).toMatchObject({ wpa: 0.272, top_player: "yes", wpa_why: "assists +16.1 · on floor for opp. turnovers +5.0" });
+    // A player with no credited play, or a game without WPA: no cell, not 0.
+    expect(got.find((r) => !r.top_player)).not.toHaveProperty("wpa");
+  });
   it("passes the answer's Hebrew team names to the run and player rows", () => {
     const he = {
       ...answer,

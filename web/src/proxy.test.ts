@@ -71,6 +71,19 @@ it("a player's page and its API answer share one throttled reader; other two-seg
   for (const path of ["/il/players", "/il/onoff/5", "/api/v1/il/players/5", "/il/player/5", "/api/v1/il/player/5/x"])
     for (let i = 0; i < 3; i++) expect(proxy(request(path, undefined, "other-ip")).status, path).toBe(200);
 });
+it("Gameflow's chart read counts as Gameflow and its WPA read as a reader of its own", async () => {
+  vi.resetModules(); vi.stubEnv("DASHBOARD_SESSION_RATE_LIMIT", "1"); vi.stubEnv("DASHBOARD_IP_RATE_LIMIT", "1");
+  const { proxy } = await import("./proxy");
+  for (const league of ["il", "euroleague", "eurocup"]) {
+    const first = proxy(request(`/${league}/gameflow`));
+    expect(first.status).toBe(200);
+    const session = first.cookies.get("ibpl_session")!.value;
+    expect(proxy(request(`/api/v1/${league}/gameflow/base`, session)).status).toBe(429);
+    // One page view reads both, so WPA does not use up the chart's allowance.
+    expect(proxy(request(`/api/v1/${league}/gameflow/wpa`, session)).status).toBe(200);
+    expect(proxy(request(`/api/v1/${league}/gameflow/wpa`, session)).status).toBe(429);
+  }
+});
 it("the player search list is a throttled reader of its own", async () => {
   vi.resetModules(); vi.stubEnv("DASHBOARD_SESSION_RATE_LIMIT", "1"); vi.stubEnv("DASHBOARD_IP_RATE_LIMIT", "1");
   const { proxy } = await import("./proxy");

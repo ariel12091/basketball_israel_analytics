@@ -564,6 +564,36 @@ a.ibpl-gameflow-back { text-decoration: none; }
   .gf-title-pts { display: block; grid-column: 3; color: var(--ibpl-text); font-family: var(--ibpl-font-mono); font-variant-numeric: tabular-nums; text-align: right; }
 }
 .gf-title-date { color: var(--ibpl-text-muted); font-size: 0.78rem; }
+/* Player WPA (GameflowWpa.tsx): the title line and the ranked list. */
+.gf-title-top { font-size: 0.82rem; color: var(--ibpl-text-muted); }
+.gf-title-top b { color: var(--gf-own, var(--ibpl-accent)); }
+.gf-title-top b.is-opp { color: var(--gf-opp, var(--ibpl-text)); }
+/* Its own column beside the top lineups, as the player cards are; the
+   lineups keep the rest of the row. Body font as the lineup list. */
+.gf-title-top span { white-space: nowrap; }
+/* Player WPA: the gutter column's header ranks each team (a button), and a
+   player's card carries the value with its largest parts. */
+.ibpl-react-gameflow .ibpl-ribbon-col-head.is-sort { cursor: pointer; fill: var(--ibpl-accent); text-decoration: underline dotted; }
+.ibpl-react-gameflow .ibpl-ribbon-col-head.is-sort:focus-visible { outline: 2px solid var(--ibpl-accent); }
+.gf-details .gf-stint-wpa { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
+.gf-details .gf-stint-stats .gf-stint-wpa dd { white-space: normal; min-width: 0; }
+/* The Win % added view: one ranking, both teams, a readable column. */
+.ibpl-react-gameflow-panel .view-tabs { margin: 0 0 4px; }
+.ibpl-react-gameflow-panel .view-tabs-list { margin: 4px 0 0; }
+.gf-wpa { max-width: 640px; margin: 0 auto; font-size: 0.875rem; line-height: 1.4; }
+.gf-wpa-lede { margin: 0 0 8px; color: var(--ibpl-text-muted); font-size: 0.8125rem; }
+.gf-wpa-list { list-style: none; margin: 0; padding: 0; }
+.gf-wpa-row { display: grid; grid-template-columns: 2ch 1fr auto; column-gap: 10px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--ibpl-border, rgba(127,127,127,.2)); }
+.gf-wpa-row:first-child { border-top: 0; }
+.gf-wpa-rank { color: var(--ibpl-text-faint, var(--ibpl-text-muted)); font-variant-numeric: tabular-nums; text-align: right; }
+.gf-wpa-name { min-width: 0; font-weight: 600; }
+.gf-wpa-team { font-weight: 400; font-size: 0.75rem; color: var(--ibpl-text-muted); }
+.gf-wpa-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: var(--gf-own, var(--ibpl-accent)); }
+.gf-wpa-dot.is-opp { background: var(--gf-opp, var(--ibpl-text-muted)); }
+.gf-wpa-val { font-family: var(--ibpl-font-mono); font-variant-numeric: tabular-nums; }
+.gf-wpa-why { grid-column: 2 / 4; font-size: 0.75rem; color: var(--ibpl-text-muted); }
+.gf-wpa .gf-wpa-note { margin: 10px 0 0; text-align: left; }
+.gf-stint-wpa-why { font-size: 0.75rem; font-weight: 400; color: var(--ibpl-text-muted); }
 @media (min-width: 768px) {
   .ibpl-react-gameflow-panel .ibpl-ribbon-inline-head { display: grid; grid-template-columns: 1fr auto 1fr; }
   .ibpl-react-gameflow-panel .ibpl-ribbon-inline-head > :first-child:not(.gf-title) { justify-self: start; }
@@ -729,7 +759,11 @@ a.ibpl-gameflow-back { text-decoration: none; }
    on one line, so all of them fit without scrolling (user 2026-11-11). */
 .gf-details .gf-player-cards.is-multi { flex-basis: 470px; width: 470px; }
 .gf-player-cards.is-multi .gf-stint-stats { flex-wrap: nowrap; gap: 4px 12px; }
-.gf-player-cards.is-multi .ibpl-ribbon-detail.is-card { padding: 6px 10px; }
+/* Several cards: win % added joins the numbers' line, without its parts. */
+.gf-details .gf-player-cards.is-multi .gf-stint-wpa { flex: none; display: block; }
+.gf-player-cards.is-multi .gf-stint-wpa-why, .gf-player-cards.is-multi .gf-stint-wpa .is-long, .gf-player-cards:not(.is-multi) .gf-stint-wpa .is-short { display: none; }
+.gf-details .gf-player-cards.is-multi { gap: 5px; }
+.gf-player-cards.is-multi .ibpl-ribbon-detail.is-card { padding: 5px 10px; }
 .gf-player-cards.is-multi .ibpl-ribbon-detail-head { margin-bottom: 2px; }
 .ibpl-react-gameflow-panel .gf-details .ibpl-ribbon-detail-list { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); margin-bottom: 6px; }
 .gf-details .ibpl-ribbon-shared-lineups .ibpl-ribbon-shared-lineup { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 3px 6px; }

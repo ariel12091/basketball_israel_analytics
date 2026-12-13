@@ -1,6 +1,6 @@
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
-import { gameflowAnswer, parseGameflow } from "@/server/gameflowRepo";
+import { gameflowBaseAnswer, parseGameflow } from "@/server/gameflowRepo";
 import type { League } from "@/rules/gameLogs";
 import type { SearchParams } from "@/lib/tabQuery";
 import GameflowClient from "@/components/GameflowClient";
@@ -28,11 +28,11 @@ export default async function GameflowPage({
   } catch {
     notFound();
   }
-  const url = `/api/v1/${l}/gameflow?game_id=${p.game}&team_id=${p.team}`,
+  const url = `/api/v1/${l}/gameflow/base?game_id=${p.game}&team_id=${p.team}`,
     data =
       (await headers()).get("x-ibpl-client-data") === "1"
         ? null
-        : await gameflowAnswer(l, s).catch(pageFailed("gameflow", l));
+        : await gameflowBaseAnswer(l, s).catch(pageFailed("gameflow", l));
   return (
     <GameflowClient
       league={l}
