@@ -1251,7 +1251,7 @@ function stintHoverLine(data: GameflowPayload, window: BarWindow) {
 /** A player's win % added for their game card, when the game has it. */
 function playerWpa(data: GameflowPayload, key: string) {
   const p = data.players.find((r) => laneKey(r) === key);
-  return p?.wpa == null ? undefined : { value: wpaText(p.wpa), why: wpaWhy(p.wpaTop) };
+  return p?.wpa == null ? undefined : { value: wpaText(p.wpa), why: wpaWhy(p.wpaParts) };
 }
 /** A hovered name in one line: the player's whole game -- time on the floor,
  * +/-, points for and against while on it, Net, ORtg and DRtg. Its lineups

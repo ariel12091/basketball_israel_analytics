@@ -208,7 +208,7 @@ const routeFixture = async (
   const wpa = {
     rows: f.answer.players.map((p, i) => ({
       team_id: p.side === "own" ? f.answer.meta.team : -1, player_id: Number(p.player_key), line: "player",
-      wpa: 0.385 - i * 0.03, kind1: "assist", wpa1: 0.161, kind2: "opponent turnover", wpa2: 0.052,
+      wpa: 0.385 - i * 0.03, parts: [{ kind: "assist", wpa: 0.161 }, { kind: "opponent turnover", wpa: 0.052 }],
     })),
     meta: { version: "golden", league: f.league, game: f.answer.meta.game },
   };
@@ -790,7 +790,7 @@ test("Win % added: the chart never waits for it, and a failed read can be retrie
     }
     return r.fulfill({
       json: {
-        rows: [{ team_id: p.side === "own" ? answer.meta.team : -1, player_id: Number(p.player_key), line: "player", wpa: 0.25, kind1: "steal", wpa1: 0.25, kind2: null, wpa2: null }],
+        rows: [{ team_id: p.side === "own" ? answer.meta.team : -1, player_id: Number(p.player_key), line: "player", wpa: 0.25, parts: [{ kind: "3pt made", wpa: 0.2 }, { kind: "2pt made", wpa: 0.1 }, { kind: "turnover", wpa: -0.05 }] }],
         meta: { version: "golden", league: g.case.league, game: answer.meta.game },
       },
     });
@@ -805,6 +805,10 @@ test("Win % added: the chart never waits for it, and a failed read can be retrie
   await alert.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(page.locator(".gf-wpa-row")).toHaveCount(1);
   await expect(page.locator(".gf-wpa-row")).toContainText("+25.0");
+  // Opened, the row lists every group in place of the two largest.
+  await page.locator(".gf-wpa-row summary").click();
+  await expect(page.locator(".gf-wpa-parts > div")).toHaveText([/baskets made\s*\+30\.0/i, /turnovers\s*−5\.0/i]);
+  await expect(page.locator(".gf-wpa-why")).toBeHidden();
   expect(errors).toEqual([]);
 });
 

@@ -80,7 +80,7 @@ function gameflowRows(payload: unknown): Cells[] {
       off_poss: x.off_poss,
       def_poss: x.def_poss,
       // Win % added (Player WPA); absent for a player with no credited play.
-      ...(x.wpa != null ? { wpa: x.wpa, wpa_why: wpaWhy(x.wpaTop) } : {}),
+      ...(x.wpa != null ? { wpa: x.wpa, wpa_why: wpaWhy(x.wpaParts) } : {}),
       ...(p.topPlayer && p.topPlayer.side === x.side && p.topPlayer.player_key === x.player_key ? { top_player: "yes" } : {}),
     }));
   return [...runs, ...players];

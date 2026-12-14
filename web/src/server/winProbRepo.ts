@@ -35,8 +35,9 @@ export async function readWinProb(q: Query, league: "il" | "euro", game: number)
 
 /**
  * Each player's win probability added in one game (shared_definitions.md,
- * Player WPA), from its owner player_wpa(); 'euro' covers EuroLeague and
- * EuroCup. Read in a snapshot of its own (gameflowWpaAnswer) under the short
+ * Player WPA), summed per player and kind of play over the credits of their
+ * owner, player_wpa_plays(); 'euro' covers EuroLeague and EuroCup. The same
+ * sum as player_wpa(), which keeps only the two largest kinds. Read in a snapshot of its own (gameflowWpaAnswer) under the short
  * timeout, so a slow read cannot cost the chart. It fails, never returns an
  * empty list, on an error: no rows means the game has no WPA, and that answer
  * is cached for the data version.
@@ -46,7 +47,14 @@ export async function readPlayerWpa(q: Query, league: "il" | "euro", game: numbe
   try {
     await q(`SET LOCAL statement_timeout = '${WIN_PROB_TIMEOUT_MS}ms'`, []);
     return await q<RawPlayerWpa>(
-      "SELECT team_id, player_id, line, wpa, kind1, wpa1, kind2, wpa2 FROM basketball_test.player_wpa($1::text, $2::int4)",
+      `WITH k AS (
+         SELECT team_id, player_id, line, kind, sum(wpa) AS w
+           FROM basketball_test.player_wpa_plays($1::text, $2::int4)
+          GROUP BY team_id, player_id, line, kind
+       )
+       SELECT team_id, player_id, line, sum(w) AS wpa,
+              json_agg(json_build_object('kind', kind, 'wpa', w) ORDER BY abs(w) DESC, kind) AS parts
+         FROM k GROUP BY team_id, player_id, line ORDER BY wpa DESC`,
       [league, game],
     );
   } finally {

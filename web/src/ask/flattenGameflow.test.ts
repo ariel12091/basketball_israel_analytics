@@ -27,14 +27,14 @@ describe("flatten gameflow", () => {
   it("carries each player's win % added, its largest parts and the game's top player", () => {
     const players = answer.players.map((p) =>
       p.player.includes("DIBARTOLOMEO")
-        ? { ...p, wpa: 0.272, wpaTop: [{ kind: "assist", wpa: 0.161 }, { kind: "opponent turnover", wpa: 0.05 }] }
+        ? { ...p, wpa: 0.272, wpaParts: [{ kind: "assists", wpa: 0.161 }, { kind: "turnovers", wpa: -0.05 }, { kind: "rebounds", wpa: 0.01 }] }
         : p,
     );
     const top = players.find((p) => p.player.includes("DIBARTOLOMEO"))!;
     const got = flatten("gameflow", "il", { ...answer, players, topPlayer: { side: top.side, player_key: top.player_key, player: top.player, wpa: 0.272 } }, new URLSearchParams()).rows
       .filter((r) => r.section === "player");
     expect(got.filter((r) => r.top_player)).toHaveLength(1);
-    expect(got.find((r) => r.top_player)).toMatchObject({ wpa: 0.272, top_player: "yes", wpa_why: "assists +16.1 · on floor for opp. turnovers +5.0" });
+    expect(got.find((r) => r.top_player)).toMatchObject({ wpa: 0.272, top_player: "yes", wpa_why: "assists +16.1 · turnovers −5.0" });
     // A player with no credited play, or a game without WPA: no cell, not 0.
     expect(got.find((r) => !r.top_player)).not.toHaveProperty("wpa");
   });

@@ -136,6 +136,9 @@ for (const [league, game, team] of [
         .reduce((t: number, x: { wpa: number | null }) => t + (x.wpa ?? 0), 0);
       expect(sum, side).toBeCloseTo(want, 6);
     }
+    // And each player's groups sum to the player's value.
+    for (const p of a.players.filter((x: { wpa: number | null }) => x.wpa != null))
+      expect(p.wpaParts.reduce((t: number, x: { wpa: number }) => t + x.wpa, 0), p.player).toBeCloseTo(p.wpa, 6);
   });
 test("Gameflow lineups list players shortest to tallest live", async ({ page }) => {
   // basket.co.il heights (user 2026-11-12): DiBartolomeo 1.83 m always

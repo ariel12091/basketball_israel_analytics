@@ -5,22 +5,19 @@
 import type { RibbonModel, Side } from "./gameflow";
 import { detectRuns, runExplanation, type Run } from "./gameflowRuns";
 import { stintRatings } from "./gameflowRatings";
+import { wpaGroups, type WpaPart } from "./gameflowWpa";
 
 export type ExplainedRun = Run & { lines: string[] };
-/** One row of player_wpa() (shared_definitions.md, Player WPA): a player's
+/** One row of readPlayerWpa() (shared_definitions.md, Player WPA): a player's
  *  win probability added in the game, or a line no player owns (the clock,
- *  period starts, team plays), with its two largest kinds of play. */
+ *  period starts, team plays), with its sum for every kind of play. */
 export type RawPlayerWpa = {
   team_id: number;
   player_id: number | null;
   line: "player" | "clock" | "period_start" | "team";
   wpa: number;
-  kind1: string | null;
-  wpa1: number | null;
-  kind2: string | null;
-  wpa2: number | null;
+  parts: WpaPart[];
 };
-export type WpaPart = { kind: string; wpa: number };
 export type PlayerRating = {
   side: Side;
   team: string;
@@ -37,10 +34,11 @@ export type PlayerRating = {
   ortg: number | null;
   drtg: number | null;
   net: number | null;
-  /** Win probability added (a fraction, from player_wpa()); null with no
-   *  credited play. wpaTop: its two largest kinds of play. */
+  /** Win probability added (a fraction, from readPlayerWpa()); null with no
+   *  credited play. wpaParts: its groups of plays (wpaGroups()), largest
+   *  effect first; they sum to it. */
   wpa: number | null;
-  wpaTop: WpaPart[];
+  wpaParts: WpaPart[];
 };
 
 export function gameflowSummary(
@@ -84,7 +82,7 @@ export function gameflowSummary(
   return { runs, ...applyWpa(players, wpa, ownTeamId) };
 }
 
-/** Put player_wpa()'s rows on a summary's players, replacing any WPA they
+/** Put readPlayerWpa()'s rows on a summary's players, replacing any WPA they
  *  carry, with the unassigned lines and the game's top player. The server
  *  calls it inside gameflowSummary(); the page calls it again when WPA
  *  arrives in its own request (GameflowPanel.tsx), so both read the same. */
@@ -115,10 +113,6 @@ export function applyWpa<P extends PlayerRating>(
   return { players: out, wpaUnassigned, topPlayer };
 }
 
-function wpaOf(w: RawPlayerWpa | undefined): { wpa: number | null; wpaTop: WpaPart[] } {
-  if (!w) return { wpa: null, wpaTop: [] };
-  const top: WpaPart[] = [];
-  if (w.kind1 != null && w.wpa1 != null) top.push({ kind: w.kind1, wpa: w.wpa1 });
-  if (w.kind2 != null && w.wpa2 != null) top.push({ kind: w.kind2, wpa: w.wpa2 });
-  return { wpa: w.wpa, wpaTop: top };
+function wpaOf(w: RawPlayerWpa | undefined): { wpa: number | null; wpaParts: WpaPart[] } {
+  return w ? { wpa: w.wpa, wpaParts: wpaGroups(w.parts) } : { wpa: null, wpaParts: [] };
 }

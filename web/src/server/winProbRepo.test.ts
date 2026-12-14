@@ -9,7 +9,7 @@ function fake(fail?: Error) {
   const seen: string[] = [];
   const q = (async (sql: string, params: unknown[]) => {
     seen.push(params.length ? `${sql} ${JSON.stringify(params)}` : sql);
-    if (sql.includes("game_win_probability") || sql.includes("player_wpa(")) {
+    if (sql.includes("game_win_probability") || sql.includes("player_wpa_plays(")) {
       if (fail) throw fail;
       return [{ possession_no: 1 }];
     }
@@ -40,12 +40,13 @@ describe("readWinProb", () => {
 });
 
 describe("readPlayerWpa", () => {
-  it("reads player_wpa() in its own savepoint under the short timeout", async () => {
+  it("reads player_wpa_plays() in its own savepoint under the short timeout", async () => {
     const { q, seen } = fake();
     expect(await readPlayerWpa(q, "il", 466)).toEqual([{ possession_no: 1 }]);
     expect(seen[0]).toBe("SAVEPOINT player_wpa");
     expect(seen[1]).toBe(`SET LOCAL statement_timeout = '${WIN_PROB_TIMEOUT_MS}ms'`);
-    expect(seen[2]).toContain('basketball_test.player_wpa($1::text, $2::int4) ["il",466]');
+    expect(seen[2]).toContain("basketball_test.player_wpa_plays($1::text, $2::int4)");
+    expect(seen[2]).toContain('["il",466]');
     expect(seen[3]).toBe("ROLLBACK TO SAVEPOINT player_wpa");
   });
   it("fails on a SQL error or a timeout: an empty list means the game has no WPA, and is cached", async () => {
