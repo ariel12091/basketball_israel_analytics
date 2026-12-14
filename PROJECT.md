@@ -3091,7 +3091,7 @@ Connect migration, mobile presentation, EuroLeague Tab 8 and idle resume.
   2026-06-30). Export scope is this run's games plus any hot game missing from
   the Parquet (`cold_export_scope()`, `etl/cold_reconcile.R`). The same branch
   added `lineups_lookup` column validation before upsert and leading-OT lineup
-  recovery (`etl/ot_lineup_recovery.R`; game 211 excluded).
+  recovery (`etl/ot_lineup_recovery.R`; game 211 was excluded until 2026-12-14).
 - **Lineup and possession integrity** (`feature/etl-integrity-hardening`,
   2026-07-26). Every player in an action must be on the roster:
   `complete_roster_from_action_players()` fills gaps,

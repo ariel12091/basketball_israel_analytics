@@ -46,6 +46,30 @@ test_that("game 472: only the late assist moves, beside its shot", {
   expect_identical(env$move_late_entered_plays(fixed, 472L), fixed)
 })
 
+test_that("game 211: the Q4 assist entered after overtime no longer overlaps it", {
+  # Copied from the feed. The overlap kept the game out of the overtime lineup
+  # recovery, and its first 4:37 of overtime (23 points) out of every stat.
+  env <- late_entry_env()
+  x <- rows(
+    list(2110684, 4, "05:20", "turnover", 0),
+    list(2110685, 4, "05:18", "clock", 0),
+    list(2110686, 4, "05:13", "foul", 0),
+    list(2110687, 4, "05:13", "foul-drawn", 2110686),
+    list(2110688, 4, "05:13", "substitution", 0),
+    list(2110690, 4, "05:13", "freeThrow", 2110686),
+    list(2110801, 4, "00:00", "quarter", 0),
+    list(2110802, 5, "05:00", "quarter", 0),
+    list(2110804, 5, "04:46", "foul", 0),
+    list(2110902, 4, "00:00", "assist", 2110686),
+    list(2110903, 5, "00:00", "quarter", 0)
+  )
+  expect_message(fixed <- env$move_late_entered_plays(x, 211L), "2110902 -> 2110685")
+  expect_lt(max(fixed$id[fixed$quarter == 4L]), min(fixed$id[fixed$quarter == 5L]))
+  ot <- new.env(parent = globalenv())
+  sys.source(repo_file("..", "etl", "ot_lineup_recovery.R"), envir = ot)
+  expect_false(211L %in% ot$OT_LINEUP_RECOVERY_EXCLUDED_GAMES)
+})
+
 test_that("a late rebound follows its miss and never crosses a substitution", {
   env <- late_entry_env()
   x <- rows(

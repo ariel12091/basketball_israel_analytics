@@ -175,23 +175,22 @@ test_that("overtime is not anchored, and max_quarter is configurable", {
   )
 })
 
-test_that("game 211 is never anchored, in the helper and in the SQL twin", {
-  # Its regulation and overtime action ids overlap, and BOTH halves of the
-  # mechanism are id-ordered -- the anchor choice and the fill-down window.
+test_that("an excluded game is never anchored, in the helper and in the SQL twin", {
+  # For a game whose periods overlap in id order: BOTH halves of the mechanism
+  # are id-ordered -- the anchor choice and the fill-down window.
   actions <- make_anchor_actions()
   actions$game_id <- 211L
   teams <- make_anchor_teams(211L)
 
-  expect_equal(nrow(period_opening_anchors(actions, teams)), 0L)
-  expect_equal(
-    nrow(period_opening_anchors(actions, teams, excluded_games = integer(0))),
-    2L
-  )
+  expect_equal(nrow(period_opening_anchors(actions, teams, excluded_games = 211L)), 0L)
+  # Game 211 itself is no longer excluded (its late assist is moved first).
+  expect_equal(nrow(period_opening_anchors(actions, teams)), 2L)
 
   con <- dbplyr::simulate_postgres()
   sql <- dbplyr::sql_render(period_opening_anchors_tbl(
     dbplyr::lazy_frame(actions, con = con),
-    dbplyr::lazy_frame(teams, con = con)
+    dbplyr::lazy_frame(teams, con = con),
+    excluded_games = 211L
   ))
   expect_match(sql, "211", fixed = TRUE)
 })
