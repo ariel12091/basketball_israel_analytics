@@ -4,7 +4,9 @@ library(testthat)
 # credits each play's win-chance swing, player_wpa() sums it per player. Each
 # team's credits must add up to its result minus 0.5, the sums must equal the
 # plays, and the walk must agree with game_win_probability() where both price
-# the same moment. Current season nightly, every season weekly.
+# the same moment. The checks that price whole games read the newest
+# WPA_NIGHTLY_GAMES games of each league nightly and every game weekly
+# (DB_TEST_SCOPE=full); run the full scope by hand after changing the WPA SQL.
 
 skip_if_not(identical(Sys.getenv("RUN_DB_TESTS"), "1"))
 skip_if_not_installed("DBI")
@@ -27,36 +29,49 @@ con <- db_test_connect(
 on.exit(DBI::dbDisconnect(con), add = TRUE)
 q <- function(sql, params = NULL) DBI::dbGetQuery(con, sql, params = params)
 
-# Home team and result of each game in scope, per league.
+# Home team and result of each game in scope, per league, newest first.
 wpa_games <- function(lg) {
   if (lg == "il") {
     seasons <- db_test_seasons()
-    q(sprintf("SELECT game_id, team_id AS home_id, has_won AS home_won FROM basketball_test.final_schedule_mv
-               WHERE is_home AND game_year IN (%s) ORDER BY game_id", paste(seasons, collapse = ",")))
+    q(sprintf("SELECT game_id, game_date, team_id AS home_id, has_won AS home_won FROM basketball_test.final_schedule_mv
+               WHERE is_home AND game_year IN (%s) ORDER BY game_date DESC, game_id DESC", paste(seasons, collapse = ",")))
   } else {
     seasons <- db_test_euro_seasons()
-    q(sprintf("SELECT game_id, team_id AS home_id, has_won AS home_won FROM euroleague.final_schedule
-               WHERE is_home AND game_year IN (%s) ORDER BY game_id", paste(seasons, collapse = ",")))
+    q(sprintf("SELECT game_id, game_date, team_id AS home_id, has_won AS home_won FROM euroleague.final_schedule
+               WHERE is_home AND game_year IN (%s) ORDER BY game_date DESC, game_id DESC", paste(seasons, collapse = ",")))
   }
 }
+# One game costs about a second, so a season read every night took 12 minutes
+# and grew with it (2026-12-14). An old game changes only when SQL or data does.
+WPA_NIGHTLY_GAMES <- 30L
 plays <- function(lg, g) q("SELECT * FROM basketball_test.player_wpa_plays($1::text, $2::int4)", list(lg, g))
 totals <- function(lg, g) q("SELECT * FROM basketball_test.player_wpa($1::text, $2::int4)", list(lg, g))
 
 for (lg in c("il", "euro")) {
   gs <- wpa_games(lg)
-  # The Israeli play-by-play of 14 known games does not reach the official score.
-  known_short <- if (lg == "il") 14L else 0L
+  checked <- if (db_test_full_scope()) gs else head(gs, WPA_NIGHTLY_GAMES)
+  # Two 2025-26 games whose play-by-play stops early: 184 in Q2 at 54-65
+  # (official 59-70), 380 in Q3 at 74-66 (official 20-1).
+  known_short <- if (lg == "il") c(184, 380) else numeric(0)
+  roster <- if (lg == "il") "SELECT DISTINCT game_id, team_id, player_id FROM basketball_test.lineups_lookup"
+            else "SELECT DISTINCT game_id, team_id, player_id::int AS player_id FROM euroleague.full_rosters"
+  # Each game is priced once and both checks below read the result. In batches:
+  # a whole EuroLeague season in one query passes the 30 s limit.
+  credits <- do.call(rbind, lapply(split(checked$game_id, (seq_along(checked$game_id) - 1L) %/% 25L), function(ids)
+    q(sprintf("WITH w AS MATERIALIZED (SELECT g AS game_id, p.* FROM unnest('{%s}'::int4[]) g
+                 CROSS JOIN LATERAL basketball_test.player_wpa('%s', g) p)
+               SELECT w.game_id, w.team_id, w.player_id, w.wpa, r.player_id IS NOT NULL AS on_roster
+                 FROM w LEFT JOIN (%s) r USING (game_id, team_id, player_id)", paste(ids, collapse = ","), lg, roster))))
 
   test_that(paste(lg, "player_wpa sums to each team's result"), {
     skip_if(nrow(gs) == 0, "no games in scope")
-    misses <- 0L
-    for (i in seq_len(nrow(gs))) {
-      t <- totals(lg, gs$game_id[i]); if (!nrow(t)) next
-      won <- as.numeric(gs$home_won[i])
-      home <- sum(t$wpa[t$team_id == gs$home_id[i]]); away <- sum(t$wpa[t$team_id != gs$home_id[i]])
-      if (abs(home - (won - 0.5)) > 1e-9 || abs(away - (0.5 - won)) > 1e-9) misses <- misses + 1L
-    }
-    expect_lte(misses, known_short)
+    expect_gt(nrow(credits), 0)
+    d <- merge(credits, checked, by = "game_id")
+    home <- tapply(d$wpa * (d$team_id == d$home_id), d$game_id, sum)
+    away <- tapply(d$wpa * (d$team_id != d$home_id), d$game_id, sum)
+    won <- as.numeric(checked$home_won[match(names(home), checked$game_id)])
+    off <- names(home)[abs(home - (won - 0.5)) > 1e-9 | abs(away - (0.5 - won)) > 1e-9]
+    expect_equal(setdiff(as.numeric(off), known_short), numeric(0))
   })
 
   test_that(paste(lg, "player_wpa equals the sum of player_wpa_plays"), {
@@ -129,15 +144,9 @@ for (lg in c("il", "euro")) {
     skip_if(nrow(gs) == 0, "no games in scope")
     # A steal or block paired with the wrong play lands under the other team,
     # and the zero-sum check cannot see it (2026-12-13: about 8% of EuroLeague blocks).
-    roster <- if (lg == "il") "SELECT DISTINCT game_id, team_id, player_id FROM basketball_test.lineups_lookup"
-              else "SELECT DISTINCT game_id, team_id, player_id::int AS player_id FROM euroleague.full_rosters"
-    # In batches: a whole EuroLeague season in one query passes the 30 s limit.
-    r <- do.call(rbind, lapply(split(gs$game_id, (seq_along(gs$game_id) - 1L) %/% 25L), function(ids) q(sprintf("WITH w AS (SELECT g AS game_id, p.* FROM unnest('{%s}'::int4[]) g
-                                CROSS JOIN LATERAL basketball_test.player_wpa('%s', g) p WHERE p.player_id IS NOT NULL)
-                    SELECT count(*) AS n, count(*) FILTER (WHERE r.player_id IS NULL) AS stray
-                      FROM w LEFT JOIN (%s) r USING (game_id, team_id, player_id)", paste(ids, collapse = ","), lg, roster))))
-    expect_gt(sum(r$n), 0)
-    expect_equal(sum(r$stray), 0)
+    named <- credits[!is.na(credits$player_id), ]
+    expect_gt(nrow(named), 0)
+    expect_equal(unique(named$game_id[!named$on_roster]), numeric(0))
   })
 }
 
