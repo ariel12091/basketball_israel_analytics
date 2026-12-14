@@ -282,6 +282,10 @@ that already produce coherent lineups.
 
 ## Backlog: Overlapping Regulation and OT Action IDs
 
+**Resolved for game 211 on 2026-12-14:** the overlap was one play, the Q4
+assist `2110902` entered after overtime. `move_late_entered_plays()` moves it
+to `2110685`, the periods no longer overlap, and the exclusion is gone.
+
 Game 211 cannot currently be handled safely by the standard stint boundary
 logic because its action IDs overlap across periods:
 

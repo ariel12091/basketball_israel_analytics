@@ -40,14 +40,12 @@ PERIOD_ANCHOR_MAX_QUARTER <- 4L
 
 PERIOD_ANCHOR_CLOCK_COLUMN <- "end_game_seconds_remaining"
 
-# Game 211 is not anchored. Its regulation and overtime action ids overlap
-# (etl/ot_lineup_recovery.R excludes it from OT recovery for the same reason,
-# OT_LINEUP_RECOVERY_EXCLUDED_GAMES), and BOTH halves of the anchor mechanism
-# are id-ordered: the anchor is a period's lowest id, and compute_lineups_lookup()
-# fills is_on down a window ordered by id. Neither ordering is trustworthy
-# there, so an anchor would carry forward an arbitrary mid-game state and look
-# perfectly healthy doing it -- n_on would still be 5.
-PERIOD_ANCHOR_EXCLUDED_GAMES <- c(211L)
+# Games that must not be anchored: both halves of the mechanism are ordered by
+# action id, so a game whose periods overlap in id order would carry forward
+# an arbitrary mid-game state with n_on still 5. None today: game 211's one
+# overlapping play, a Q4 assist entered after overtime, is moved back beside
+# its foul by move_late_entered_plays() since 2026-12-14.
+PERIOD_ANCHOR_EXCLUDED_GAMES <- integer(0)
 
 period_opening_anchors <- function(actions, teams,
                                    min_quarter = PERIOD_ANCHOR_MIN_QUARTER,

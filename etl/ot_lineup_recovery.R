@@ -5,9 +5,9 @@
 # lineup states remain the default, and this fallback is invoked only when the
 # provisional PWS has a leading OT lineup/stint gap.
 
-OT_LINEUP_RECOVERY_EXCLUDED_GAMES <- c(
-  211L # Regulation and OT action IDs overlap; see the design backlog.
-)
+# Games whose regulation and OT action ids overlap. None since 2026-12-14:
+# move_late_entered_plays() (etl_onoff.R) puts game 211's late Q4 assist back.
+OT_LINEUP_RECOVERY_EXCLUDED_GAMES <- integer(0)
 
 ot_truthy <- function(x) {
   if (is.logical(x)) return(!is.na(x) & x)
