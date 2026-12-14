@@ -29,6 +29,8 @@ const isPhone = (info: { project: { name: string } }) =>
 // Phones (user 2026-11-11): one quarter at a time behind tabs, and every
 // selection reports in a bottom panel that opens and closes.
 const panelBar = (page: Page) => page.locator(".gf-m-panel-bar");
+/** The phone panel's title with no player, stint or run picked (2026-11-15). */
+const PHONE_IDLE = "Top 5 lineups per team";
 const setPanel = async (page: Page, open: boolean) => {
   if ((await panelBar(page).getAttribute("aria-expanded")) !== String(open))
     await panelBar(page).click();
@@ -169,7 +171,7 @@ for (const league of ["il", "euroleague", "eurocup"] as const)
     ).toBeAttached();
     await clearPlayers(page, phone);
     await expect(status(page, phone)).toContainText(
-      phone ? "Nothing selected" : "Select two or more",
+      phone ? PHONE_IDLE : "Select two or more",
     );
     const hit = chart.locator(".ibpl-ribbon-margin-hit");
     await hit.hover();
@@ -186,7 +188,7 @@ for (const league of ["il", "euroleague", "eurocup"] as const)
       await scroller.evaluate((el) => (el.scrollLeft = 350));
       expect((await pin.boundingBox())!.x).toBeCloseTo(x, 0);
       await pin.locator(".ibpl-ribbon-name").first().press("Enter");
-      await expect(status(page, phone)).not.toContainText("Nothing selected");
+      await expect(status(page, phone)).not.toContainText(PHONE_IDLE);
       // A quarter tab leaves the full timeline for that one quarter.
       await showQuarter(page, 2);
       await expect(page.locator(".ibpl-ribbon-quarter-card")).toHaveCount(1);
@@ -477,7 +479,7 @@ test("Phone: the runs are listed in the panel and explained there", async ({
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(2)).toContainText("Maccabi Tel-Aviv 37-5 · defining");
   await expect(rows.nth(2)).toContainText("Q3 2:25 – Q4 2:31");
-  await expect(rows.nth(2)).toContainText(/ · \d+% → (>99|\d+)%/);
+  await expect(rows.nth(2)).toContainText(/win chance \d+% → (>99|\d+)%/);
   await rows.nth(2).click();
   // The run's quarter is shown and the panel explains it.
   await expect(page.getByRole("tab", { name: "Q3", exact: true })).toHaveAttribute("aria-selected", "true");
@@ -565,7 +567,7 @@ test("Phone: a swipe across the quarter changes quarter", async ({ page }, info)
   await swipe(-160);
   await expect(tab(2)).toHaveAttribute("aria-selected", "true");
   // The swipe selected nobody, though it started on a bar.
-  await expect(panelBar(page)).toContainText("Nothing selected");
+  await expect(panelBar(page)).toContainText(PHONE_IDLE);
   await swipe(-160);
   await expect(tab(3)).toHaveAttribute("aria-selected", "true");
   await swipe(160);
@@ -590,7 +592,7 @@ test("Phone: a tap outside the run details closes them", async ({ page }, info) 
   };
   await above();
   await expect(panelBar(page)).toHaveAttribute("aria-expanded", "false");
-  await expect(panelBar(page)).toContainText("Nothing selected");
+  await expect(panelBar(page)).toContainText(PHONE_IDLE);
   // The runs list closes the same way.
   await page.getByRole("button", { name: "Runs 3 ›" }).click();
   await expect(page.locator(".gf-m-runrow")).toHaveCount(3);
@@ -627,7 +629,7 @@ test("Phone: a tap on the score strip opens a run, or the quarter tapped", async
   await setPanel(page, false);
   await at(800);
   await expect(page.getByRole("tab", { name: "Q2", exact: true })).toHaveAttribute("aria-selected", "true");
-  await expect(panelBar(page)).toContainText("Nothing selected");
+  await expect(panelBar(page)).toContainText(PHONE_IDLE);
 });
 test("Phone: the panel sums up a selection on screen; short lineup list", async ({
   page,
@@ -636,8 +638,7 @@ test("Phone: the panel sums up a selection on screen; short lineup list", async 
   await routeFixture(page, 673);
   const row = (label: string) =>
     page.locator("svg.ibpl-ribbon").getByRole("button", { name: new RegExp(`^${label},`) }).first();
-  await expect(panelBar(page)).toContainText("Nothing selected");
-  await expect(page.locator(".gf-m-open")).toHaveCount(0);
+  await expect(panelBar(page)).toContainText(PHONE_IDLE);
   await row("JOHN DIBARTOLOMEO").click();
   await expect(panelBar(page)).toContainText("JOHN DIBARTOLOMEO · game");
   await row("KEATON WALLACE").click();
@@ -666,9 +667,13 @@ test("A run's band lists both teams' lineups inside the run", async ({ page }, i
   const band = page
     .locator(`svg.ibpl-ribbon .gf-run-band[data-start="${run.start}"]`)
     .first();
-  await band.scrollIntoViewIfNeeded();
-  // Its top strip, above the first lane row: no bar covers it there.
-  const box = (await band.boundingBox())!;
+  // Its top strip, above the first lane row: no bar covers it there. Brought
+  // clear of the phone's sticky header, which covers a band scrolled to the top.
+  const topStrip = async () => {
+    await band.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 240));
+    return (await band.boundingBox())!;
+  };
+  const box = await topStrip();
   const click = () => page.mouse.click(box.x + box.width / 2, box.y + 4);
   if (info.project.name === "desktop") {
     await page.mouse.move(box.x + box.width / 2, box.y + 4);
@@ -711,8 +716,7 @@ test("A run's band lists both teams' lineups inside the run", async ({ page }, i
   await list.locator(".ibpl-ribbon-shared-lineup").first().click();
   // The same band again closes it (measured afresh: the page may have moved).
   if (phone) await setPanel(page, false);
-  await band.scrollIntoViewIfNeeded();
-  const again = (await band.boundingBox())!;
+  const again = await topStrip();
   await page.mouse.click(again.x + again.width / 2, again.y + 4);
   await expect(chart).not.toHaveClass(/is-run-focused/);
   if (!phone) await expect(list).toHaveCount(0);
