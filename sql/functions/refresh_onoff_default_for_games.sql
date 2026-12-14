@@ -40,11 +40,15 @@ BEGIN
            FROM basketball_test.schedule
            JOIN affected_years ay ON ay.game_year = schedule.game_year
         ), base0 AS (
+         -- Pairings are kept per season: a lineup that recurs in a later season must
+         -- not give a player rows in the earlier one (players 1640 and 2035, 2025-26).
          SELECT DISTINCT lineups_lookup.player_id,
             lineups_lookup.team_id,
             lineups_lookup.lineup_hash,
+            ls.game_year,
             COALESCE(lineups_lookup.is_on_verdict, 0::numeric)::integer AS is_on_key
            FROM basketball_test.lineups_lookup
+           JOIN sched ls ON ls.game_id = lineups_lookup.game_id
         ), base AS (
          SELECT b0.player_id,
             b0.team_id,
@@ -71,7 +75,7 @@ BEGIN
             CASE WHEN d.type = 'shot' AND d.parameters_points = 3 AND z.is_corner3 IS NOT NULL THEN 1 ELSE 0 END AS c3_known_att_flag
            FROM base0 b0
              JOIN basketball_test.df_pts_poss_lineups_longer_mv d ON d.credit_lineup_hash = b0.lineup_hash
-             JOIN sched s USING (game_id)
+             JOIN sched s ON s.game_id = d.game_id AND s.game_year = b0.game_year
              LEFT JOIN basketball_test.shot_zones z ON z.game_id = d.game_id AND z.id = d.id
         ), agg AS (
          SELECT base.player_id,
@@ -103,23 +107,35 @@ BEGIN
             sum(base.c3_known_att_flag) AS c3_known_att
            FROM base
           GROUP BY base.player_id, base.team_id, base.is_on_key, base.type_lineup, base.game_year
-        ), player_segments AS (
-         SELECT b0.player_id,
-            b0.team_id,
-            b0.is_on_key,
+        ), lineup_segments AS (
+         -- One row per segment before its players join: a segment's length does
+         -- not depend on the player, and joining every event to every player
+         -- sorted 1.5M rows (18 s of a 26 s refresh, 2026-12-14).
+         SELECT d.team_id,
             s.game_year,
             d.game_id,
             d.lineup_hash,
             d.segment_id,
             MAX(d.segment_seconds)::numeric AS seg_seconds
-           FROM base0 b0
-             JOIN basketball_test.df_pts_poss_lineups_longer_mv d
-               ON d.lineup_hash = b0.lineup_hash
-              AND d.team_id = b0.team_id
+           FROM basketball_test.df_pts_poss_lineups_longer_mv d
              JOIN sched s USING (game_id)
           WHERE d.segment_id IS NOT NULL
             AND d.segment_seconds IS NOT NULL
-          GROUP BY b0.player_id, b0.team_id, b0.is_on_key, s.game_year, d.game_id, d.lineup_hash, d.segment_id
+          GROUP BY d.team_id, s.game_year, d.game_id, d.lineup_hash, d.segment_id
+        ), player_segments AS (
+         SELECT b0.player_id,
+            b0.team_id,
+            b0.is_on_key,
+            ls.game_year,
+            ls.game_id,
+            ls.lineup_hash,
+            ls.segment_id,
+            ls.seg_seconds
+           FROM base0 b0
+             JOIN lineup_segments ls
+               ON ls.lineup_hash = b0.lineup_hash
+              AND ls.team_id = b0.team_id
+              AND ls.game_year = b0.game_year
         ), player_minutes AS (
          SELECT player_segments.player_id,
             player_segments.team_id,

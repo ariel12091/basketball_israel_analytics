@@ -38,11 +38,15 @@ BEGIN
            FROM basketball_test.schedule s
            JOIN affected_years ay ON ay.game_year = s.game_year
         ), base0 AS (
+         -- Pairings are kept per season: a lineup that recurs in a later season must
+         -- not give a player rows in the earlier one (players 1640 and 2035, 2025-26).
          SELECT DISTINCT ll.player_id,
             ll.team_id,
             ll.lineup_hash,
+            ls.game_year,
             COALESCE(ll.is_on_verdict, 0::numeric)::integer AS is_on_key
            FROM basketball_test.lineups_lookup ll
+           JOIN sched ls ON ls.game_id = ll.game_id
         ), clean_stats AS (
          SELECT d.id,
             d.game_id,
@@ -88,7 +92,7 @@ BEGIN
             cf.parent_param
            FROM base0 b0
              JOIN clean_stats cs ON b0.lineup_hash = cs.lineup_hash
-             JOIN sched s ON cs.game_id = s.game_id
+             JOIN sched s ON cs.game_id = s.game_id AND s.game_year = b0.game_year
              LEFT JOIN complex_flags cf ON cs.id = cf.main_id
         ), agg AS (
          SELECT cd.player_id,

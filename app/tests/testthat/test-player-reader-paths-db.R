@@ -95,8 +95,11 @@ test_that("Player Stats: the starters filter of the action-row reader is a parti
 test_that("On/Off Four Factors: the season view equals both stored readers", {
   for (gy in names(SEASONS)) {
     view <- dbq(sprintf("SELECT * FROM basketball_test.player_advanced_stats_mv WHERE game_year = %s", gy))
+    # A side with floor time and no possession end (player 1167, game 464):
+    # no possessions is NULL in the view and 0 in the readers.
+    none <- function(d) { for (k in grep("_poss$", names(d), value = TRUE)) d[[k]][is.na(d[[k]])] <- 0; d }
     for (fn in c("four_factors_compute", "four_factors_dashboard_compute")) {
-      g <- gaps(view, dbq(sprintf("SELECT * FROM basketball_test.%s(%s)", fn, gy)))
+      g <- gaps(none(view), none(dbq(sprintf("SELECT * FROM basketball_test.%s(%s)", fn, gy))))
       expect_equal(c(g$only_a, g$only_b), c(0, 0), label = paste(gy, fn, "players on one side only"))
       expect_gte(length(g$gap), 37, label = paste(gy, fn, "shared columns"))
       expect_no_gap(g, paste(gy, fn))
