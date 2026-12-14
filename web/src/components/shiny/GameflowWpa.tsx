@@ -5,7 +5,7 @@
 // is crowded). The numbers come from the server (gameflowSummary()); this file
 // only formats and orders them.
 import type { GameflowPayload } from "../../server/gameflowRepo";
-import { wpaText, wpaWhy } from "../../rules/gameflowWpa";
+import { OPP_PLAYS, wpaText, wpaWhy, type WpaPart } from "../../rules/gameflowWpa";
 
 /** A lane comparator: win % added, highest first; lanes without it after, in
  *  their usual order. `wpa` is keyed by laneKey ("side:player_key"). */
@@ -22,7 +22,7 @@ export function byWpa(wpa: Map<string, number>) {
   };
 }
 
-type Ranked = { side: "own" | "opp"; player_key: string; player: string; wpa: number | null; wpaTop: { kind: string; wpa: number }[] };
+type Ranked = { side: "own" | "opp"; player_key: string; player: string; wpa: number | null; wpaParts: WpaPart[] };
 
 /** Both teams' players by win % added, highest first; no credited play, no row. */
 export function wpaRanking<P extends Ranked>(players: P[]): (P & { wpa: number })[] {
@@ -45,6 +45,23 @@ export function unassignedLines(
   });
 }
 
+/** What a player's value is made of, best first. */
+function WpaParts({ parts }: { parts: WpaPart[] }) {
+  return (
+    <dl className="gf-wpa-parts">
+      {[...parts].sort((a, b) => b.wpa - a.wpa).map((p) => (
+        <div key={p.kind}>
+          <dt>
+            {p.kind}
+            {p.kind === OPP_PLAYS && <small>A fifth of each play that no one player answered for</small>}
+          </dt>
+          <dd>{wpaText(p.wpa)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 /** The Win % added tab: one ranking across both teams (user 2026-12-11). */
 export function WpaRanking({ data }: { data: GameflowPayload }) {
   const team = { own: data.meta.ownTeam, opp: data.meta.oppTeam },
@@ -53,18 +70,24 @@ export function WpaRanking({ data }: { data: GameflowPayload }) {
     <section className="gf-wpa" aria-label="Win % added">
       <p className="gf-wpa-lede">
         Each player’s win % added: how much the plays credited to them moved their team’s chance of winning.
+        Select a player for the full breakdown.
       </p>
       <ol className="gf-wpa-list">
         {wpaRanking(data.players).map((p, i) => (
           <li key={`${p.side}:${p.player_key}`} className="gf-wpa-row">
-            <span className="gf-wpa-rank">{i + 1}</span>
-            <span className="gf-wpa-name">
-              <span className={`gf-wpa-dot is-${p.side}`} aria-hidden="true" />
-              {p.player}
-              <span className="gf-wpa-team"> {team[p.side]}</span>
-            </span>
-            <b className="gf-wpa-val">{wpaText(p.wpa)}</b>
-            {p.wpaTop.length > 0 && <span className="gf-wpa-why">{wpaWhy(p.wpaTop)}</span>}
+            <details>
+              <summary>
+                <span className="gf-wpa-rank">{i + 1}</span>
+                <span className="gf-wpa-name">
+                  <span className={`gf-wpa-dot is-${p.side}`} aria-hidden="true" />
+                  {p.player}
+                  <span className="gf-wpa-team"> {team[p.side]}</span>
+                </span>
+                <b className="gf-wpa-val">{wpaText(p.wpa)}</b>
+                <span className="gf-wpa-why">{wpaWhy(p.wpaParts)}</span>
+              </summary>
+              <WpaParts parts={p.wpaParts} />
+            </details>
           </li>
         ))}
       </ol>

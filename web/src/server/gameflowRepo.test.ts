@@ -3,12 +3,12 @@ import { cacheHeaders } from "./api";
 import { withSettledWpa, type GameflowPayload, type GameflowWpaPayload } from "./gameflowRepo";
 
 const base = {
-  players: [{ side: "own", player_key: "7", player: "SEVEN", wpa: null, wpaTop: [] }],
+  players: [{ side: "own", player_key: "7", player: "SEVEN", wpa: null, wpaParts: [] }],
   wpaUnassigned: [],
   topPlayer: null,
   meta: { version: "v1", league: "il", game: 1, team: 2 },
 } as unknown as GameflowPayload;
-const row = { team_id: 2, player_id: 7, line: "player", wpa: 0.2, kind1: "steal", wpa1: 0.2, kind2: null, wpa2: null };
+const row = { team_id: 2, player_id: 7, line: "player", wpa: 0.2, parts: [{ kind: "steal", wpa: 0.2 }] };
 const url = new URL("https://x.test/api/v1/il/gameflow?game_id=1&team_id=2&v=v1");
 
 describe("the whole Gameflow answer (API, chat)", () => {

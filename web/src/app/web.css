@@ -583,11 +583,27 @@ a.ibpl-gameflow-back { text-decoration: none; }
 .gf-wpa { max-width: 640px; margin: 0 auto; font-size: 0.875rem; line-height: 1.4; }
 .gf-wpa-lede { margin: 0 0 8px; color: var(--ibpl-text-muted); font-size: 0.8125rem; }
 .gf-wpa-list { list-style: none; margin: 0; padding: 0; }
-.gf-wpa-row { display: grid; grid-template-columns: 2ch 1fr auto; column-gap: 10px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--ibpl-border, rgba(127,127,127,.2)); }
+.gf-wpa-row { border-top: 1px solid var(--ibpl-border, rgba(127,127,127,.2)); }
+.gf-wpa-row summary { display: grid; grid-template-columns: 2ch 1fr auto; column-gap: 10px; align-items: baseline; padding: 6px 0; list-style: none; cursor: pointer; }
+@media (pointer: coarse) { .gf-wpa-row summary { padding: 12px 0; } }
+.gf-wpa-row summary::-webkit-details-marker { display: none; }
+.gf-wpa-row summary:focus-visible { outline: 2px solid var(--ibpl-accent); outline-offset: 2px; }
+@media (hover: hover) { .gf-wpa-row summary:hover .gf-wpa-name { text-decoration: underline; text-underline-offset: 3px; } }
+/* The open/close mark, beside the name: right when closed, down when open. */
+.gf-wpa-name::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 8px; vertical-align: 2px; border: solid var(--ibpl-accent); border-width: 0 2px 2px 0; transform: rotate(-45deg); }
+.gf-wpa-row details[open] .gf-wpa-name::after { transform: rotate(45deg); vertical-align: 3px; }
+/* Open, the full list replaces the two largest parts. */
+.gf-wpa-row details[open] .gf-wpa-why { display: none; }
+.gf-wpa-parts { margin: 0 0 10px; padding-left: calc(2ch + 10px); font-size: 0.8125rem; }
+.gf-wpa-parts > div { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+.gf-wpa-parts dt { font-weight: 400; color: var(--ibpl-text-muted); }
+.gf-wpa-parts dt::first-letter { text-transform: uppercase; }
+.gf-wpa-parts dt small { display: block; font-size: 0.75rem; }
+.gf-wpa-parts dd { margin: 0; font-family: var(--ibpl-font-mono); font-variant-numeric: tabular-nums; }
 .gf-wpa-row:first-child { border-top: 0; }
 .gf-wpa-rank { color: var(--ibpl-text-faint, var(--ibpl-text-muted)); font-variant-numeric: tabular-nums; text-align: right; }
 .gf-wpa-name { min-width: 0; font-weight: 600; }
-.gf-wpa-team { font-weight: 400; font-size: 0.75rem; color: var(--ibpl-text-muted); }
+.gf-wpa-team { display: inline-block; font-weight: 400;font-size: 0.75rem; color: var(--ibpl-text-muted); }
 .gf-wpa-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: var(--gf-own, var(--ibpl-accent)); }
 .gf-wpa-dot.is-opp { background: var(--gf-opp, var(--ibpl-text-muted)); }
 .gf-wpa-val { font-family: var(--ibpl-font-mono); font-variant-numeric: tabular-nums; }

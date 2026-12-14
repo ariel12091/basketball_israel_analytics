@@ -48,11 +48,10 @@ describe("gameflowSummary: player WPA", () => {
   const dibKey = s.players.find((p) => p.player.includes("DIBARTOLOMEO"))!.player_key;
   const oppKey = s.players.find((p) => p.side === "opp")!.player_key;
   const row = (team_id: number, player_id: number | null, line: RawPlayerWpa["line"], wpa: number,
-    kind1: string | null = null, wpa1: number | null = null, kind2: string | null = null, wpa2: number | null = null): RawPlayerWpa =>
-    ({ team_id, player_id, line, wpa, kind1, wpa1, kind2, wpa2 });
+    parts: RawPlayerWpa["parts"] = []): RawPlayerWpa => ({ team_id, player_id, line, wpa, parts });
   const raw: RawPlayerWpa[] = [
-    row(3, Number(oppKey), "player", 0.31, "3pt made", 0.2, "steal", 0.11),
-    row(2, Number(dibKey), "player", 0.12, "2pt made", 0.15, "turnover", -0.03),
+    row(3, Number(oppKey), "player", 0.31, [{ kind: "3pt made", wpa: 0.2 }, { kind: "steal", wpa: 0.11 }]),
+    row(2, Number(dibKey), "player", 0.12, [{ kind: "2pt made", wpa: 0.1 }, { kind: "3pt made", wpa: 0.05 }, { kind: "turnover", wpa: -0.03 }]),
     row(2, null, "clock", 0.05),
     row(3, null, "clock", -0.05),
     row(2, null, "team", 0.01),
@@ -62,7 +61,8 @@ describe("gameflowSummary: player WPA", () => {
   it("players carry their WPA and breakdown", () => {
     const dib = w.players.find((p) => p.player_key === dibKey)!;
     expect(dib.wpa).toBe(0.12);
-    expect(dib.wpaTop).toEqual([{ kind: "2pt made", wpa: 0.15 }, { kind: "turnover", wpa: -0.03 }]);
+    expect(dib.wpaParts.map((p) => p.kind)).toEqual(["baskets made", "turnovers"]);
+    expect(dib.wpaParts[0].wpa).toBeCloseTo(0.15, 12);
   });
   it("top player is the largest WPA from either team", () => {
     // The opponent (team 3) leads even though the fixture's own team won.
@@ -71,7 +71,7 @@ describe("gameflowSummary: player WPA", () => {
   it("a player with no credit row has wpa null", () => {
     const other = w.players.find((p) => p.player_key !== dibKey && p.player_key !== oppKey)!;
     expect(other.wpa).toBeNull();
-    expect(other.wpaTop).toEqual([]);
+    expect(other.wpaParts).toEqual([]);
   });
   it("unassigned lines are per side", () => {
     expect(w.wpaUnassigned).toEqual([
@@ -91,7 +91,7 @@ describe("gameflowSummary: player WPA", () => {
   });
   it("applyWpa replaces WPA already on the players", () => {
     expect(applyWpa(w.players, [], 2)).toMatchObject({ topPlayer: null, wpaUnassigned: [] });
-    expect(applyWpa(w.players, [], 2).players.every((p) => p.wpa === null && p.wpaTop.length === 0)).toBe(true);
+    expect(applyWpa(w.players, [], 2).players.every((p) => p.wpa === null && p.wpaParts.length === 0)).toBe(true);
   });
   it("no WPA rows: wpa null, no top player, no unassigned lines", () => {
     const none = gameflowSummary(model, names, [], 2);
