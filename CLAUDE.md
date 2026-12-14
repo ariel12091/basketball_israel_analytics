@@ -758,7 +758,7 @@ than adding a special case:
    Note the 2025 cup ids come from a different provider space (normal range is 23-64942). Harmless for display — both game-log tabs sort on date first and use `game_id` only as a same-date tiebreak — but anything keying or ordering on `game_id` alone will place them after every other game.
    They are also the 14 team-games that `verify_minutes_migration()` skips as "absent from both sides"; if they are ever backfilled that exemption should stop finding them.
 
-2. **BACKLOG (user 2026-11-21): a general rule for mislabelled periods.** Flag, and where safe relabel, rows whose quarter goes backwards in action-id order (game 62506: a Q2 rebound labelled Q1, a Q3 free throw and rebound labelled Q2; fixed by hand in `KNOWN_PERIOD_LABEL_CORRECTIONS`, `etl/etl_onoff.R`, #114). Today such a game fails the lineup coverage gate and writes nothing, so it is safe but needs a hand fix. Model it on `restamp_misplaced_dead_ball_runs()` (#113): scan every season first, log each change, leave ambiguous cases to the hand table.
+2. ~~A general rule for mislabelled periods~~ **DONE 2026-12-14** (`relabel_mislabelled_quarters()`, `move_late_entered_plays()`, `etl/etl_onoff.R`). A play whose quarter goes backwards in action-id order is judged by the play it is linked to (`parent_action_id`), not by its clock: linked to a play in the labelled quarter = entered late, moved beside it (462, 472, 62506); no link and a clock that fits the later quarter = wrong label, relabelled (402, 417). By hand still: game 406 and two rows of 62506 (no free id). Games loaded before this keep their old rows until re-run with `game_ids=`.
 
 **Performance (React+Plumber):**
 1. Profile SQL functions with `EXPLAIN (ANALYZE, BUFFERS)` for filtered cases
