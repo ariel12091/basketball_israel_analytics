@@ -334,6 +334,48 @@ KNOWN_PERIOD_LABEL_CORRECTIONS <- tibble::tribble(
   62506L,   625060512L, 625060514L, 2L,         3L,                 "Free throw at 05:07 and team rebound at 05:05 numbered after the Q3 05:07 timeout but labelled Q2"
 )
 
+# Plays the scorer entered long after they happened: the row carries the right
+# quarter, but an action id from the moment of entry. Lineups are matched on
+# quarter and action id, so such a row can fall where its quarter has no lineup
+# and the coverage gate rolls the game back. Each row is moved to a free id
+# beside its parent: an id the feed gives to a clock tick, which clean_actions()
+# drops. Applied only while the feed still shows the row exactly as listed.
+KNOWN_LATE_ENTRY_CORRECTIONS <- tibble::tribble(
+  ~game_id, ~id,      ~type,    ~quarter, ~wrong_quarter_time, ~parent_action_id, ~corrected_id, ~corrected_quarter_time, ~reason,
+  472L,     4720414L, "assist", 1L,       "10:00",             4720017L,          4720016L,      "09:43",                 "Assist of the Q1 09:43 basket, entered at half-time between the Q3 opening substitutions"
+)
+
+apply_known_late_entry_corrections <- function(df, game_id_val) {
+  corr <- KNOWN_LATE_ENTRY_CORRECTIONS |>
+    dplyr::filter(game_id == as.integer(game_id_val))
+  for (i in seq_len(nrow(corr))) {
+    ids <- as.integer(df$id)
+    row <- which(ids == corr$id[[i]])
+    if (!length(row)) {
+      done <- any(ids == corr$corrected_id[[i]] & df$type == corr$type[[i]])
+      if (!done) warning(sprintf(
+        "Known late-entry correction for game %s skipped: id %s is not in the feed. Re-verify KNOWN_LATE_ENTRY_CORRECTIONS.",
+        game_id_val, corr$id[[i]]), call. = FALSE)
+      next
+    }
+    as_listed <- length(row) == 1L &&
+      df$type[row] %in% corr$type[[i]] &&
+      as.integer(df$quarter[row]) %in% corr$quarter[[i]] &&
+      df$quarter_time[row] %in% corr$wrong_quarter_time[[i]] &&
+      as.integer(df$parent_action_id[row]) %in% corr$parent_action_id[[i]]
+    taken <- any(ids == corr$corrected_id[[i]] & df$type != "clock")
+    if (!as_listed || taken) {
+      warning(sprintf(
+        "Known late-entry correction for game %s skipped at id %s: feed no longer shows the expected rows. Re-verify KNOWN_LATE_ENTRY_CORRECTIONS.",
+        game_id_val, corr$id[[i]]), call. = FALSE)
+      next
+    }
+    df$id[row] <- corr$corrected_id[[i]]
+    df$quarter_time[row] <- corr$corrected_quarter_time[[i]]
+  }
+  df
+}
+
 apply_known_period_label_corrections <- function(df, game_id_val) {
   corr <- KNOWN_PERIOD_LABEL_CORRECTIONS |>
     dplyr::filter(game_id == as.integer(game_id_val))
@@ -584,6 +626,8 @@ clean_actions <- function(pbp) {
 
   # Correct known period-label errors before deriving game time or lineups.
   a <- apply_known_period_label_corrections(a, game_id_val)
+  # Then move plays entered late next to the play they belong to.
+  a <- apply_known_late_entry_corrections(a, game_id_val)
 
   # Correct known bad clock stamps BEFORE end_quarter_seconds_remaining /
   # end_game_seconds_remaining are derived from quarter_time below, so the
