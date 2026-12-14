@@ -23,12 +23,16 @@ BEGIN
     onoff_minutes
   )
   WITH base0 AS (
+    -- Pairings are kept per season: a lineup that recurs in a later season must
+    -- not give a player rows in the earlier one (players 1640 and 2035, 2025-26).
     SELECT DISTINCT
       ll.player_id,
       ll.team_id,
       ll.lineup_hash,
+      ls.game_year,
       COALESCE(ll.is_on_verdict, 0::numeric)::integer AS is_on_key
     FROM basketball_test.lineups_lookup ll
+    JOIN basketball_test.schedule ls ON ls.game_id = ll.game_id
   ),
   clean_stats AS (
     SELECT
@@ -169,6 +173,7 @@ BEGIN
     JOIN lineup_totals lt
       ON lt.lineup_hash = b0.lineup_hash
      AND lt.team_id = b0.team_id
+     AND lt.game_year = b0.game_year
     LEFT JOIN onoff_lineup_minutes lm
       ON lm.game_id = lt.game_id
      AND lm.team_id = lt.team_id
@@ -205,7 +210,7 @@ BEGIN
       cs.segment_seconds
     FROM base0 b0
     JOIN clean_stats cs ON b0.lineup_hash = cs.credit_lineup_hash AND b0.team_id = cs.team_id
-    JOIN basketball_test.schedule s ON cs.game_id = s.game_id
+    JOIN basketball_test.schedule s ON cs.game_id = s.game_id AND s.game_year = b0.game_year
     LEFT JOIN complex_flags cf ON cs.id = cf.main_id
   ),
   floor_data AS (
@@ -222,7 +227,7 @@ BEGIN
       cs.segment_seconds
     FROM base0 b0
     JOIN clean_stats cs ON b0.lineup_hash = cs.lineup_hash AND b0.team_id = cs.team_id
-    JOIN basketball_test.schedule s ON cs.game_id = s.game_id
+    JOIN basketball_test.schedule s ON cs.game_id = s.game_id AND s.game_year = b0.game_year
   ),
   segment_times AS (
     SELECT

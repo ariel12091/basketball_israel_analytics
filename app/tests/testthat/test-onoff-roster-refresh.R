@@ -1,11 +1,11 @@
 source(repo_file("..", "etl", "onoff_roster_refresh.R"), local = TRUE)
 
-pairs <- function(team_id, player_id, lineup_hash, is_on_key)
-  data.frame(team_id = team_id, player_id = player_id, lineup_hash = lineup_hash,
-             is_on_key = is_on_key)
+pairs <- function(team_id, player_id, lineup_hash, is_on_key, game_year = 2027L)
+  data.frame(game_year = game_year, team_id = team_id, player_id = player_id,
+             lineup_hash = lineup_hash, is_on_key = is_on_key)
 
 # Team 6 played lineup A in games 393 and 413, B only in 413; team 9 played C.
-games <- data.frame(game_id = c(393L, 413L, 413L, 414L), team_id = c(6L, 6L, 6L, 9L),
+games <- data.frame(game_id = c(393L, 413L, 413L, 414L), game_year = 2027L, team_id = c(6L, 6L, 6L, 9L),
                     lineup_hash = c("A", "A", "B", "C"))
 before <- pairs(c(6L, 6L, 9L), c(100L, 100L, 200L), c("A", "B", "C"), c(1L, 1L, 1L))
 
@@ -31,6 +31,14 @@ test_that("an existing player's new pairing for an old lineup refreshes its earl
   # A flipped on/off verdict is a new pairing as well.
   flipped <- rbind(before, pairs(6L, 100L, "A", 0L))
   expect_identical(onoff_roster_refresh_ids(413L, before, flipped, games), c(393L, 413L))
+})
+
+# 2026-12: three 2026-27 games replayed 2025-26 lineups of team 2 and moved two
+# players' 2025-26 OFF sides.
+test_that("a lineup that recurs in a new season leaves last season's games alone", {
+  both <- rbind(games, data.frame(game_id = 60L, game_year = 2026L, team_id = 6L, lineup_hash = "A"))
+  after <- rbind(before, pairs(6L, 1384L, "A", 0L))
+  expect_identical(onoff_roster_refresh_ids(413L, before, after, both), c(393L, 413L))
 })
 
 test_that("a pairing on one team never refreshes another team's games", {

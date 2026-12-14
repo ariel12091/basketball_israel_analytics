@@ -73,21 +73,37 @@ for (lg in c("il", "euro")) {
 
   test_that(paste(lg, "player_wpa_plays agrees with game_win_probability at period starts"), {
     skip_if(nrow(gs) == 0, "no games in scope")
-    # At each period's first possession both price the same state: the score
-    # before it, the ball with that possession's team, the period's full time.
+    # At a period's first possession both price the same score at the period's
+    # full time. They can differ on one thing: the walk gives the ball to the
+    # offence of the period's first play, the possession list to the team that
+    # ends its first possession (a foul before it is the usual case, 1-7% of
+    # starts on 2026-12-14). So a gap must vanish with the ball on the other
+    # side, and stay rare. Tip-off is left out: it is priced with no ball (v3).
     set.seed(12)
-    for (i in sample(seq_len(nrow(gs)), min(5L, nrow(gs)))) {
+    starts <- 0L; other_ball <- 0L
+    for (i in sample(seq_len(nrow(gs)), min(20L, nrow(gs)))) {
       g <- gs$game_id[i]; p <- plays(lg, g); if (!nrow(p)) next
-      w <- q("SELECT DISTINCT ON (period) period, home_win_probability AS v FROM basketball_test.game_win_probability($1, $2)
-               WHERE NOT is_final ORDER BY period, possession_no", list(lg, g))
+      w <- q("SELECT s.period, w.home_win_probability AS v,
+                     basketball_test.win_prob_value(m, (s.home_score - s.away_score)::double precision,
+                       CASE WHEN s.home_has_ball THEN -1 ELSE 1 END, s.seconds_left::double precision,
+                       basketball_test.win_prob_mu(m, $1::text, s.neutral, s.home_prior_net, s.home_prior_poss,
+                         s.away_prior_net, s.away_prior_poss, s.home_prior_games, s.away_prior_games)) AS v_other
+                FROM (SELECT DISTINCT ON (period) * FROM basketball_test.win_prob_states($1::text, ARRAY[$2::int4])
+                       WHERE NOT is_final ORDER BY period, possession_no) s
+                JOIN basketball_test.game_win_probability($1::text, $2::int4) w USING (possession_no)
+               CROSS JOIN basketball_test.win_prob_model m
+               WHERE m.active AND s.period > 1 ORDER BY s.period", list(lg, g))
       h <- p[p$team_id == gs$home_id[i], ]
       first <- tapply(p$seq, p$period, min)
       walk <- vapply(w$period, function(per) {
         s0 <- first[[as.character(per)]]
         0.5 + sum(h$wpa[h$seq < s0]) + sum(h$wpa[h$seq == s0 & h$line == "period_start"])
       }, numeric(1))
-      expect_lt(max(abs(walk - w$v)), 1e-9)
+      gap <- abs(walk - w$v)
+      expect_lt(max(pmin(gap, abs(walk - w$v_other))), 1e-9, label = paste(lg, g, "gap at a period start"))
+      starts <- starts + length(gap); other_ball <- other_ball + sum(gap > 1e-9)
     }
+    expect_lte(other_ball, 0.2 * starts)
   })
 
   test_that(paste(lg, "an assisted made shot gives the passer a third of its swing"), {
@@ -113,15 +129,15 @@ for (lg in c("il", "euro")) {
     skip_if(nrow(gs) == 0, "no games in scope")
     # A steal or block paired with the wrong play lands under the other team,
     # and the zero-sum check cannot see it (2026-12-13: about 8% of EuroLeague blocks).
-    ids <- paste(gs$game_id, collapse = ",")
     roster <- if (lg == "il") "SELECT DISTINCT game_id, team_id, player_id FROM basketball_test.lineups_lookup"
               else "SELECT DISTINCT game_id, team_id, player_id::int AS player_id FROM euroleague.full_rosters"
-    r <- q(sprintf("WITH w AS (SELECT g AS game_id, p.* FROM unnest('{%s}'::int4[]) g
+    # In batches: a whole EuroLeague season in one query passes the 30 s limit.
+    r <- do.call(rbind, lapply(split(gs$game_id, (seq_along(gs$game_id) - 1L) %/% 25L), function(ids) q(sprintf("WITH w AS (SELECT g AS game_id, p.* FROM unnest('{%s}'::int4[]) g
                                 CROSS JOIN LATERAL basketball_test.player_wpa('%s', g) p WHERE p.player_id IS NOT NULL)
                     SELECT count(*) AS n, count(*) FILTER (WHERE r.player_id IS NULL) AS stray
-                      FROM w LEFT JOIN (%s) r USING (game_id, team_id, player_id)", ids, lg, roster))
-    expect_gt(r$n, 0)
-    expect_equal(r$stray, 0)
+                      FROM w LEFT JOIN (%s) r USING (game_id, team_id, player_id)", paste(ids, collapse = ","), lg, roster))))
+    expect_gt(sum(r$n), 0)
+    expect_equal(sum(r$stray), 0)
   })
 }
 
