@@ -319,60 +319,159 @@ KNOWN_CLOCK_STAMP_CORRECTIONS <- tibble::tribble(
   463L, 4630619L, "10:00", "09:55", "Q4 dead-ball sub (after the 09:55 turnover) stamped with the period-start clock"
 )
 
-# Game 402's archived Basket payload contains a coherent Q4 action stream, but
-# 87 interleaved rows retain quarter=3 after Q4 begins. Their IDs, user times,
-# and clocks align with the surrounding Q4 rows; the block includes clocks,
-# substitutions, timeouts, one missed shot, and its offensive rebound.
+# Game 406's feed labels whole quarters wrongly (Q2 as Q3, Q3 as the first half
+# of Q4), so no play sits in a quarter earlier than its neighbours' and the
+# general rules below cannot see it. Game 62506: see its reason.
 KNOWN_PERIOD_LABEL_CORRECTIONS <- tibble::tribble(
   ~game_id, ~min_id,   ~max_id,   ~wrong_quarter, ~corrected_quarter, ~reason,
-  402L,     4020627L, 4020822L, 3L,             4L,                 "Q4 rows mislabeled as Q3 in archived Basket payload",
   406L,     4060239L, 4060417L, 3L,             2L,                 "Provider Q3 is the complete Q2 action stream",
   406L,     4060419L, 4060590L, 4L,             3L,                 "Clocked first half of provider Q4 is the complete Q3 action stream",
-  417L,     4170541L, 4170550L, 2L,             3L,                 "Q3 opening five-player IN declarations mislabeled as Q2",
-  462L,     4620637L, 4620637L, 2L,             3L,                 "Stray foul-drawn at 02:21 numbered between Q3 02:22 and 02:21 actions but labelled Q2",
-  62506L,   625060238L, 625060238L, 1L,         2L,                 "Defensive rebound at 08:15 numbered between Q2 08:22 and 08:12 actions but labelled Q1",
-  62506L,   625060512L, 625060514L, 2L,         3L,                 "Free throw at 05:07 and team rebound at 05:05 numbered after the Q3 05:07 timeout but labelled Q2"
+  62506L,   625060512L, 625060514L, 2L,         3L,                 "And-one free throw and rebound of the Q2 00:30 basket, entered at Q3 05:07; no free id before half-time, so they stay where they were entered"
 )
 
-# Plays the scorer entered long after they happened: the row carries the right
-# quarter, but an action id from the moment of entry. Lineups are matched on
-# quarter and action id, so such a row can fall where its quarter has no lineup
-# and the coverage gate rolls the game back. Each row is moved to a free id
-# beside its parent: an id the feed gives to a clock tick, which clean_actions()
-# drops. Applied only while the feed still shows the row exactly as listed.
-KNOWN_LATE_ENTRY_CORRECTIONS <- tibble::tribble(
-  ~game_id, ~id,      ~type,    ~quarter, ~wrong_quarter_time, ~parent_action_id, ~corrected_id, ~corrected_quarter_time, ~reason,
-  472L,     4720414L, "assist", 1L,       "10:00",             4720017L,          4720016L,      "09:43",                 "Assist of the Q1 09:43 basket, entered at half-time between the Q3 opening substitutions"
-)
+# Plays whose quarter goes backwards in action-id order. Lineups are matched on
+# quarter and id, so such a play takes a wrong lineup or none, and none rolls
+# the whole game back. The play it is linked to (parent_action_id) says which of
+# the two is wrong:
+#   1. No link, or the linked play is in the later quarter too: the LABEL is
+#      wrong when the play's own quarter had already run past its clock and the
+#      clock fits between its neighbours in the later quarter. Relabelled
+#      (402: 28 plays; 417: the ten Q3 opening substitutions, not the twenty Q2
+#      ones beside them).
+#   2. The linked play is in the labelled quarter: the label is right and the
+#      scorer ENTERED the play late, so its id and clock are those of the moment
+#      of entry. Moved to a free id beside the linked play, with its clock (462,
+#      472, 62506). Never relabelled by clock: a late entry's clock always fits
+#      the quarter it was entered in.
+# Anything else is left alone. Free ids: those the feed gives to clock ticks,
+# which clean_actions() drops, or skips. With none free the play stays, with a
+# warning: if the coverage gate then rejects the game, add it to the table above.
+# Scan of the 525 archived games, 2024-25 to 2026-27: 2026-12-14.
+LATE_ENTRY_MAX_ID_DISTANCE <- 25L
 
-apply_known_late_entry_corrections <- function(df, game_id_val) {
-  corr <- KNOWN_LATE_ENTRY_CORRECTIONS |>
-    dplyr::filter(game_id == as.integer(game_id_val))
-  for (i in seq_len(nrow(corr))) {
-    ids <- as.integer(df$id)
-    row <- which(ids == corr$id[[i]])
-    if (!length(row)) {
-      done <- any(ids == corr$corrected_id[[i]] & df$type == corr$type[[i]])
-      if (!done) warning(sprintf(
-        "Known late-entry correction for game %s skipped: id %s is not in the feed. Re-verify KNOWN_LATE_ENTRY_CORRECTIONS.",
-        game_id_val, corr$id[[i]]), call. = FALSE)
-      next
-    }
-    as_listed <- length(row) == 1L &&
-      df$type[row] %in% corr$type[[i]] &&
-      as.integer(df$quarter[row]) %in% corr$quarter[[i]] &&
-      df$quarter_time[row] %in% corr$wrong_quarter_time[[i]] &&
-      as.integer(df$parent_action_id[row]) %in% corr$parent_action_id[[i]]
-    taken <- any(ids == corr$corrected_id[[i]] & df$type != "clock")
-    if (!as_listed || taken) {
-      warning(sprintf(
-        "Known late-entry correction for game %s skipped at id %s: feed no longer shows the expected rows. Re-verify KNOWN_LATE_ENTRY_CORRECTIONS.",
-        game_id_val, corr$id[[i]]), call. = FALSE)
-      next
-    }
-    df$id[row] <- corr$corrected_id[[i]]
-    df$quarter_time[row] <- corr$corrected_quarter_time[[i]]
+#' Plays of one game labelled with an earlier quarter than the one they are in.
+#'
+#' @param remaining seconds left in the period, one per row.
+#' @return data.frame(index, quarter): the rows to relabel and their quarter.
+mislabelled_quarter_plays <- function(id, quarter, remaining, type, parent_id) {
+  ord <- order(id)
+  ord <- ord[!is.na(quarter[ord]) & !is.na(remaining[ord])]
+  out <- data.frame(index = integer(0), quarter = integer(0))
+  if (length(ord) < 3) return(out)
+  q <- quarter[ord]
+  r <- remaining[ord]
+  at <- seq_along(ord)
+  running <- cummax(q)
+  back <- q < running
+  if (!any(back)) return(out)
+  trusted <- which(!back)
+  slot <- findInterval(at, trusted)
+  before <- trusted[slot]
+  after <- trusted[slot + 1L]
+  # How far the play's own quarter had run before a later one began.
+  reached <- vapply(at, function(k) {
+    own <- if (back[k]) r[!back & q == q[k] & at < k]
+    if (length(own)) min(own) else Inf
+  }, numeric(1))
+  fits <- back & reached < r & !is.na(after) & q[after] == running &
+    r[before] >= r & r >= r[after]
+  parent <- match(parent_id[ord], id[ord])
+  linked <- !is.na(parent_id[ord]) & parent_id[ord] != 0L & parent_id[ord] != id[ord]
+  relabel <- fits & !linked
+  fixed_q <- ifelse(relabel, running, q)
+  relabel <- relabel | (fits & linked & !is.na(parent) & fixed_q[parent] == running)
+  relabel <- which(relabel)
+  data.frame(index = ord[relabel], quarter = as.integer(running[relabel]))
+}
+
+#' Relabel one game's mislabelled plays; only the quarter columns change.
+relabel_mislabelled_quarters <- function(df, game_id_val) {
+  if (!nrow(df)) return(df)
+  remaining <- suppressWarnings(lubridate::period_to_seconds(lubridate::ms(df$quarter_time)))
+  fixes <- mislabelled_quarter_plays(as.integer(df$id), as.integer(df$quarter), remaining,
+                                     df$type, as.integer(df$parent_action_id))
+  if (!nrow(fixes)) return(df)
+  was <- as.integer(df$quarter[fixes$index])
+  plays <- df$type[fixes$index] != "clock"
+  message(sprintf(
+    "Game %s: relabelled %d play(s) to the quarter their neighbours are in: %s",
+    game_id_val, sum(plays),
+    paste(sprintf("%s Q%d->Q%d", df$id[fixes$index], was, fixes$quarter)[plays], collapse = ", ")
+  ))
+  df$quarter[fixes$index] <- fixes$quarter
+  for (col in intersect(c("parameters_current_quarter", "parameters_quarter"), names(df))) {
+    same <- which(as.integer(df[[col]][fixes$index]) == was)
+    df[[col]][fixes$index[same]] <- fixes$quarter[same]
   }
+  df
+}
+
+#' Plays of one game entered after their quarter was over.
+#'
+#' @return data.frame(index, new_id, quarter_time): the rows to move; new_id is
+#'   NA when no id is free in the same stretch of play.
+late_entered_plays <- function(id, quarter, quarter_time, type, parent_id,
+                               max_distance = LATE_ENTRY_MAX_ID_DISTANCE) {
+  live <- order(id)
+  live <- live[type[live] != "clock" & !is.na(quarter[live])]
+  out <- data.frame(index = integer(0), new_id = integer(0), quarter_time = character(0))
+  # A feed that repeats ids has no reliable order (clean_actions() rejects it).
+  if (length(live) < 2 || anyDuplicated(id[live])) return(out)
+  id <- id[live]
+  quarter <- quarter[live]
+  clock <- quarter_time[live]
+  type <- type[live]
+  parent_id <- parent_id[live]
+  parent <- match(parent_id, id)
+  late <- quarter < cummax(quarter) & !is.na(parent) & parent != seq_along(id) &
+    quarter[parent] == quarter
+  waiting <- late
+  for (k in which(late)) {
+    # These end or decide a possession, so they follow every row of their play
+    # and come before the next one. The others only need the play's lineup.
+    follows <- type[k] %in% c("rebound", "block", "freeThrow", "foul")
+    family <- which((id == parent_id[k] | parent_id %in% parent_id[k]) & !waiting)
+    anchor <- if (follows) family[which.max(id[family])] else parent[k]
+    at <- id[anchor]
+    wall <- type %in% c("substitution", "quarter", "game") |
+      (follows & type %in% c("shot", "freeThrow", "turnover", "rebound", "foul"))
+    wall <- id[wall & !waiting]
+    from <- if (type[k] == "assist") max(wall[wall < at], at - max_distance - 1L) + 1L else at + 1L
+    to <- min(wall[wall > at], at + max_distance + 1L) - 1L
+    free <- if (from <= to) setdiff(seq.int(from, to), id) else integer(0)
+    # The nearest; after the play rather than before it on a tie.
+    new_id <- if (length(free)) free[order(abs(free - at), free < at)][1] else NA_integer_
+    out <- rbind(out, data.frame(index = live[k], new_id = as.integer(new_id), quarter_time = clock[anchor]))
+    if (!is.na(new_id)) {
+      id[k] <- as.integer(new_id)
+      clock[k] <- clock[anchor]
+      waiting[k] <- FALSE
+    }
+  }
+  out
+}
+
+#' Move late-entered linked plays in one game's raw action rows.
+move_late_entered_plays <- function(df, game_id_val) {
+  if (!nrow(df)) return(df)
+  moves <- late_entered_plays(as.integer(df$id), as.integer(df$quarter), df$quarter_time,
+                              df$type, as.integer(df$parent_action_id))
+  if (!nrow(moves)) return(df)
+  stuck <- moves[is.na(moves$new_id), ]
+  if (nrow(stuck)) {
+    warning(sprintf("Game %s: no free id beside the play for late-entered id(s) %s; left as they are.",
+                    game_id_val, paste(df$id[stuck$index], collapse = ", ")), call. = FALSE)
+  }
+  moves <- moves[!is.na(moves$new_id), ]
+  if (!nrow(moves)) return(df)
+  message(sprintf(
+    "Game %s: moved %d play(s) entered after their quarter beside the play they belong to: %s",
+    game_id_val, nrow(moves),
+    paste(sprintf("%s %s -> %d (%s)", df$type[moves$index], df$id[moves$index],
+                  moves$new_id, moves$quarter_time), collapse = ", ")
+  ))
+  df$id[moves$index] <- moves$new_id
+  df$quarter_time[moves$index] <- moves$quarter_time
   df
 }
 
@@ -626,8 +725,9 @@ clean_actions <- function(pbp) {
 
   # Correct known period-label errors before deriving game time or lineups.
   a <- apply_known_period_label_corrections(a, game_id_val)
-  # Then move plays entered late next to the play they belong to.
-  a <- apply_known_late_entry_corrections(a, game_id_val)
+  # Then the general rules for plays whose quarter goes backwards in id order.
+  a <- relabel_mislabelled_quarters(a, game_id_val)
+  a <- move_late_entered_plays(a, game_id_val)
 
   # Correct known bad clock stamps BEFORE end_quarter_seconds_remaining /
   # end_game_seconds_remaining are derived from quarter_time below, so the

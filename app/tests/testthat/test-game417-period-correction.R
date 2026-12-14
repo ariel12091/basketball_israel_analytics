@@ -1,7 +1,7 @@
 game417_correction_env <- function() {
   env <- new.env(parent = globalenv())
   env$fill <- tidyr::fill
-  wanted <- c("KNOWN_PERIOD_LABEL_CORRECTIONS", "apply_known_period_label_corrections",
+  wanted <- c("mislabelled_quarter_plays", "relabel_mislabelled_quarters",
               "compute_lineups_lookup", "compute_stints", "add_terminal_stint_join_end")
   assignments <- Filter(function(e) is.call(e) && identical(e[[1]], as.name("<-")) &&
     as.character(e[[2]]) %in% wanted,
@@ -13,10 +13,18 @@ game417_correction_env <- function() {
   env
 }
 
+# The fixture predates the general rule and carries no links; none of its
+# backward-labelled rows has one in the feed.
+game417_linked <- function(actions) {
+  if (!"parent_action_id" %in% names(actions)) actions$parent_action_id <- 0L
+  actions
+}
+
 game417_actions <- function(env, corrected = TRUE) {
   fixture <- jsonlite::fromJSON(repo_file("tests", "fixtures", "game417-period-labels.json"))
-  actions <- fixture$actions
-  if (corrected) actions <- env$apply_known_period_label_corrections(actions, 417L)
+  actions <- game417_linked(fixture$actions)
+  if (corrected) actions <- suppressMessages(env$relabel_mislabelled_quarters(actions, 417L))
+  actions$parent_action_id <- NULL  # the SQL below lists its columns
   parts <- strsplit(actions$quarter_time, ":", fixed = TRUE)
   actions$end_quarter_seconds_remaining <- vapply(parts, function(x)
     as.numeric(x[[1]]) * 60 + as.numeric(x[[2]]), numeric(1))
@@ -28,8 +36,8 @@ game417_actions <- function(env, corrected = TRUE) {
 test_that("game 417 changes only its ten mislabeled Q3 IN declarations", {
   env <- game417_correction_env()
   fixture <- jsonlite::fromJSON(repo_file("tests", "fixtures", "game417-period-labels.json"))
-  original <- fixture$actions
-  corrected <- env$apply_known_period_label_corrections(original, 417L)
+  original <- game417_linked(fixture$actions)
+  expect_message(corrected <- env$relabel_mislabelled_quarters(original, 417L), "relabelled 10 play")
   changed <- original$quarter != corrected$quarter
   expect_identical(original$id[changed], 4170541L:4170550L)
   expect_true(all(original$type[changed] == "substitution"))
@@ -38,23 +46,42 @@ test_that("game 417 changes only its ten mislabeled Q3 IN declarations", {
   expect_identical(corrected[!changed, ], original[!changed, ])
   expect_identical(corrected[, setdiff(names(corrected), "quarter")],
                    original[, setdiff(names(original), "quarter")])
-  expect_identical(env$apply_known_period_label_corrections(corrected, 417L), corrected)
-  expect_identical(env$apply_known_period_label_corrections(original, 418L), original)
+  expect_identical(env$relabel_mislabelled_quarters(corrected, 417L), corrected)
   timed <- game417_actions(env)$actions
   expect_equal(timed$end_game_seconds_remaining[changed], rep(1200, 10L))
   expect_equal(timed$team_score, original$team_score)
 })
 
-test_that("quarter metadata follows the correction without changing repaired labels", {
+test_that("quarter metadata follows the correction; Q2 rows beside it stay", {
   env <- game417_correction_env()
-  rows <- data.frame(id = c(4170540L, 4170541L, 4170550L, 4170551L, 4170542L),
-    quarter = c(2L, 2L, 2L, 2L, 3L),
-    parameters_current_quarter = c(2L, 2L, NA, 2L, 3L),
-    parameters_quarter = c(2L, NA, 2L, 2L, 3L))
-  corrected <- env$apply_known_period_label_corrections(rows, 417L)
-  expect_identical(corrected$quarter, c(2L, 3L, 3L, 2L, 3L))
-  expect_identical(corrected$parameters_current_quarter, c(2L, 3L, NA, 2L, 3L))
-  expect_identical(corrected$parameters_quarter, c(2L, NA, 3L, 2L, 3L))
+  rows <- data.frame(id = 1:6, quarter = c(2L, 3L, 2L, 2L, 2L, 3L),
+    quarter_time = c("00:00", "10:00", "00:00", "10:00", "10:00", "09:40"),
+    type = c("shot", rep("substitution", 4), "shot"), parent_action_id = 0L,
+    parameters_current_quarter = c(2L, 3L, 2L, 2L, NA, 3L),
+    parameters_quarter = c(2L, 3L, 2L, NA, 2L, 3L))
+  fixed <- suppressMessages(env$relabel_mislabelled_quarters(rows, 1L))
+  expect_identical(fixed$quarter, c(2L, 3L, 2L, 3L, 3L, 3L))
+  expect_identical(fixed$parameters_current_quarter, c(2L, 3L, 2L, 3L, NA, 3L))
+  expect_identical(fixed$parameters_quarter, c(2L, 3L, 2L, NA, 3L, 3L))
+})
+
+test_that("a linked play takes its play's quarter, and one later label moves nothing", {
+  env <- game417_correction_env()
+  rows <- function(quarter, clock, type, parent) data.frame(id = seq_along(quarter),
+    quarter = as.integer(quarter), quarter_time = clock, type = type,
+    parent_action_id = as.integer(parent))
+  # Game 402: a Q4 miss and its rebound, both labelled Q3.
+  x <- rows(c(3, 4, 3, 3, 4), c("00:00", "07:40", "07:30", "07:28", "07:10"),
+            c("shot", "shot", "shot", "rebound", "shot"), c(0, 0, 0, 3, 0))
+  expect_identical(suppressMessages(env$relabel_mislabelled_quarters(x, 1L))$quarter,
+                   c(3L, 4L, 4L, 4L, 4L))
+  # Game 62562: an assist entered in Q4 for a Q3 basket keeps its label.
+  y <- rows(c(3, 3, 4, 3, 4), c("05:34", "00:00", "07:30", "07:26", "07:04"),
+            c("shot", "shot", "shot", "assist", "shot"), c(0, 0, 0, 1, 0))
+  expect_identical(env$relabel_mislabelled_quarters(y, 1L), y)
+  # Two Q2 plays labelled Q3 do not drag the Q2 plays between them along.
+  z <- rows(c(2, 3, 2, 3, 2), c("05:10", "05:00", "04:50", "04:40", "04:30"), "shot", 0)
+  expect_identical(env$relabel_mislabelled_quarters(z, 1L), z)
 })
 
 # Execute the real production SQL over CTE fixture inputs, never application
