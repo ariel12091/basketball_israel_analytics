@@ -2,7 +2,6 @@ import "server-only";
 import { withSnapshot, Deadline, type Query } from "./db";
 import { readVersion, VERSION_SQL } from "./dataVersion";
 import { VersionedCache } from "./versionedCache";
-import { logEvent } from "../lib/logEvent";
 export { readVersion } from "./dataVersion";
 import type { GameLogParams, Row, SeasonInput } from "../rules/gameLogs";
 
@@ -44,10 +43,20 @@ export const QUERIES = {
    AND (SELECT 1 FROM basketball_test.df_pts_poss_lineups_longer_mv d
          WHERE d.game_id = k.game_id AND d.team_id = k.team_id
            AND d.own_team_score IS NOT NULL LIMIT 1) IS NULL`,
+  // "Game not loaded" (docs/shared_definitions.md): the season's games the
+  // ETL rolled back, from the table etl_full() writes and clears. Read in the
+  // season's own snapshot, so it refreshes with the season pull.
+  unloaded: `SELECT game_id, game_year, game_date, gn, game_type,
+ home_team_id, away_team_id, reason
+ FROM basketball_test.etl_unloaded_games WHERE game_year = $1::int4`,
   ilVersion: VERSION_SQL.il,
   euroVersion: VERSION_SQL.euro,
 };
-export type Season = SeasonInput & { version: string; seasons?: string[] };
+export type Season = SeasonInput & {
+  version: string;
+  seasons?: string[];
+  unloaded?: Row[];
+};
 export async function fetchSeason(q: Query, p: GameLogParams): Promise<Season> {
   const version = await readVersion(q, p.league);
   if (p.league !== "il") {
@@ -72,38 +81,15 @@ export async function fetchSeason(q: Query, p: GameLogParams): Promise<Season> {
   const scoreless = gameIds.length
     ? await q<Row>(QUERIES.scoreless, [gameIds])
     : [];
+  const unloaded = await q<Row>(QUERIES.unloaded, [Number(p.season)]);
   return {
     rows,
     schedule,
     scoreless,
+    unloaded,
     ...(p.view === "four_factors" ? { ff: rows } : {}),
     version,
   };
-}
-/** "Game not loaded" (docs/shared_definitions.md): the season's games the
- * ETL rolled back, from the table etl_full() writes and clears. Not on the
- * data-version cache: a night whose only game fails leaves the version where
- * it was, so these are re-read every few minutes instead. A failed read
- * leaves the rows out and logs its SQLSTATE; Game Logs itself still answers. */
-export const UNLOADED_SQL = `SELECT game_id, game_year, game_date, gn, game_type,
- home_team_id, away_team_id, reason
- FROM basketball_test.etl_unloaded_games WHERE game_year = $1::int4`;
-const UNLOADED_TTL_MS = 5 * 60 * 1000;
-const unloadedCache = new Map<number, { at: number; rows: Promise<Row[]> }>();
-export function getUnloadedGames(season: number): Promise<Row[]> {
-  const hit = unloadedCache.get(season);
-  if (hit && Date.now() - hit.at < UNLOADED_TTL_MS) return hit.rows;
-  const rows = withSnapshot(new Deadline(), (q) =>
-    q<Row>(UNLOADED_SQL, [season]),
-  ).catch((e: unknown) => {
-    unloadedCache.delete(season);
-    logEvent("unloaded_games_read_failed", {
-      code: (e as { code?: string } | null)?.code ?? null,
-    }, "warn");
-    return [] as Row[];
-  });
-  unloadedCache.set(season, { at: Date.now(), rows });
-  return rows;
 }
 // One entry per league x season x view the tab offers (8); a season frame
 // serialises to a few MB, so the default 16 MB budget kept evicting them and

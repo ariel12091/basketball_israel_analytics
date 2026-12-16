@@ -1,6 +1,6 @@
 import "server-only";
 import { gameLogs, gameLogsOtherView, notLoadedRows, type League } from "../rules/gameLogs";
-import { getSeason, getUnloadedGames } from "./gameLogsRepo";
+import { getSeason } from "./gameLogsRepo";
 import { parseParams } from "./params";
 import { applyTeamNamesHe, loadTeamNamesHe } from "./teamNames";
 import { applyTeamLogos, loadTeamLogos } from "./teamIdentity";
@@ -20,14 +20,8 @@ export async function gameLogsAnswer(league: League, search: URLSearchParams) {
   const result = gameLogs(season, season.scoreless ?? [], p, otherRows);
   const schedule = season.schedule ?? season.rows;
   // Games the ETL rolled back, as rows with no numbers ("Game not loaded").
-  if (league === "il") {
-    const missing = notLoadedRows(
-      await getUnloadedGames(Number(p.season)),
-      schedule,
-      p,
-    );
-    if (missing.length) result.rows = [...result.rows, ...missing];
-  }
+  const missing = notLoadedRows(season.unloaded ?? [], schedule, p);
+  if (missing.length) result.rows = [...result.rows, ...missing];
   // fetch_teams_min() / euro_fetch_teams(): MIN(team_name) per team id,
   // ordered by name (the Israeli pickers use the catalogue roster first).
   const byId = new Map<number, string>();

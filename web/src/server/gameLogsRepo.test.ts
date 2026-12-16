@@ -21,6 +21,16 @@ for (const view of ["summary", "four_factors"])
       readFileSync(`test/goldens/game_logs/il_${file}_default.json`, "utf8"),
     );
     const absent = g.input.schedule[0] as Row;
+    const unloaded: Row = {
+      game_id: 999999,
+      game_year: 2026,
+      game_date: absent.game_date,
+      gn: absent.gn,
+      game_type: absent.game_type,
+      home_team_id: absent.team_id,
+      away_team_id: absent.opp_team_id,
+      reason: "Game 999999 not loaded: test",
+    };
     query.mockImplementation(async (sql: string, args: unknown[]) => {
       if (sql === QUERIES.ilVersion) return [{ value: "audit-v1" }];
       if (sql === QUERIES.schedule) return g.input.schedule;
@@ -30,6 +40,11 @@ for (const view of ["summary", "four_factors"])
           [...new Set(g.input.schedule.map((r: Row) => Number(r.game_id)))],
         ]);
         return [{ game_id: absent.game_id, team_id: absent.team_id }];
+      }
+      // One game the ETL rolled back ("Game not loaded").
+      if (sql === QUERIES.unloaded) {
+        expect(args).toEqual([2026]);
+        return [unloaded];
       }
       throw Error(`Unexpected SQL owner: ${String(sql)}`);
     });
@@ -43,9 +58,12 @@ for (const view of ["summary", "four_factors"])
     );
     expect(gated).toHaveLength(1);
     expect(gated[0].has_scores).toBe(false);
+    const missing = result.rows.filter((r) => r.not_loaded);
+    expect(missing.map((r) => r.game_id)).toEqual([999999, 999999]);
+    expect(missing.every((r) => r.has_scores === false)).toBe(true);
     expect(
       result.rows
-        .filter((r) => !gated.includes(r))
+        .filter((r) => !gated.includes(r) && !r.not_loaded)
         .every((r) => r.has_scores === true),
     ).toBe(true);
     expect(
