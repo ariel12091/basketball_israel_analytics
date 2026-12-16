@@ -2840,8 +2840,7 @@ build_checks <- function(con, schema) {
       ),
       required_tables = character(),
       runner = function(con, schema, root) {
-        path <- file.path(root, "etl", "logs", "data_quality", "details",
-                          "lineup_coverage_dropped.csv")
+        path <- file.path(root, ETL_RUN_FILES_DIR, LINEUP_COVERAGE_DROPPED_FILE)
         if (!file.exists(path)) {
           return(data.frame(game_id = integer(0), quarter = integer(0),
                             quarter_time = character(0), team_id = integer(0),
@@ -3081,6 +3080,14 @@ run_data_quality_report <- function(
 
   started_at <- Sys.time()
   stamp <- format(started_at, "%Y%m%d_%H%M%S")
+  # ETL_RUN_FILES_DIR and the readers of the files the ETL leaves for this
+  # report (AO's dropped actions, the games it rolled back).
+  sys.source(file.path(root, "etl", "lineup_coverage.R"), envir = globalenv())
+  rolled_back <- tryCatch(read_rolled_back_games(file.path(root, ETL_RUN_FILES_DIR)),
+    error = function(e) {
+      message(sprintf("Could not read the rolled-back games file: %s", conditionMessage(e)))
+      data.frame(game_id = integer(0), headline = character(0))
+    })
   checks <- build_checks(con, schema)
 
   results <- lapply(checks, function(check) {
@@ -3172,12 +3179,12 @@ run_data_quality_report <- function(
     details_by_check <- stats::setNames(lapply(results, `[[`, "details"),
                                         vapply(checks, `[[`, character(1), "id"))
     stamped <- file.path(output_dir, paste0("findings_", stamp, ".html"))
+    ctx <- dq_findings_context(con, schema, details_by_check)
     write_dq_findings_html(
-      summary_df, details_by_check,
-      dq_findings_context(con, schema, details_by_check),
+      summary_df, details_by_check, ctx,
       stamped,
       meta = list(run_time = format(started_at, "%Y-%m-%d %H:%M"), schema = schema,
-                  status = overall_status)
+                  status = overall_status, rolled_back = rolled_back$headline)
     )
     file.copy(stamped, file.path(output_dir, "findings.html"), overwrite = TRUE)
     file.path(output_dir, "findings.html")

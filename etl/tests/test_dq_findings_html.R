@@ -137,6 +137,27 @@ test_that("the summary carries the measured impact and the Actions digest repeat
   expect_true(any(grepl("| Critical | Events stamped with the wrong game clock | 1 game |", digest, fixed = TRUE)))
 })
 
+test_that("a game the ETL rolled back leads the page and the digest, in bold", {
+  f <- fixture()
+  headline <- "Game 474 not loaded: Q2 09:58 foul by team 12 (id 4740225) has no lineup - missing segment (5 plays)"
+  path <- tempfile(fileext = ".html")
+  out <- write_dq_findings_html(f$summary, f$details, f$ctx, path,
+                                meta = list(run_time = "2026-12-15 14:01", schema = "basketball_test",
+                                            status = "FAIL", rolled_back = headline))
+  html <- paste(readLines(path, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  expect_match(html, paste0('<section class="rolled-back" role="alert"><p><strong>Not loaded in the latest ETL run: 1 game</strong></p>',
+                            "<ul><li><strong>", headline, "</strong></li></ul></section>"), fixed = TRUE)
+  # Above the per-season summaries.
+  expect_lt(regexpr('class="rolled-back"', html), regexpr('class="season-view"', html))
+  digest <- readLines(out$digest_path, warn = FALSE, encoding = "UTF-8")
+  expect_identical(digest[3:5], c("**Not loaded in the latest ETL run: 1 game**", "", paste0("- **", headline, "**")))
+  # Nothing rolled back: no block.
+  write_dq_findings_html(f$summary, f$details, f$ctx, path,
+                         meta = list(run_time = "2026-12-15 14:01", schema = "basketball_test",
+                                     status = "FAIL", rolled_back = character(0)))
+  expect_false(any(grepl('class="rolled-back"', readLines(path, warn = FALSE), fixed = TRUE)))
+})
+
 test_that("a player-minute gap under 3% of expected minutes ranks low", {
   f <- fixture()
   f$summary <- rbind(f$summary, data.frame(

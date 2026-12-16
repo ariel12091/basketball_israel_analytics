@@ -249,8 +249,9 @@ etl_full <- function(game_ids = NULL, dry_run = FALSE, force_full_sub_lineup_sta
 
   log_msg("â”€â”€â”€ Phase 2: Base Table ETL â”€â”€â”€")
 
-  # The dropped-action file describes this run only (DQ check AO).
-  unlink(file.path("etl", "logs", "data_quality", "details", LINEUP_COVERAGE_DROPPED_FILE))
+  # The dropped-action (DQ check AO) and rolled-back game files describe this
+  # run only.
+  unlink(file.path(ETL_RUN_FILES_DIR, c(LINEUP_COVERAGE_DROPPED_FILE, ROLLED_BACK_GAMES_FILE, RUN_GAMES_FILE)))
 
   processed_ids <- tryCatch({
     # Fetch schedule
@@ -349,6 +350,8 @@ etl_full <- function(game_ids = NULL, dry_run = FALSE, force_full_sub_lineup_sta
         if (nrow(game_sched) != 1 || is.na(game_sched$pbp_url[[1]]) || !nzchar(game_sched$pbp_url[[1]])) {
           failed_base_ids <- c(failed_base_ids, gid)
           log_msg(sprintf("  game %d skipped: no usable schedule/PBP source row", gid), "ERROR")
+          try(record_rolled_back_game(rolled_back_game_row(
+            gid, simpleError("no usable schedule/PBP source row")), ETL_RUN_FILES_DIR), silent = TRUE)
           next
         }
 
@@ -825,7 +828,7 @@ etl_full <- function(game_ids = NULL, dry_run = FALSE, force_full_sub_lineup_sta
       # An error follows the per-game rollback path and leaves the game retryable.
       pws_stage <- assert_gameplay_lineup_coverage(
         actions_df, pws_stage, df_lineups_df, log_msg = log_msg,
-        diagnostic_dir = file.path("etl", "logs", "data_quality", "details")
+        diagnostic_dir = ETL_RUN_FILES_DIR
       )
       upsert_by_like(pg, SCHEMA, "pws", pws_stage, manage_transaction = FALSE)
       log_msg(sprintf("  pws staged: %d rows", nrow(pws_stage)))
@@ -835,7 +838,7 @@ etl_full <- function(game_ids = NULL, dry_run = FALSE, force_full_sub_lineup_sta
       tryCatch(
         record_lineup_coverage_dropped(
           attr(pws_stage, "lineup_coverage_dropped"),
-          file.path("etl", "logs", "data_quality", "details")
+          ETL_RUN_FILES_DIR
         ),
         error = function(e) log_msg(sprintf(
           "  could not record dropped lineup-coverage rows: %s", conditionMessage(e)), "WARN")
@@ -846,6 +849,11 @@ etl_full <- function(game_ids = NULL, dry_run = FALSE, force_full_sub_lineup_sta
             try(DBI::dbRollback(pg), silent = TRUE)
           }
           log_msg(sprintf("  game %d base load FAILED and rolled back: %s", gid, conditionMessage(e)), "ERROR")
+          tryCatch(
+            record_rolled_back_game(rolled_back_game_row(gid, e), ETL_RUN_FILES_DIR),
+            error = function(e2) log_msg(sprintf(
+              "  could not record rolled-back game %d: %s", gid, conditionMessage(e2)), "WARN")
+          )
           FALSE
         })
 
@@ -2076,6 +2084,13 @@ etl_full <- function(game_ids = NULL, dry_run = FALSE, force_full_sub_lineup_sta
     dry_run              = dry_run,
     ot_recovery_audit    = ot_recovery_audit
   )
+
+  # The games this write run published or rolled back, for the workflow's
+  # "Game N not loaded" issues: it closes the issue of a game that loaded.
+  if (!dry_run) {
+    tryCatch(record_run_games(published_ids, failed_base_ids, ETL_RUN_FILES_DIR),
+      error = function(e) log_msg(sprintf("Could not record this run's games: %s", conditionMessage(e)), "WARN"))
+  }
 
   # Generate a visual ETL + data-quality report after each write iteration.
   # Reporting failures are surfaced in the log but do not roll back completed ETL work.

@@ -874,6 +874,18 @@ dq_summary_html <- function(findings, summary_df) {
   )
 }
 
+# Games the ETL rolled back in its latest run, in bold above everything else:
+# they are missing from every table, so no check below can find them.
+dq_rolled_back_html <- function(headlines) {
+  headlines <- headlines[!is.na(headlines) & nzchar(headlines)]
+  if (!length(headlines)) return("")
+  sprintf(
+    '<section class="rolled-back" role="alert"><p><strong>%s</strong></p><ul>%s</ul></section>',
+    dq_escape(sprintf("Not loaded in the latest ETL run: %s", dq_plural(length(headlines), "game"))),
+    paste(sprintf("<li><strong>%s</strong></li>", dq_escape(headlines)), collapse = "")
+  )
+}
+
 write_dq_findings_html <- function(summary_df, details_by_check, ctx, path, meta) {
   ctx$clock_run_games <- as.integer(details_by_check[["AK_misplaced_clock_runs"]]$game_id)
   if (is.null(ctx$games$game_year)) ctx$games$game_year <- rep(NA_integer_, nrow(ctx$games))
@@ -956,6 +968,7 @@ write_dq_findings_html <- function(summary_df, details_by_check, ctx, path, meta
     '<label for="order-by">Order</label>',
     '<select id="order-by"><option value="severity">Worst first</option><option value="newest">Newest games first</option><option value="oldest">Oldest games first</option></select>',
     "</div></div>",
+    dq_rolled_back_html(meta$rolled_back),
     paste(views, collapse = ""),
     sprintf('<p class="run mono">Run %s &middot; schema %s &middot; overall <span class="status %s">%s</span></p></header>',
             dq_escape(meta$run_time), dq_escape(meta$schema), tolower(meta$status), dq_escape(meta$status)),
@@ -978,9 +991,16 @@ write_dq_findings_html <- function(summary_df, details_by_check, ctx, path, meta
 write_dq_findings_digest <- function(parts, meta, path) {
   cell <- function(x) gsub("|", "\\|", as.character(x), fixed = TRUE)
   urgent <- parts$groups[parts$groups$tier %in% c("critical", "high"), , drop = FALSE]
+  rolled_back <- meta$rolled_back[!is.na(meta$rolled_back) & nzchar(meta$rolled_back)]
   lines <- c(
     "## Data quality",
     "",
+    if (length(rolled_back)) c(
+      sprintf("**Not loaded in the latest ETL run: %s**", dq_plural(length(rolled_back), "game")),
+      "",
+      sprintf("- **%s**", cell(rolled_back)),
+      ""
+    ),
     sprintf("**%s**", parts$lede),
     "",
     parts$sublede,
@@ -1090,6 +1110,8 @@ h1,h2,h3{text-wrap:balance;margin:0}
 .sublede{margin:0;color:var(--muted);font-size:16px;max-width:60ch}
 .impact{margin:0;font-size:14.5px;max-width:80ch;display:grid;gap:2px}
 .impact-label{font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--brand)}
+.rolled-back{margin:0;padding:10px 14px;border-left:4px solid var(--critical);background:var(--critical-bg);color:var(--critical);font-size:14.5px}
+.rolled-back p{margin:0}.rolled-back ul{margin:4px 0 0;padding-left:18px}
 .run{margin:0;color:var(--muted);font-size:12.5px}
 .status{font-weight:600}
 .status.fail{color:var(--critical)}.status.warning{color:var(--high)}.status.query_error{color:var(--critical)}
