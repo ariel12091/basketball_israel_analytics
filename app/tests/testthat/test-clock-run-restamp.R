@@ -4,7 +4,8 @@
 clock_run_fn <- function() {
   env <- new.env(parent = globalenv())
   wanted <- c("CLOCK_RUN_JUMP_SECONDS", "CLOCK_RUN_DEAD_BALL_TYPES",
-              "misplaced_dead_ball_runs", "restamp_misplaced_dead_ball_runs")
+              "misplaced_dead_ball_runs", "early_stamped_dead_ball_events",
+              "restamp_misplaced_dead_ball_runs")
   assignments <- Filter(function(e) is.call(e) && identical(e[[1]], as.name("<-")) &&
     as.character(e[[2]]) %in% wanted,
     parse(repo_file("..", "etl", "etl_onoff.R"), keep.source = FALSE))
@@ -48,6 +49,49 @@ test_that("game 62506: substitutions in a 5:07 timeout stamped 4:21 go to 5:07",
   )
   fixed <- suppressMessages(restamp(rows, 62506L))
   expect_identical(fixed$quarter_time, replace(rows$quarter_time, 4:5, "05:07"))
+})
+
+test_that("game 474: a Q2 substitution entered after the 09:58 foul but stamped 10:00 goes to 09:58", {
+  restamp <- clock_run_fn()
+  rows <- feed_rows(
+    c(4740219, 4740220, 4740221, 4740222, 4740223, 4740224, 4740225, 4740226,
+      4740227, 4740228, 4740229, 4740230, 4740231, 4740232, 4740233),
+    2L,
+    c("10:00", "10:00", "10:00", "09:59", "10:00", "10:00", "09:58", "09:58",
+      "09:58", "09:58", "09:58", "10:00", "10:00", "09:57", "09:47"),
+    c("quarter", "substitution", "substitution", "clock", "substitution", "substitution",
+      "foul", "foul-drawn", "freeThrow", "freeThrow", "assist", "substitution",
+      "substitution", "clock", "shot")
+  )
+  fixed <- suppressMessages(restamp(rows, 474L))
+  late <- fixed$id %in% c("4740230", "4740231")
+  expect_identical(fixed$quarter_time[late], rep("09:58", 2))
+  # The opening substitutions really are at 10:00 and keep it.
+  expect_identical(fixed$quarter_time[!late], rows$quarter_time[!late])
+})
+
+test_that("game 463: a Q4 substitution after the 09:55 turnover but stamped 10:00 goes to 09:55", {
+  restamp <- clock_run_fn()
+  rows <- feed_rows(
+    c(4630612, 4630613, 4630614, 4630615, 4630616, 4630617, 4630618, 4630619,
+      4630620, 4630621, 4630622),
+    4L,
+    c("10:00", "10:00", "09:59", "09:58", "09:55", "09:55", "10:00", "10:00",
+      "09:53", "09:49", "09:46"),
+    c("substitution", "substitution", "clock", "turnover", "steal", "turnover",
+      "substitution", "substitution", "clock", "shot", "rebound")
+  )
+  fixed <- suppressMessages(restamp(rows, 463L))
+  expect_identical(fixed$quarter_time, replace(rows$quarter_time, 7:8, "09:55"))
+})
+
+test_that("an early-stamped substitution after a play whose own clock is off is left alone", {
+  restamp <- clock_run_fn()
+  # The 00:00 shot is the stamp that is wrong (the play after it is at 05:00),
+  # so the substitution's 05:30 is not pulled to it.
+  rows <- feed_rows(1:4, 2L, c("05:40", "00:00", "05:30", "05:00"),
+                    c("shot", "shot", "substitution", "rebound"))
+  expect_identical(restamp(rows, 1L)$quarter_time, rows$quarter_time)
 })
 
 test_that("a run holding a live play, or an event stamped early, is left alone", {
