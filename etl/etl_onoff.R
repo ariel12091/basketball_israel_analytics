@@ -1485,7 +1485,7 @@ etl_update <- function() {
   pws_stage <- assert_gameplay_lineup_coverage(
     actions_df, pws_stage, df_lineups_df,
     log_msg = function(msg, level = "ERROR") message(msg),
-    diagnostic_dir = file.path("etl", "logs", "data_quality", "details")
+    diagnostic_dir = ETL_RUN_FILES_DIR
   )
   upsert_by_like(pg, SCHEMA, "pws", pws_stage, manage_transaction = FALSE)
 
@@ -1493,7 +1493,7 @@ etl_update <- function() {
   DBI::dbExecute(pg, "COMMIT;")
   on.exit(NULL, add = FALSE)
   record_lineup_coverage_dropped(attr(pws_stage, "lineup_coverage_dropped"),
-                                 file.path("etl", "logs", "data_quality", "details"))
+                                 ETL_RUN_FILES_DIR)
   message(sprintf("✅ %s ETL done for games: %s", toupper(APP_ENV), paste(ids, collapse = ", ")))
 }
 

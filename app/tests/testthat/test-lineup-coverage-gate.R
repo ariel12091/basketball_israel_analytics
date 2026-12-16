@@ -196,19 +196,63 @@ test_that("dropped rows are recorded to one per-run file, appended per game", {
   expect_equal(report$type, c("foul-drawn", "foul-drawn"))
 })
 
+test_that("a rolled-back game is recorded with its first failing play, once per game", {
+  env <- coverage_functions()
+  # Game 474's five plays, failing as on 2026-12-15 (listed out of order).
+  failures <- data.frame(
+    game_id = 474L, id = c(4740227L, 4740225L, 4740226L, 4740228L, 4740229L),
+    team_id = c(5L, 12L, 5L, 5L, 5L), quarter = 2L, quarter_time = "09:58",
+    type = c("freeThrow", "foul", "foul-drawn", "freeThrow", "assist"),
+    reason = "missing segment; invalid opposing team; invalid offense lineup; invalid defense lineup",
+    stringsAsFactors = FALSE)
+  err <- structure(list(message = "Gameplay lineup coverage failed: 5 offending action(s)",
+                        call = NULL, failures = failures),
+                   class = c("lineup_coverage_error", "error", "condition"))
+  row <- env$rolled_back_game_row(474L, err)
+  expect_identical(row$id, 4740225L)
+  expect_identical(row$failing_plays, 5L)
+  expect_identical(row$headline,
+    "Game 474 not loaded: Q2 09:58 foul by team 12 (id 4740225) has no lineup (5 plays)")
+  expect_match(row$reason, "missing segment", fixed = TRUE)
+  # A reason other than a missing lineup is named.
+  dup <- failures[1, ]
+  dup$reason <- "duplicate stint mapping"
+  err$failures <- dup
+  expect_identical(env$rolled_back_game_row(474L, err)$headline,
+    "Game 474 not loaded: Q2 09:58 freeThrow by team 5 (id 4740227) failed: duplicate stint mapping")
+  # Any other failure keeps its message.
+  other <- env$rolled_back_game_row(401L, simpleError("PBP scoring totals 1-2\ndo not match"))
+  expect_identical(other$headline, "Game 401 not loaded: PBP scoring totals 1-2 do not match")
+  expect_true(is.na(other$id))
+  # Appended per game, read back as one table; none yet reads as empty.
+  dir <- tempfile("rolled_back_")
+  expect_identical(nrow(env$read_rolled_back_games(dir)), 0L)
+  env$record_rolled_back_game(row, dir)
+  env$record_rolled_back_game(other, dir)
+  back <- env$read_rolled_back_games(dir)
+  expect_identical(back$game_id, c(474L, 401L))
+  expect_identical(back$headline, c(row$headline, other$headline))
+})
+
 test_that("dropped rows are recorded only after commit, and the DQ check reads them", {
   full <- read_repo_txt("..", "etl", "etl_full.R")
   pos <- function(text) regexpr(text, full, fixed = TRUE)[[1L]]
   expect_gt(pos("pws_stage <- assert_gameplay_lineup_coverage("), 0L)
   expect_gt(pos("record_lineup_coverage_dropped("), pos("DBI::dbCommit(pg)"))
-  expect_lt(pos("unlink(file.path(\"etl\", \"logs\", \"data_quality\", \"details\", LINEUP_COVERAGE_DROPPED_FILE))"),
+  expect_lt(pos("unlink(file.path(ETL_RUN_FILES_DIR, c(LINEUP_COVERAGE_DROPPED_FILE, ROLLED_BACK_GAMES_FILE)))"),
             pos("pws_stage <- assert_gameplay_lineup_coverage("))
+  # A rolled-back game is recorded on the rollback path.
+  expect_gt(pos("record_rolled_back_game(rolled_back_game_row(gid, e), ETL_RUN_FILES_DIR)"),
+            pos("try(DBI::dbRollback(pg), silent = TRUE)"))
   legacy <- read_repo_txt("..", "etl", "etl_onoff.R")
   expect_gt(regexpr("record_lineup_coverage_dropped(", legacy, fixed = TRUE)[[1L]],
             regexpr('DBI::dbExecute(pg, "COMMIT;")', legacy, fixed = TRUE)[[1L]])
   dq <- read_repo_txt("..", "etl", "run_data_quality_report.R")
   expect_match(dq, 'id = "AO_lineup_coverage_dropped_actions"', fixed = TRUE)
-  expect_match(dq, '"lineup_coverage_dropped.csv"', fixed = TRUE)
+  expect_match(dq, "file.path(root, ETL_RUN_FILES_DIR, LINEUP_COVERAGE_DROPPED_FILE)", fixed = TRUE)
+  # The report empties details/ when it starts; the ETL's files live elsewhere.
+  env <- coverage_functions()
+  expect_false(grepl("details", env$ETL_RUN_FILES_DIR, fixed = TRUE))
   html <- read_repo_txt("..", "etl", "dq_findings_html.R")
   expect_match(html, "AO_lineup_coverage_dropped_actions = list(", fixed = TRUE)
 })

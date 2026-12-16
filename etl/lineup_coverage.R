@@ -20,6 +20,10 @@ LINEUP_COVERAGE_TOLERATED_REASONS <- c(
 )
 LINEUP_COVERAGE_MAX_TOLERATED <- 3L
 LINEUP_COVERAGE_DROPPED_FILE <- "lineup_coverage_dropped.csv"
+# Files the ETL writes for this run's data-quality report and email, relative
+# to the repo root. Not details/: the report empties that folder when it
+# starts, which deleted these files before any check could read them.
+ETL_RUN_FILES_DIR <- file.path("etl", "logs", "data_quality", "etl_run")
 
 lineup_coverage_require_columns <- function(df, columns, label) {
   missing <- setdiff(columns, names(df))
@@ -201,4 +205,66 @@ record_lineup_coverage_dropped <- function(dropped, diagnostic_dir) {
                      na = "", qmethod = "double", append = file.exists(path),
                      col.names = !file.exists(path))
   invisible(TRUE)
+}
+
+# Games the ETL rolled back in this run, one row each, for the data-quality
+# report and the ETL email. The ETL deletes the file when a run starts.
+# `headline` is the one sentence both show; build it here only.
+ROLLED_BACK_GAMES_FILE <- "rolled_back_games.csv"
+
+#' One row describing why game `game_id` was rolled back.
+#'
+#' A lineup coverage failure names its first failing play (lowest period, then
+#' id); any other error gives its message only.
+rolled_back_game_row <- function(game_id, err) {
+  failures <- if (inherits(err, "lineup_coverage_error")) err$failures else NULL
+  if (!is.null(failures) && nrow(failures)) {
+    failures <- failures[failures$game_id == game_id, , drop = FALSE]
+  }
+  message <- gsub("[\r\n]+", " ", conditionMessage(err))
+  if (is.null(failures) || !nrow(failures)) {
+    return(data.frame(
+      game_id = as.integer(game_id), quarter = NA_integer_, quarter_time = NA_character_,
+      team_id = NA_integer_, id = NA_integer_, type = NA_character_, reason = NA_character_,
+      failing_plays = NA_integer_, message = message,
+      headline = sprintf("Game %s not loaded: %s", game_id, substr(message, 1, 160)),
+      stringsAsFactors = FALSE
+    ))
+  }
+  first <- failures[order(failures$quarter, failures$id), , drop = FALSE][1, ]
+  n <- nrow(unique(failures[, c("game_id", "id", "team_id")]))
+  period <- if (first$quarter <= 4) sprintf("Q%d", first$quarter) else sprintf("OT%d", first$quarter - 4)
+  # The lineup reasons all mean one thing; anything else is named.
+  reasons <- strsplit(first$reason, "; ", fixed = TRUE)[[1]]
+  problem <- if (all(reasons %in% LINEUP_COVERAGE_TOLERATED_REASONS)) "has no lineup" else
+    sprintf("failed: %s", first$reason)
+  data.frame(
+    game_id = as.integer(game_id), quarter = as.integer(first$quarter),
+    quarter_time = as.character(first$quarter_time), team_id = as.integer(first$team_id),
+    id = as.integer(first$id), type = as.character(first$type), reason = as.character(first$reason),
+    failing_plays = as.integer(n), message = message,
+    headline = sprintf("Game %s not loaded: %s %s %s by team %s (id %s) %s%s",
+                       game_id, period, first$quarter_time, first$type, first$team_id, first$id,
+                       problem, if (n > 1) sprintf(" (%d plays)", n) else ""),
+    stringsAsFactors = FALSE
+  )
+}
+
+#' Append one rolled-back game to this run's file.
+record_rolled_back_game <- function(row, dir) {
+  dir.create(dir, recursive = TRUE, showWarnings = FALSE)
+  path <- file.path(dir, ROLLED_BACK_GAMES_FILE)
+  utils::write.table(row, path, sep = ",", row.names = FALSE, na = "",
+                     qmethod = "double", append = file.exists(path),
+                     col.names = !file.exists(path), fileEncoding = "UTF-8")
+  invisible(path)
+}
+
+#' This run's rolled-back games; an empty frame when there were none.
+read_rolled_back_games <- function(dir) {
+  path <- file.path(dir, ROLLED_BACK_GAMES_FILE)
+  if (!file.exists(path)) {
+    return(data.frame(game_id = integer(0), headline = character(0), stringsAsFactors = FALSE))
+  }
+  utils::read.csv(path, stringsAsFactors = FALSE, encoding = "UTF-8")
 }

@@ -235,6 +235,7 @@ jobs:
             etl/logs/data_quality/data_quality_report_*.md
             etl/logs/data_quality/summary_*.csv
             etl/logs/data_quality/details/*.csv
+            etl/logs/data_quality/etl_run/*.csv
             etl/logs/data_quality/dagster/
             etl/logs/reports/etl_report_*.html
             etl/logs/reports/latest_summary.md
@@ -293,8 +294,23 @@ jobs:
           }
           $summary = Join-Path $dir 'findings_summary.md'
           $body = if (Test-Path $summary) { Get-Content $summary -Raw -Encoding utf8 } else { 'No data-quality report was written this run.' }
+          # Games the ETL rolled back: the first one's play goes in the subject.
+          # The sentence is built once, by rolled_back_game_row() (etl/lineup_coverage.R).
+          $rolledFile = Join-Path $dir 'etl_run/rolled_back_games.csv'
+          $rolled = @()
+          if (Test-Path $rolledFile) {
+            $rolled = @(Import-Csv $rolledFile -Encoding UTF8 | ForEach-Object { $_.headline } | Where-Object { $_ })
+          }
+          if ($rolled.Count) {
+            $body = "Not loaded:`n" + (($rolled | ForEach-Object { "- $_" }) -join "`n") + "`n`n$body"
+          }
           $body = "ETL status: $($env:JOB_STATUS)`nRun: $($env:RUN_URL)`n`n$body"
-          $subject = "IBPL nightly ETL: $($env:JOB_STATUS) - data quality $(Get-Date -Format 'yyyy-MM-dd')"
+          $subject = if ($rolled.Count) {
+            $more = if ($rolled.Count -gt 1) { " (+$($rolled.Count - 1) more)" } else { '' }
+            "IBPL nightly ETL: $($env:JOB_STATUS) - $($rolled[0])$more"
+          } else {
+            "IBPL nightly ETL: $($env:JOB_STATUS) - data quality $(Get-Date -Format 'yyyy-MM-dd')"
+          }
           $cred = New-Object System.Management.Automation.PSCredential($env:MAIL_USER, (ConvertTo-SecureString $env:MAIL_PASS -AsPlainText -Force))
           $mail = @{
             From = $env:MAIL_USER; To = $env:MAIL_TO; Subject = $subject; Body = $body
