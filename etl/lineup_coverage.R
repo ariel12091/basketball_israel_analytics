@@ -286,3 +286,32 @@ record_run_games <- function(published, rolled_back, dir) {
   utils::write.csv(out, path, row.names = FALSE)
   invisible(path)
 }
+
+# basketball_test.etl_unloaded_games (sql/migrations/2026-12-16_etl_unloaded_games.sql):
+# the rolled-back games the web Game Logs shows as "Not loaded: PBP error". Written
+# outside the game's rolled-back transaction, from its schedule row
+# (`game_sched`, after map_pbp_schedule_teams(): pbp_team1 is home).
+record_unloaded_game <- function(con, schema, game_sched, reason) {
+  s <- game_sched[1, , drop = FALSE]
+  col <- function(name, cast = as.integer) if (name %in% names(s)) cast(s[[name]]) else cast(NA)
+  DBI::dbExecute(con, sprintf(
+    'INSERT INTO "%s".etl_unloaded_games
+       (game_id, game_year, game_date, gn, game_type, home_team_id, away_team_id, reason)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+     ON CONFLICT (game_id) DO UPDATE SET
+       game_year = EXCLUDED.game_year, game_date = EXCLUDED.game_date,
+       gn = EXCLUDED.gn, game_type = EXCLUDED.game_type,
+       home_team_id = EXCLUDED.home_team_id, away_team_id = EXCLUDED.away_team_id,
+       reason = EXCLUDED.reason, last_failed_at = now()', schema),
+    params = list(col("game_id"), col("game_year"), col("game_date", as.Date), col("gn"),
+                  col("game_type"), col("pbp_team1"), col("pbp_team2"), as.character(reason)))
+}
+
+# The games a run published are loaded: their rows go.
+clear_unloaded_games <- function(con, schema, game_ids) {
+  game_ids <- unique(as.integer(game_ids))
+  if (!length(game_ids)) return(invisible(0L))
+  DBI::dbExecute(con, sprintf(
+    'DELETE FROM "%s".etl_unloaded_games WHERE game_id = ANY($1::int4[])', schema),
+    params = list(paste0("{", paste(game_ids, collapse = ","), "}")))
+}

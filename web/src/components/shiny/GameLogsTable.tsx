@@ -251,6 +251,15 @@ export default function GameLogsTable({
       rowProps={(row) => ({
         "data-game-id": String(row.game_id ?? ""),
         "data-team-id": String(row.team_id ?? ""),
+        // A game the ETL rolled back ("Game not loaded"): greyed; its Score
+        // cell says "Not loaded: PBP error (Q2 09:58)", the full sentence is
+        // on hover.
+        ...(row.not_loaded
+          ? {
+              className: "gl-not-loaded",
+              title: String(row.not_loaded_reason ?? "Not loaded: PBP error"),
+            }
+          : {}),
       })}
     />
   );

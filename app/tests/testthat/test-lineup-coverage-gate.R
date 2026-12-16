@@ -247,7 +247,7 @@ test_that("dropped rows are recorded only after commit, and the DQ check reads t
   expect_lt(pos("unlink(file.path(ETL_RUN_FILES_DIR, c(LINEUP_COVERAGE_DROPPED_FILE, ROLLED_BACK_GAMES_FILE)))"),
             pos("pws_stage <- assert_gameplay_lineup_coverage("))
   # A rolled-back game is recorded on the rollback path.
-  expect_gt(pos("record_rolled_back_game(rolled_back_game_row(gid, e), ETL_RUN_FILES_DIR)"),
+  expect_gt(pos("tryCatch(note_rolled_back(gid, e, game_sched)"),
             pos("try(DBI::dbRollback(pg), silent = TRUE)"))
   legacy <- read_repo_txt("..", "etl", "etl_onoff.R")
   expect_gt(regexpr("record_lineup_coverage_dropped(", legacy, fixed = TRUE)[[1L]],
