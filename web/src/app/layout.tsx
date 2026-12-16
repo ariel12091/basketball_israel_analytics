@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import { Archivo, DM_Sans, Heebo, Inter, JetBrains_Mono } from "next/font/google";
-import { Analytics } from "@vercel/analytics/next";
 import { NuqsAdapter } from "nuqs/adapters/next/app";
 // Shiny's stylesheets, in the order the live app loads them (spec: no
 // redesign). Vendor files come from scripts/export_web_shiny_ui.R; app.css and
@@ -21,6 +20,7 @@ import "@/styles/shiny/vendor/buttons.dataTables.min.css";
 import "./web.css";
 import "./light.css";
 import AskProvider from "@/components/AskProvider";
+import SiteAnalytics from "@/components/SiteAnalytics";
 import BodyClassScript from "@/components/shiny/BodyClassScript";
 import ThemeScript from "@/components/shiny/ThemeScript";
 import { PHONE_BODY_CLASSES } from "@/components/shiny/layoutClasses";
@@ -104,7 +104,7 @@ export default function RootLayout({
         </footer>
         {/* Vercel Web Analytics (cookieless page views). Only on Vercel:
             elsewhere its /_vercel/insights script does not exist. */}
-        {process.env.VERCEL === "1" && <Analytics />}
+        {process.env.VERCEL === "1" && <SiteAnalytics />}
       </body>
     </html>
   );
