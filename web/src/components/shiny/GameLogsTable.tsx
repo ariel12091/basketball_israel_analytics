@@ -251,6 +251,14 @@ export default function GameLogsTable({
       rowProps={(row) => ({
         "data-game-id": String(row.game_id ?? ""),
         "data-team-id": String(row.team_id ?? ""),
+        // A game the ETL rolled back ("Game not loaded"): greyed, with the
+        // failing play on hover.
+        ...(row.not_loaded
+          ? {
+              className: "gl-not-loaded",
+              title: `Not loaded yet: ${row.not_loaded_reason ?? "play-by-play problem"}`,
+            }
+          : {}),
       })}
     />
   );

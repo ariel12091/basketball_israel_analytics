@@ -343,6 +343,17 @@ etl_full <- function(game_ids = NULL, dry_run = FALSE, force_full_sub_lineup_sta
         SCHEMA
       ))
       sched_subset <- map_pbp_schedule_teams(sched_subset, pbp_team_dictionary)
+      # A rolled-back game: one line for the report and the issue (etl_run/),
+      # one row for the site's Game Logs (etl_unloaded_games). Never stops the run.
+      note_rolled_back <- function(gid, err, game_sched) {
+        row <- rolled_back_game_row(gid, err)
+        tryCatch(record_rolled_back_game(row, ETL_RUN_FILES_DIR), error = function(e2) log_msg(sprintf(
+          "  could not record rolled-back game %d: %s", gid, conditionMessage(e2)), "WARN"))
+        if (nrow(game_sched) == 1L) {
+          tryCatch(record_unloaded_game(pg, SCHEMA, game_sched, row$headline), error = function(e2) log_msg(sprintf(
+            "  could not record game %d as not loaded: %s", gid, conditionMessage(e2)), "WARN"))
+        }
+      }
       successful_ids <- integer(0)
       for (gid in ids) {
         game_sched <- sched_subset |>
@@ -350,8 +361,8 @@ etl_full <- function(game_ids = NULL, dry_run = FALSE, force_full_sub_lineup_sta
         if (nrow(game_sched) != 1 || is.na(game_sched$pbp_url[[1]]) || !nzchar(game_sched$pbp_url[[1]])) {
           failed_base_ids <- c(failed_base_ids, gid)
           log_msg(sprintf("  game %d skipped: no usable schedule/PBP source row", gid), "ERROR")
-          try(record_rolled_back_game(rolled_back_game_row(
-            gid, simpleError("no usable schedule/PBP source row")), ETL_RUN_FILES_DIR), silent = TRUE)
+          try(note_rolled_back(gid, simpleError("no usable schedule/PBP source row"), game_sched),
+              silent = TRUE)
           next
         }
 
@@ -849,11 +860,8 @@ etl_full <- function(game_ids = NULL, dry_run = FALSE, force_full_sub_lineup_sta
             try(DBI::dbRollback(pg), silent = TRUE)
           }
           log_msg(sprintf("  game %d base load FAILED and rolled back: %s", gid, conditionMessage(e)), "ERROR")
-          tryCatch(
-            record_rolled_back_game(rolled_back_game_row(gid, e), ETL_RUN_FILES_DIR),
-            error = function(e2) log_msg(sprintf(
-              "  could not record rolled-back game %d: %s", gid, conditionMessage(e2)), "WARN")
-          )
+          tryCatch(note_rolled_back(gid, e, game_sched), error = function(e2) log_msg(sprintf(
+            "  could not record rolled-back game %d: %s", gid, conditionMessage(e2)), "WARN"))
           FALSE
         })
 
@@ -2090,6 +2098,9 @@ etl_full <- function(game_ids = NULL, dry_run = FALSE, force_full_sub_lineup_sta
   if (!dry_run) {
     tryCatch(record_run_games(published_ids, failed_base_ids, ETL_RUN_FILES_DIR),
       error = function(e) log_msg(sprintf("Could not record this run's games: %s", conditionMessage(e)), "WARN"))
+    # A published game is loaded: the site stops listing it as not loaded.
+    tryCatch(clear_unloaded_games(pg, SCHEMA, published_ids),
+      error = function(e) log_msg(sprintf("Could not clear loaded games from etl_unloaded_games: %s", conditionMessage(e)), "WARN"))
   }
 
   # Generate a visual ETL + data-quality report after each write iteration.

@@ -293,6 +293,58 @@ const defaultOrder = (a: Row, b: Row) =>
   n(a.game_id) - n(b.game_id) ||
   compareText(a.team_name, b.team_name);
 /** app/R/svc_game_logs.R gl_join_schedule_info. */
+/** "Game not loaded" (docs/shared_definitions.md): a game the ETL rolled
+ * back, from `etl_unloaded_games`, as one row per team with no numbers --
+ * "Not loaded yet" in the Score column and no Gameflow link (has_scores
+ * false). Under the team, opponent, home/away, game type, GN and date
+ * filters; none when an outcome, Last N or stat filter is set, which cannot
+ * be judged without the game's data. Team names come from the season's
+ * schedule, which has every team after its first game. Israeli league only. */
+export function notLoadedRows(
+  unloaded: Row[],
+  schedule: Row[],
+  p: GameLogParams,
+): Row[] {
+  if (p.league !== "il" || !unloaded.length) return [];
+  if (p.outcome || p.gn?.last_n != null || p.stat_filters?.length) return [];
+  const names = new Map<string, string>();
+  for (const s of schedule) {
+    const id = String(s.team_id),
+      name = String(s.team_name);
+    const seen = names.get(id);
+    if (seen === undefined || name < seen) names.set(id, name);
+  }
+  const nameOf = (id: unknown) => names.get(String(id)) ?? `Team ${id}`;
+  const rows = unloaded.flatMap((u) =>
+    (
+      [
+        [u.home_team_id, u.away_team_id, true],
+        [u.away_team_id, u.home_team_id, false],
+      ] as const
+    ).map(([team, opp, home]) => ({
+      game_id: u.game_id,
+      game_year: u.game_year,
+      game_date: u.game_date,
+      gn: u.gn,
+      game_type: u.game_type,
+      game_type_label:
+        u.game_type == null
+          ? ""
+          : (GAME_LABELS[String(u.game_type)] ?? String(u.game_type)),
+      team_id: team,
+      opp_team_id: opp,
+      team_name: nameOf(team),
+      opp_team_name: nameOf(opp),
+      is_home: home,
+      result: "",
+      score_display: "Not loaded yet",
+      has_scores: false,
+      not_loaded: true,
+      not_loaded_reason: u.reason,
+    })),
+  );
+  return filterGames(rows, { ...p, gn: { ...p.gn, last_n: null } });
+}
 export function joinScheduleInfo(metrics: Row[], schedule: Row[]): Row[] {
   const map = new Map(schedule.map((r) => [key(r), r]));
   return metrics
