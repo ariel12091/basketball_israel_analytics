@@ -231,6 +231,7 @@ jobs:
           path: |
             etl/logs/data_quality/latest.md
             etl/logs/data_quality/findings.html
+            etl/logs/data_quality/findings_run.html
             etl/logs/data_quality/findings_summary.md
             etl/logs/data_quality/data_quality_report_*.md
             etl/logs/data_quality/summary_*.csv
@@ -280,6 +281,9 @@ jobs:
           $dir = Join-Path $env:GITHUB_WORKSPACE 'etl/logs/data_quality'
           $html = Join-Path $dir 'findings.html'
           $hasReport = Test-Path $html
+          # Mail only this run's games (findings_run.html); the full report stays in the artifact.
+          $runHtml = Join-Path $dir 'findings_run.html'
+          $mailHtml = if (Test-Path $runHtml) { $runHtml } else { $html }
           if (-not $hasReport -and $env:JOB_STATUS -eq 'success') {
             Write-Host 'No new games and no failure; nothing to email.'
             exit 0
@@ -288,9 +292,9 @@ jobs:
           if ($hasReport) {
             $pdf = Join-Path $dir ("data_quality_{0}.pdf" -f (Get-Date -Format 'yyyy-MM-dd'))
             $chrome = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
-            $url = 'file:///' + ($html -replace '\\', '/')
+            $url = 'file:///' + ($mailHtml -replace '\\', '/')
             & $chrome --headless=new --disable-gpu --no-pdf-header-footer --virtual-time-budget=10000 "--print-to-pdf=$pdf" $url 2>$null | Out-Null
-            if (Test-Path $pdf) { $attachments += $pdf } else { $attachments += $html }
+            if (Test-Path $pdf) { $attachments += $pdf } else { $attachments += $mailHtml }
           }
           $summary = Join-Path $dir 'findings_summary.md'
           $body = if (Test-Path $summary) { Get-Content $summary -Raw -Encoding utf8 } else { 'No data-quality report was written this run.' }
