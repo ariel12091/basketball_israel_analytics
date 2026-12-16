@@ -2622,3 +2622,4 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
 .ibpl-player-link:hover, .ibpl-player-link:focus-visible { color: var(--ibpl-accent-hover, var(--ibpl-accent)); text-decoration-color: currentColor; }
 /* Game Logs: a game the ETL rolled back ("Game not loaded"); no numbers, greyed. */
 .gl-not-loaded > td { color: var(--ibpl-text-muted); font-style: italic; }
+.gl-not-loaded-note { display: block; max-width: 22rem; white-space: normal; font-size: 0.75rem; line-height: 1.3; }

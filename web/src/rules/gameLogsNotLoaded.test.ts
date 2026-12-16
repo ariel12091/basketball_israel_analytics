@@ -53,6 +53,21 @@ describe("notLoadedRows (Game not loaded)", () => {
     ).toEqual([]);
     expect(notLoadedRows(unloaded, schedule, { ...base, league: "euroleague" })).toEqual([]);
   });
+  it("words the reason for a visitor: team name, no play id", () => {
+    // The sentence app/tests/testthat/test-lineup-coverage-gate.R pins for
+    // rolled_back_game_row().
+    const rows = notLoadedRows(unloaded, schedule, base);
+    expect(rows[0].not_loaded_note).toBe(
+      "Q2 09:58 foul by Ironi Kiryat Ata has no lineup (5 plays)",
+    );
+    // Any other failure keeps its message.
+    const other = notLoadedRows(
+      [{ ...unloaded[0], reason: "Game 474 not loaded: no usable schedule/PBP source row" }],
+      schedule,
+      base,
+    );
+    expect(other[0].not_loaded_note).toBe("no usable schedule/PBP source row");
+  });
   it("names a team the season's schedule has not met yet by its id", () => {
     expect(notLoadedRows(unloaded, [], base)[0].team_name).toBe("Team 12");
   });

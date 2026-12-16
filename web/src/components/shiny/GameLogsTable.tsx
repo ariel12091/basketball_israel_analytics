@@ -159,7 +159,23 @@ export function columnsFor(
         };
       },
     },
-    col(euro ? "score" : "score_display", "Score"),
+    col(euro ? "score" : "score_display", "Score", {
+      // A game the ETL rolled back ("Game not loaded"): why, under the score.
+      render: (row) => {
+        const base = value(euro ? "score" : "score_display")!(row);
+        if (!row.not_loaded || !row.not_loaded_note) return base;
+        const note = String(row.not_loaded_note);
+        return {
+          node: (
+            <>
+              {base.text}
+              <span className="gl-not-loaded-note">{note}</span>
+            </>
+          ),
+          text: `${base.text}: ${note}`,
+        };
+      },
+    }),
     col("minutes", "Min"),
   ];
   const usage = [

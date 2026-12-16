@@ -315,6 +315,14 @@ export function notLoadedRows(
     if (seen === undefined || name < seen) names.set(id, name);
   }
   const nameOf = (id: unknown) => names.get(String(id)) ?? `Team ${id}`;
+  // The ETL's sentence (rolled_back_game_row(), etl/lineup_coverage.R) for a
+  // visitor: no "Game N not loaded:" lead (the row says it), the team's name
+  // for its id, no internal play id.
+  const note = (reason: unknown) =>
+    String(reason ?? "")
+      .replace(/^Game \d+ not loaded: /, "")
+      .replace(/ by team (\d+)/, (_m, id: string) => ` by ${nameOf(id)}`)
+      .replace(/ \(id \d+\)/, "");
   const rows = unloaded.flatMap((u) =>
     (
       [
@@ -341,6 +349,7 @@ export function notLoadedRows(
       has_scores: false,
       not_loaded: true,
       not_loaded_reason: u.reason,
+      not_loaded_note: note(u.reason),
     })),
   );
   return filterGames(rows, { ...p, gn: { ...p.gn, last_n: null } });
