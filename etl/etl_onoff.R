@@ -314,9 +314,7 @@ KNOWN_CLOCK_STAMP_CORRECTIONS <- tibble::tribble(
   406L, 4060231L, "00:01", "10:00", "Q2 opening reset OUT stamped at the false period endpoint",
   406L, 4060232L, "00:01", "10:00", "Q2 opening reset OUT stamped at the false period endpoint",
   406L, 4060233L, "00:00", "10:00", "Q2 opening reset OUT stamped at the false period endpoint",
-  406L, 4060234L, "00:00", "10:00", "Q2 opening reset OUT stamped at the false period endpoint",
-  463L, 4630618L, "10:00", "09:55", "Q4 dead-ball sub (after the 09:55 turnover) stamped with the period-start clock",
-  463L, 4630619L, "10:00", "09:55", "Q4 dead-ball sub (after the 09:55 turnover) stamped with the period-start clock"
+  406L, 4060234L, "00:00", "10:00", "Q2 opening reset OUT stamped at the false period endpoint"
 )
 
 # Game 406's feed labels whole quarters wrongly (Q2 as Q3, Q3 as the first half
@@ -649,8 +647,9 @@ apply_known_game406_wall_clock_correction <- function(df, game_id_val) {
 # players). A dead-ball event happens at the clock it interrupts, so the run
 # takes the clock of the last event before it in the period, or the period's
 # start. Runs holding a live play are left to KNOWN_CLOCK_STAMP_CORRECTIONS
-# (by hand), and an event stamped EARLIER than its neighbours is left alone:
-# the running maximum already ignores it. Scan of every game 2024-25 to
+# (by hand), and a live play stamped EARLIER than its neighbours is left alone:
+# the running maximum already ignores it (a dead-ball event stamped earlier:
+# early_stamped_dead_ball_events() below). Scan of every game 2024-25 to
 # 2026-27 (2026-11-21): the rule fires on 459 Q3 (the 20 hand-listed rows,
 # same result) and 62506 Q3 (2 substitutions in a 5:07 timeout stamped 4:21).
 CLOCK_RUN_JUMP_SECONDS <- 24
@@ -692,22 +691,62 @@ misplaced_dead_ball_runs <- function(quarter, remaining, type,
   data.frame(index = out_index, remaining = out_remaining)
 }
 
-#' Restamp misplaced dead-ball runs in one game's raw action rows (see
-#' misplaced_dead_ball_runs()). Only `quarter_time` changes; clock rows are
+# The opposite slip: a dead-ball event entered after a play but stamped EARLIER
+# in the period than it, usually with the period-start clock (463 Q4: a
+# substitution after the 09:55 turnover stamped 10:00; 474 Q2: one after the
+# 09:58 foul and its free throws). Lineups are keyed on the clock, so such an
+# event joins the lineup of the clock it carries, and the plays between that
+# clock and its id have no lineup: the coverage gate rolls the game back.
+# Taken in id order, the event happened in the dead ball it was entered in, so
+# it takes the clock of the row before it -- but only when that clock is
+# plausible, i.e. the next play is not stamped earlier in the period than it.
+
+#' Dead-ball events stamped earlier in the period than the row before them.
+#'
+#' @param quarter,remaining,type one entry per row, in id order; `remaining`
+#'   is seconds left in the period.
+#' @return data.frame(index, remaining): the rows to restamp and their clock.
+early_stamped_dead_ball_events <- function(quarter, remaining, type,
+                                           dead_ball = CLOCK_RUN_DEAD_BALL_TYPES) {
+  out_index <- integer(0)
+  out_remaining <- numeric(0)
+  for (q in unique(quarter[!is.na(quarter)])) {
+    rows <- which(quarter == q & !is.na(remaining))
+    r <- remaining[rows]
+    live <- !(type[rows] %in% dead_ball)
+    for (k in seq_along(rows)[-1]) {
+      if (live[k] || r[k] <= r[k - 1]) next
+      nxt <- which(live & seq_along(rows) > k)[1]
+      if (is.na(nxt) || r[nxt] > r[k - 1]) next
+      r[k] <- r[k - 1]
+      out_index <- c(out_index, rows[k])
+      out_remaining <- c(out_remaining, r[k])
+    }
+  }
+  data.frame(index = out_index, remaining = out_remaining)
+}
+
+#' Restamp misplaced dead-ball runs (misplaced_dead_ball_runs()), then
+#' early-stamped dead-ball events (early_stamped_dead_ball_events()), in one
+#' game's raw action rows. Only `quarter_time` changes; clock rows are
 #' ignored, as clean_actions() drops them.
 restamp_misplaced_dead_ball_runs <- function(df, game_id_val) {
   if (!nrow(df)) return(df)
   ord <- order(suppressWarnings(as.integer(df$id)), df$source_row)
   ord <- ord[df$type[ord] != "clock"]
+  quarter <- as.integer(df$quarter[ord])
   remaining <- suppressWarnings(
     lubridate::period_to_seconds(lubridate::ms(df$quarter_time[ord]))
   )
-  fixes <- misplaced_dead_ball_runs(as.integer(df$quarter[ord]), remaining, df$type[ord])
+  runs <- misplaced_dead_ball_runs(quarter, remaining, df$type[ord])
+  remaining[runs$index] <- runs$remaining
+  early <- early_stamped_dead_ball_events(quarter, remaining, df$type[ord])
+  fixes <- rbind(runs, early)
   if (!nrow(fixes)) return(df)
   target <- ord[fixes$index]
   corrected <- sprintf("%02d:%02d", as.integer(fixes$remaining %/% 60), as.integer(fixes$remaining %% 60))
   message(sprintf(
-    "Game %s: restamped %d dead-ball event(s) stamped later than the plays after them: %s",
+    "Game %s: restamped %d dead-ball event(s) whose clock is out of id order: %s",
     game_id_val, length(target),
     paste(sprintf("%s %s->%s", df$id[target], df$quarter_time[target], corrected), collapse = ", ")
   ))
@@ -734,7 +773,7 @@ clean_actions <- function(pbp) {
   # displayed clock and the clock used downstream never disagree.
   a <- apply_known_clock_corrections(a, game_id_val)
   a <- apply_known_game406_wall_clock_correction(a, game_id_val)
-  # Then the general rule for dead-ball runs stamped later than the plays after them.
+  # Then the general rules for dead-ball events whose clock is out of id order.
   a <- restamp_misplaced_dead_ball_runs(a, game_id_val)
 
   out <- a |>
