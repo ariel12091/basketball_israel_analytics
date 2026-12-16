@@ -295,7 +295,7 @@ const defaultOrder = (a: Row, b: Row) =>
 /** app/R/svc_game_logs.R gl_join_schedule_info. */
 /** "Game not loaded" (docs/shared_definitions.md): a game the ETL rolled
  * back, from `etl_unloaded_games`, as one row per team with no numbers --
- * "Not loaded yet" in the Score column and no Gameflow link (has_scores
+ * "Not loaded: PBP error (Q2 09:58)" in the Score column and no Gameflow link (has_scores
  * false). Under the team, opponent, home/away, game type, GN and date
  * filters; none when an outcome, Last N or stat filter is set, which cannot
  * be judged without the game's data. Team names come from the season's
@@ -315,14 +315,13 @@ export function notLoadedRows(
     if (seen === undefined || name < seen) names.set(id, name);
   }
   const nameOf = (id: unknown) => names.get(String(id)) ?? `Team ${id}`;
-  // The ETL's sentence (rolled_back_game_row(), etl/lineup_coverage.R) for a
-  // visitor: no "Game N not loaded:" lead (the row says it), the team's name
-  // for its id, no internal play id.
-  const note = (reason: unknown) =>
-    String(reason ?? "")
-      .replace(/^Game \d+ not loaded: /, "")
-      .replace(/ by team (\d+)/, (_m, id: string) => ` by ${nameOf(id)}`)
-      .replace(/ \(id \d+\)/, "");
+  // One short line for the Score cell: a PBP error, and where the first
+  // failing play is when the ETL's sentence (rolled_back_game_row(),
+  // etl/lineup_coverage.R) names one. The full sentence stays on hover.
+  const note = (reason: unknown) => {
+    const at = /^Game \d+ not loaded: ((?:Q|OT)\d+ \d{2}:\d{2}) /.exec(String(reason ?? ""));
+    return at ? `Not loaded: PBP error (${at[1]})` : "Not loaded: PBP error";
+  };
   const rows = unloaded.flatMap((u) =>
     (
       [
@@ -345,11 +344,10 @@ export function notLoadedRows(
       opp_team_name: nameOf(opp),
       is_home: home,
       result: "",
-      score_display: "Not loaded yet",
+      score_display: note(u.reason),
       has_scores: false,
       not_loaded: true,
       not_loaded_reason: u.reason,
-      not_loaded_note: note(u.reason),
     })),
   );
   return filterGames(rows, { ...p, gn: { ...p.gn, last_n: null } });

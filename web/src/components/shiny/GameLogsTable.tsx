@@ -159,23 +159,7 @@ export function columnsFor(
         };
       },
     },
-    col(euro ? "score" : "score_display", "Score", {
-      // A game the ETL rolled back ("Game not loaded"): why, under the score.
-      render: (row) => {
-        const base = value(euro ? "score" : "score_display")!(row);
-        if (!row.not_loaded || !row.not_loaded_note) return base;
-        const note = String(row.not_loaded_note);
-        return {
-          node: (
-            <>
-              {base.text}
-              <span className="gl-not-loaded-note">{note}</span>
-            </>
-          ),
-          text: `${base.text}: ${note}`,
-        };
-      },
-    }),
+    col(euro ? "score" : "score_display", "Score"),
     col("minutes", "Min"),
   ];
   const usage = [
@@ -267,12 +251,13 @@ export default function GameLogsTable({
       rowProps={(row) => ({
         "data-game-id": String(row.game_id ?? ""),
         "data-team-id": String(row.team_id ?? ""),
-        // A game the ETL rolled back ("Game not loaded"): greyed, with the
-        // failing play on hover.
+        // A game the ETL rolled back ("Game not loaded"): greyed; its Score
+        // cell says "Not loaded: PBP error (Q2 09:58)", the full sentence is
+        // on hover.
         ...(row.not_loaded
           ? {
               className: "gl-not-loaded",
-              title: `Not loaded yet: ${row.not_loaded_reason ?? "play-by-play problem"}`,
+              title: String(row.not_loaded_reason ?? "Not loaded: PBP error"),
             }
           : {}),
       })}

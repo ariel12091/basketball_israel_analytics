@@ -28,7 +28,7 @@ describe("notLoadedRows (Game not loaded)", () => {
       ["Hapoel Holon", "Ironi Kiryat Ata", false],
     ]);
     for (const r of rows) {
-      expect(r.score_display).toBe("Not loaded yet");
+      expect(r.score_display).toBe("Not loaded: PBP error (Q2 09:58)");
       expect(r.has_scores).toBe(false);
       expect(r.not_loaded).toBe(true);
       expect(r.off_ppp).toBeUndefined();
@@ -53,20 +53,21 @@ describe("notLoadedRows (Game not loaded)", () => {
     ).toEqual([]);
     expect(notLoadedRows(unloaded, schedule, { ...base, league: "euroleague" })).toEqual([]);
   });
-  it("words the reason for a visitor: team name, no play id", () => {
+  it("says PBP error, with the failing play's time when the sentence has one", () => {
     // The sentence app/tests/testthat/test-lineup-coverage-gate.R pins for
-    // rolled_back_game_row().
-    const rows = notLoadedRows(unloaded, schedule, base);
-    expect(rows[0].not_loaded_note).toBe(
-      "Q2 09:58 foul by Ironi Kiryat Ata has no lineup (5 plays)",
+    // rolled_back_game_row(); overtime reads OT1.
+    const ot = notLoadedRows(
+      [{ ...unloaded[0], reason: "Game 474 not loaded: OT1 03:12 shot by team 5 (id 4740600) has no lineup" }],
+      schedule,
+      base,
     );
-    // Any other failure keeps its message.
+    expect(ot[0].score_display).toBe("Not loaded: PBP error (OT1 03:12)");
     const other = notLoadedRows(
       [{ ...unloaded[0], reason: "Game 474 not loaded: no usable schedule/PBP source row" }],
       schedule,
       base,
     );
-    expect(other[0].not_loaded_note).toBe("no usable schedule/PBP source row");
+    expect(other[0].score_display).toBe("Not loaded: PBP error");
   });
   it("names a team the season's schedule has not met yet by its id", () => {
     expect(notLoadedRows(unloaded, [], base)[0].team_name).toBe("Team 12");

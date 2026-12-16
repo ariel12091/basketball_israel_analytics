@@ -2621,5 +2621,4 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
 .ibpl-player-link { color: var(--ibpl-accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: rgba(var(--ibpl-accent-rgb), 0.35); }
 .ibpl-player-link:hover, .ibpl-player-link:focus-visible { color: var(--ibpl-accent-hover, var(--ibpl-accent)); text-decoration-color: currentColor; }
 /* Game Logs: a game the ETL rolled back ("Game not loaded"); no numbers, greyed. */
-.gl-not-loaded > td { color: var(--ibpl-text-muted); font-style: italic; }
-.gl-not-loaded-note { display: block; max-width: 22rem; white-space: normal; font-size: 0.75rem; line-height: 1.3; }
+.gl-not-loaded > td { color: var(--ibpl-text-muted); font-style: italic; white-space: nowrap; }

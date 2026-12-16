@@ -288,7 +288,7 @@ record_run_games <- function(published, rolled_back, dir) {
 }
 
 # basketball_test.etl_unloaded_games (sql/migrations/2026-12-16_etl_unloaded_games.sql):
-# the rolled-back games the web Game Logs shows as "Not loaded yet". Written
+# the rolled-back games the web Game Logs shows as "Not loaded: PBP error". Written
 # outside the game's rolled-back transaction, from its schedule row
 # (`game_sched`, after map_pbp_schedule_teams(): pbp_team1 is home).
 record_unloaded_game <- function(con, schema, game_sched, reason) {
