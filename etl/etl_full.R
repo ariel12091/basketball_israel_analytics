@@ -251,7 +251,7 @@ etl_full <- function(game_ids = NULL, dry_run = FALSE, force_full_sub_lineup_sta
 
   # The dropped-action (DQ check AO) and rolled-back game files describe this
   # run only.
-  unlink(file.path(ETL_RUN_FILES_DIR, c(LINEUP_COVERAGE_DROPPED_FILE, ROLLED_BACK_GAMES_FILE)))
+  unlink(file.path(ETL_RUN_FILES_DIR, c(LINEUP_COVERAGE_DROPPED_FILE, ROLLED_BACK_GAMES_FILE, RUN_GAMES_FILE)))
 
   processed_ids <- tryCatch({
     # Fetch schedule
@@ -2084,6 +2084,13 @@ etl_full <- function(game_ids = NULL, dry_run = FALSE, force_full_sub_lineup_sta
     dry_run              = dry_run,
     ot_recovery_audit    = ot_recovery_audit
   )
+
+  # The games this write run published or rolled back, for the workflow's
+  # "Game N not loaded" issues: it closes the issue of a game that loaded.
+  if (!dry_run) {
+    tryCatch(record_run_games(published_ids, failed_base_ids, ETL_RUN_FILES_DIR),
+      error = function(e) log_msg(sprintf("Could not record this run's games: %s", conditionMessage(e)), "WARN"))
+  }
 
   # Generate a visual ETL + data-quality report after each write iteration.
   # Reporting failures are surfaced in the log but do not roll back completed ETL work.

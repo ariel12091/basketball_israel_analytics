@@ -232,6 +232,11 @@ test_that("a rolled-back game is recorded with its first failing play, once per 
   back <- env$read_rolled_back_games(dir)
   expect_identical(back$game_id, c(474L, 401L))
   expect_identical(back$headline, c(row$headline, other$headline))
+  # The run's games: what the workflow closes issues from.
+  env$record_run_games(c(649L, 500L), c(474L, 474L), dir)
+  games <- utils::read.csv(file.path(dir, env$RUN_GAMES_FILE), stringsAsFactors = FALSE)
+  expect_identical(games$game_id, c(500L, 649L, 474L))
+  expect_identical(games$status, c("published", "published", "rolled_back"))
 })
 
 test_that("dropped rows are recorded only after commit, and the DQ check reads them", {

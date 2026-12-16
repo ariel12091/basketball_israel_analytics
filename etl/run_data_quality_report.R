@@ -3187,19 +3187,6 @@ run_data_quality_report <- function(
                   status = overall_status, rolled_back = rolled_back$headline)
     )
     file.copy(stamped, file.path(output_dir, "findings.html"), overwrite = TRUE)
-    # The page the ETL mails: only the games this ETL run loaded or rolled
-    # back. Written only when the ETL ran the report.
-    run_page <- file.path(output_dir, "findings_run.html")
-    unlink(run_page)
-    if (!is.null(run_context)) {
-      write_dq_findings_html(
-        summary_df, details_by_check, ctx, run_page,
-        meta = list(run_time = format(started_at, "%Y-%m-%d %H:%M"), schema = schema,
-                    status = overall_status, rolled_back = rolled_back$headline),
-        only_games = c(run_context$game_ids, run_context$failed_game_ids),
-        digest = FALSE
-      )
-    }
     file.path(output_dir, "findings.html")
   }, error = function(e) {
     message(sprintf("Data quality findings page FAILED: %s", conditionMessage(e)))

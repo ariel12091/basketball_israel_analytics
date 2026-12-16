@@ -158,28 +158,6 @@ test_that("a game the ETL rolled back leads the page and the digest, in bold", {
   expect_false(any(grepl('class="rolled-back"', readLines(path, warn = FALSE), fixed = TRUE)))
 })
 
-test_that("the mailed page keeps only the run's games and leaves the digest alone", {
-  f <- fixture()
-  dir <- tempfile("run_page_")
-  dir.create(dir)
-  path <- file.path(dir, "findings_run.html")
-  out <- write_dq_findings_html(f$summary, f$details, f$ctx, path,
-                                meta = list(run_time = "2026-12-15 14:01", schema = "basketball_test",
-                                            status = "FAIL"),
-                                only_games = 139L, digest = FALSE)
-  expect_identical(unique(out$findings$game_id), 139L)
-  expect_true(all(out$findings$entity == "game"))
-  expect_false(file.exists(file.path(dir, "findings_summary.md")))
-  html <- paste(readLines(path, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
-  expect_match(html, "Games in this ETL run only: 139.", fixed = TRUE)
-  expect_false(grepl("NOAM AVIVI|Noam Avivi", html))
-  # A run that loaded nothing says so.
-  write_dq_findings_html(f$summary, f$details, f$ctx, path,
-                         meta = list(run_time = "2026-12-15 14:01", schema = "basketball_test", status = "FAIL"),
-                         only_games = integer(0), digest = FALSE)
-  expect_match(paste(readLines(path, warn = FALSE), collapse = "\n"), "No game was loaded in this ETL run.", fixed = TRUE)
-})
-
 test_that("a player-minute gap under 3% of expected minutes ranks low", {
   f <- fixture()
   f$summary <- rbind(f$summary, data.frame(

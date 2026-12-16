@@ -211,6 +211,9 @@ record_lineup_coverage_dropped <- function(dropped, diagnostic_dir) {
 # report and the ETL email. The ETL deletes the file when a run starts.
 # `headline` is the one sentence both show; build it here only.
 ROLLED_BACK_GAMES_FILE <- "rolled_back_games.csv"
+# Every game a write run published or rolled back. The ETL workflow closes
+# the "Game N not loaded" issue of a game listed here as published.
+RUN_GAMES_FILE <- "run_games.csv"
 
 #' One row describing why game `game_id` was rolled back.
 #'
@@ -267,4 +270,19 @@ read_rolled_back_games <- function(dir) {
     return(data.frame(game_id = integer(0), headline = character(0), stringsAsFactors = FALSE))
   }
   utils::read.csv(path, stringsAsFactors = FALSE, encoding = "UTF-8")
+}
+
+#' Write this run's games: `published` and `rolled_back` (game ids).
+record_run_games <- function(published, rolled_back, dir) {
+  dir.create(dir, recursive = TRUE, showWarnings = FALSE)
+  published <- sort(unique(as.integer(published)))
+  rolled_back <- setdiff(sort(unique(as.integer(rolled_back))), published)
+  out <- data.frame(
+    game_id = c(published, rolled_back),
+    status = c(rep("published", length(published)), rep("rolled_back", length(rolled_back))),
+    stringsAsFactors = FALSE
+  )
+  path <- file.path(dir, RUN_GAMES_FILE)
+  utils::write.csv(out, path, row.names = FALSE)
+  invisible(path)
 }

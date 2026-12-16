@@ -886,26 +886,12 @@ dq_rolled_back_html <- function(headlines) {
   )
 }
 
-# `only_games`: an integer vector keeps only those games' findings (the page
-# mailed after an ETL run covers the games that run touched); NULL keeps all.
-# `digest = FALSE` leaves findings_summary.md alone.
-write_dq_findings_html <- function(summary_df, details_by_check, ctx, path, meta,
-                                   only_games = NULL, digest = TRUE) {
+write_dq_findings_html <- function(summary_df, details_by_check, ctx, path, meta) {
   ctx$clock_run_games <- as.integer(details_by_check[["AK_misplaced_clock_runs"]]$game_id)
   if (is.null(ctx$games$game_year)) ctx$games$game_year <- rep(NA_integer_, nrow(ctx$games))
   findings <- dq_build_findings(summary_df, details_by_check, ctx)
   exceptions <- findings[findings$entity == "exception", , drop = FALSE]
   findings <- findings[findings$entity != "exception", , drop = FALSE]
-  scope_note <- ""
-  if (!is.null(only_games)) {
-    only_games <- sort(unique(as.integer(only_games)))
-    findings <- findings[findings$entity == "game" & findings$game_id %in% only_games, , drop = FALSE]
-    exceptions <- exceptions[0, , drop = FALSE]
-    scope_note <- sprintf(
-      '<p class="sublede">%s Every other game, player and check is in the full report (findings.html in the run&rsquo;s data-quality artifact).</p>',
-      if (length(only_games)) sprintf("Games in this ETL run only: %s.", paste(only_games, collapse = ", "))
-      else "No game was loaded in this ETL run.")
-  }
   game_f <- findings[findings$entity == "game", , drop = FALSE]
   player_f <- findings[findings$entity == "player", , drop = FALSE]
   data_f <- findings[findings$entity == "dataset", , drop = FALSE]
@@ -983,7 +969,6 @@ write_dq_findings_html <- function(summary_df, details_by_check, ctx, path, meta
     '<select id="order-by"><option value="severity">Worst first</option><option value="newest">Newest games first</option><option value="oldest">Oldest games first</option></select>',
     "</div></div>",
     dq_rolled_back_html(meta$rolled_back),
-    scope_note,
     paste(views, collapse = ""),
     sprintf('<p class="run mono">Run %s &middot; schema %s &middot; overall <span class="status %s">%s</span></p></header>',
             dq_escape(meta$run_time), dq_escape(meta$schema), tolower(meta$status), dq_escape(meta$status)),
@@ -996,8 +981,8 @@ write_dq_findings_html <- function(summary_df, details_by_check, ctx, path, meta
     "</main><script>", DQ_FINDINGS_JS, "</script></body></html>"
   )
   writeLines(enc2utf8(html), path, useBytes = TRUE)
-  digest_path <- if (digest) write_dq_findings_digest(dq_summary_parts(findings, summary_df), meta,
-                                                      file.path(dirname(path), "findings_summary.md")) else NA_character_
+  digest_path <- write_dq_findings_digest(dq_summary_parts(findings, summary_df), meta,
+                                          file.path(dirname(path), "findings_summary.md"))
   invisible(list(path = path, digest_path = digest_path, findings = findings))
 }
 
