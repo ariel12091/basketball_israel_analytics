@@ -304,22 +304,23 @@ button.cmp-back-btn { background: transparent; border: 0; padding: 0; }
 /* The box clips its children's outlines, so the ring goes on the box. */
 .poss-stepper-box:has(:focus-visible) { outline: 2px solid var(--ibpl-accent); outline-offset: 2px; }
 /* The page's views (user 2026-11-16: the navbar no longer has view menus,
-   so these are the one way to switch and must read as a primary control):
-   tabs rounded on top, standing on an amber line, the active one filled
-   amber. */
-.view-tabs-list { position: relative; display: flex; gap: 4px; margin: 8px 0; border-bottom: 2px solid var(--ibpl-accent); overflow-x: auto; scrollbar-width: none; scroll-padding-inline: 3rem; }
+   so these are the one way to switch and must read as a primary control).
+   User 2026-12-20: folder tabs looked old-fashioned, so they are one rounded
+   track with the chosen view filled amber, the same look as Gameflow's ORtg
+   switch (.gf-rtg-switch), so a page has one kind of switch, not two. */
+.view-tabs-list { position: relative; display: inline-flex; max-width: 100%; gap: 2px; margin: 8px 0; padding: 3px; border: 1px solid var(--ibpl-border); border-radius: 999px; background: var(--ibpl-surface); overflow-x: auto; scrollbar-width: none; scroll-padding-inline: 3rem; }
 .view-tabs-list::-webkit-scrollbar { display: none; }
-.view-tabs-tab { flex: 0 0 auto; height: 38px; padding: 0 20px; border: 1px solid var(--ibpl-border); border-bottom: 0; border-radius: 12px 12px 0 0; background: var(--ibpl-surface); color: var(--ibpl-text-body); font-size: .95rem; font-weight: 700; white-space: nowrap; transition: background-color 120ms ease, color 120ms ease; }
-.view-tabs-tab:hover { background: var(--ibpl-surface-hover); color: var(--ibpl-text); }
-.view-tabs-tab[data-state="active"] { border-color: var(--ibpl-accent); background: var(--ibpl-accent); color: var(--ibpl-bg); }
-.view-tabs-tab:focus-visible { outline: 2px solid var(--ibpl-accent); outline-offset: 2px; }
+.view-tabs-tab { flex: 0 0 auto; height: 34px; padding: 0 18px; border: 0; border-radius: 999px; background: transparent; color: var(--ibpl-text-body); font-size: .95rem; font-weight: 600; white-space: nowrap; transition: background-color 120ms ease, color 120ms ease; }
+.view-tabs-tab:hover:not([data-state="active"]) { background: var(--ibpl-surface-2); color: var(--ibpl-text); }
+.view-tabs-tab[data-state="active"] { background: var(--ibpl-accent); color: var(--ibpl-bg); font-weight: 700; }
+.view-tabs-tab:focus-visible { outline: 2px solid var(--ibpl-accent); outline-offset: -2px; }
 @media (max-width: 767.98px) {
   /* Four views (Team Ratings) must fit a phone without scrolling: Traditional
      sat past the edge at 390 px. Tabs shrink and wrap their label onto two
      lines only when the row is short of room, and the type follows the
      width down to 360 px. */
-  .view-tabs-list { gap: 3px; }
-  .view-tabs-tab { flex: 0 1 auto; min-width: 0; height: 36px; padding: 0 8px; font-size: min(.85rem, 3.4vw); line-height: 1.1; white-space: normal; text-wrap: balance; }
+  .view-tabs-list { gap: 1px; padding: 2px; }
+  .view-tabs-tab { flex: 0 1 auto; min-width: 0; height: 34px; padding: 0 10px; font-size: min(.85rem, 3.4vw); line-height: 1.1; white-space: normal; text-wrap: balance; }
 }
 /* When the views overflow (Player Stats on a phone), each edge with more
    views beyond it fades (modern-web-guidance "tabs", fading the edges): a
