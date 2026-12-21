@@ -32,7 +32,6 @@ import {
   marginScale,
   pmLabel,
   RATING_WINDOW,
-  ratingAt,
   ratingLabel,
   type RatingMode,
   scoreAt,
@@ -55,7 +54,7 @@ import {
 import { useTabData } from "./TabKit";
 import LineupNames from "./LineupNames";
 import { NARROW } from "./layoutClasses";
-import GameflowChart, { type RunTrigger, withTeams } from "./GameflowChart";
+import GameflowChart, { type RunTrigger, ScoreReadout, withTeams } from "./GameflowChart";
 import {
   periodClock,
   runLineupGroups,
@@ -73,7 +72,6 @@ import {
   type SelectionAction,
 } from "@/rules/gameflowSelection";
 import { text as labels } from "@/data/gameflowLayout.json";
-import { winLabels } from "@/rules/gameflowWinProb";
 import { claimSideways, tickerClass, tickerPlace, type TickerPlace } from "./gameflowTicker";
 function subscribeNarrow(notify: () => void) {
   const q = matchMedia(NARROW);
@@ -151,10 +149,9 @@ export function GameflowView({
     [nameHover, setNameHover] = useState<Bar | null>(null),
     [full, setFull] = useState(false),
     [quarter, setQuarter] = useState(1),
-    // The whole-game strip's readout (phones): its text, the moment, and
+    // The whole-game strip's readout (phones): the moment, and
     // where a finger's ticker goes (gameflowTicker.ts).
     [score, setScore] = useState<{
-      text: string;
       elapsed: number;
       ticker: TickerPlace | null;
     } | null>(null),
@@ -181,21 +178,15 @@ export function GameflowView({
       run: ExplainedRun;
       box: DOMRect;
     } | null>(null);
-  // The whole-game strip's readout at the pointer: the score, ORtg (when on)
-  // and each team's win chance; a finger's readout is a ticker.
+  // The whole-game strip's readout at the pointer (ScoreReadout); a
+  // finger's is a ticker.
   const showStripScore = (e: ReactPointerEvent<SVGRectElement>) => {
     const r = e.currentTarget.getBoundingClientRect(),
       elapsed =
         Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) *
         data.margin.at(-1)!.elapsed,
-      rtg =
-        ratingMode !== "off" && data.ratings
-          ? ratingAt(data.ratings[ratingMode], elapsed)
-          : null,
-      win = winLabels(data.winProb ?? [], elapsed),
       strip = e.currentTarget.ownerSVGElement?.getBoundingClientRect() ?? r;
     setScore({
-      text: `${periodClock(elapsed, data.bounds)} · ${data.meta.ownTeam} ${scoreAt(data.steps, elapsed, "own")} – ${scoreAt(data.steps, elapsed, "own") - scoreAt(data.steps, elapsed)} ${data.meta.oppTeam}${rtg ? ` · ORtg${ratingMode === "window" ? ` (last ${RATING_WINDOW})` : ""} ${ratingLabel(rtg.own)} – ${ratingLabel(rtg.opp)}` : ""}${win ? ` · Win ${win.own} – ${win.opp}` : ""}`,
       elapsed,
       ticker: e.pointerType === "touch" ? tickerPlace(strip, e.clientX) : null,
     });
@@ -687,10 +678,12 @@ export function GameflowView({
                   role="tooltip"
                   style={{ left: score.ticker.x, top: score.ticker.y }}
                 >
-                  {withTeams(score.text, data.meta)}
+                  <ScoreReadout data={data} elapsed={score.elapsed} ratingMode={ratingMode} />
                 </div>
               ) : (
-                <output role="tooltip">{withTeams(score.text, data.meta)}</output>
+                <output role="tooltip">
+                  <ScoreReadout data={data} elapsed={score.elapsed} ratingMode={ratingMode} />
+                </output>
               ))}
           </div>
           <div className="gf-m-tabs" role="tablist" aria-label="Quarter">
