@@ -9,6 +9,7 @@ import {
 import { homeTabHref, homeStoryHref } from "@/lib/homeQuery";
 import ui from "@/data/homeUi.json";
 import LineupNames from "./LineupNames";
+import { LoadingOutline } from "./Loading";
 type Dashboard = ReturnType<typeof homeDashboard>;
 
 /** The always-visible part of the hub: load errors and the team ratings card. */
@@ -50,7 +51,13 @@ export function HubIdentity({
         {dashboard?.identity ? (
           <Identity data={dashboard} season={season} />
         ) : (
-          loading && <p role="status">{t.loading}</p>
+          loading && (
+            <div className="card bg-dark border-secondary hub-card-static">
+              <div className="card-body">
+                <LoadingOutline shape="team" label={t.loading} />
+              </div>
+            </div>
+          )
         )}
       </div>
     </div>
@@ -189,7 +196,7 @@ export default function HomeHub({
             <div className="card-body">
               <h6 className="hub-block-title">{t.storylines}</h6>
               {loading && !dashboard ? (
-                <p role="status">{t.loading}</p>
+                <LoadingOutline shape="lines" label={t.loading} />
               ) : dashboard?.storylines.length ? (
                 dashboard.storylines.map((line) => (
                   <Link

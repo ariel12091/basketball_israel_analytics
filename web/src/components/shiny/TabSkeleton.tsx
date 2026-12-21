@@ -10,8 +10,15 @@ import { defaultSeason } from "@/lib/tabQuery";
 import ui from "@/data/shinyUi.json";
 import { tabForPath } from "./Navbar";
 import { TabFrame } from "./TabKit";
+import { LoadingOutline, type OutlineShape } from "./Loading";
 
-export default function TabSkeleton({ message = "Loading…" }: { message?: string }) {
+export default function TabSkeleton({
+  message,
+  shape,
+}: {
+  message?: string;
+  shape?: OutlineShape;
+}) {
   const router = useRouter();
   const league = useParams<{ league: string }>().league as League;
   const path = (usePathname().split("/")[2] ?? "home") as PagePath;
@@ -35,12 +42,7 @@ export default function TabSkeleton({ message = "Loading…" }: { message?: stri
       mainOnly
       main={
         <div className="ibpl-tab-loading" aria-busy="true">
-          <p role="status">{message}</p>
-          <div className="ibpl-tab-loading-rows" aria-hidden="true">
-            {Array.from({ length: 8 }, (_, i) => (
-              <span key={i}></span>
-            ))}
-          </div>
+          <LoadingOutline label={message} shape={shape} />
         </div>
       }
     />

@@ -105,7 +105,7 @@ export default async function PlayerPage(props: Props) {
   // A full page load waits, so an unknown player answers a real 404.
   if ((await headers()).get("rsc") === "1")
     return (
-      <Suspense fallback={<TabSkeleton />}>
+      <Suspense fallback={<TabSkeleton message="Loading player…" shape="player" />}>
         <Deferred r={r} />
       </Suspense>
     );

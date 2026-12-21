@@ -48,6 +48,7 @@ import {
   useVersion,
   type DrawerSection,
 } from "./shiny/TabKit";
+import { LoadingOutline } from "./shiny/Loading";
 
 type Payload = {
   rows: Row[];
@@ -520,39 +521,43 @@ export default function LineupsClient({
             retry={retry}
             onClear={reset}
           >
-            <LineupTable
-              key={JSON.stringify([
-                draw,
-                view,
-                query.team,
-                selection,
-                min,
-                query.stats,
-              ])}
-              rows={rows}
-              view={view}
-              // A lineup's game log opens in place beneath its row; a second
-              // click on the same lineup folds it away.
-              onLineup={(r) => setClicked((c) => (c && same(c, r) ? null : r))}
-              detail={(r) =>
-                clicked && same(clicked, r) ? (
-                  <LineupGameLog
-                    league={league}
-                    url={lineupGamesPath(
-                      league,
-                      query,
-                      String(clicked.team_id),
-                      String(clicked.sub_lineup_hash),
-                      view,
-                    )}
-                    wholeGame={lineupLogWholeGame(query)}
-                    row={clicked}
-                    view={view}
-                    onClose={() => setClicked(null)}
-                  />
-                ) : null
-              }
-            />
+            {data ? (
+              <LineupTable
+                key={JSON.stringify([
+                  draw,
+                  view,
+                  query.team,
+                  selection,
+                  min,
+                  query.stats,
+                ])}
+                rows={rows}
+                view={view}
+                // A lineup's game log opens in place beneath its row; a second
+                // click on the same lineup folds it away.
+                onLineup={(r) => setClicked((c) => (c && same(c, r) ? null : r))}
+                detail={(r) =>
+                  clicked && same(clicked, r) ? (
+                    <LineupGameLog
+                      league={league}
+                      url={lineupGamesPath(
+                        league,
+                        query,
+                        String(clicked.team_id),
+                        String(clicked.sub_lineup_hash),
+                        view,
+                      )}
+                      wholeGame={lineupLogWholeGame(query)}
+                      row={clicked}
+                      view={view}
+                      onClose={() => setClicked(null)}
+                    />
+                  ) : null
+                }
+              />
+            ) : (
+              <LoadingOutline label="Loading Lineups…" />
+            )}
           </OutputArea>
         </>
       }

@@ -53,6 +53,7 @@ import {
   useTabQuery,
   useVersion,
 } from "./shiny/TabKit";
+import { LoadingOutline } from "./shiny/Loading";
 
 export default function PlayerPageClient({
   league,
@@ -271,7 +272,7 @@ export default function PlayerPageClient({
             onClear={reset}
           >
             {!data || !current ? (
-              <p role="status">Loading player…</p>
+              <LoadingOutline shape="profile" label="Loading player…" />
             ) : (
               <>
                 {data.person.slug.startsWith("s") && (

@@ -59,6 +59,7 @@ import {
   type DrawerSection,
   type StatFilter,
 } from "./shiny/TabKit";
+import { LoadingOutline } from "./shiny/Loading";
 
 type Payload = {
   rows: Row[];
@@ -589,8 +590,9 @@ export default function OnOffClient({
                 </table>
               </div>
             ) : (
-              data &&
-              (!psFilters.length || ps.data) && (
+              !data || (psFilters.length > 0 && !ps.data) ? (
+                <LoadingOutline label="Loading On/Off…" />
+              ) : (
                 <OnOffTable
                   key={`${draw}-${dataView}`}
                   league={league}

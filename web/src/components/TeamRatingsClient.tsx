@@ -68,6 +68,7 @@ import {
   teamViewQuery,
   teamWithOtherViews,
 } from "@/lib/pageState/teamRatings";
+import { LoadingOutline } from "./shiny/Loading";
 export default function TeamRatingsClient({
   league,
   initial,
@@ -377,7 +378,7 @@ export default function TeamRatingsClient({
                 display={query.display}
               />
             ) : (
-              <p role="status">Loading Team Ratings…</p>
+              <LoadingOutline label="Loading Team Ratings…" />
             )}
           </OutputArea>
         </>

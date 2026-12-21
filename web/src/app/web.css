@@ -2347,12 +2347,6 @@ html[data-nav-hidden] .ibpl-topbar { top: -57px; }
 .ibpl-page-pending { display: none; }
 /* The tab's placeholder until its first answer (TabSkeleton). */
 .ibpl-tab-loading { padding: 12px 0; }
-.ibpl-tab-loading [role="status"] { margin: 0 0 12px; color: var(--ibpl-text-muted); font-size: 0.875rem; }
-.ibpl-tab-loading-rows { display: grid; gap: 8px; }
-.ibpl-tab-loading-rows span { display: block; height: 28px; border-radius: 6px; background: linear-gradient(90deg, var(--ibpl-surface) 0%, var(--ibpl-surface-hover) 50%, var(--ibpl-surface) 100%); background-size: 200% 100%; animation: ibpl-tab-shimmer 1.2s linear infinite; }
-.ibpl-tab-loading-rows span:first-child { height: 34px; }
-@keyframes ibpl-tab-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
-@media (prefers-reduced-motion: reduce) { .ibpl-tab-loading-rows span { animation: none; } }
 .ibpl-page:has(> .ibpl-page-pending[data-pending]) { color: var(--ibpl-accent); font-weight: 700; }
 .ibpl-page:has(> .ibpl-page-pending[data-pending]) .bi { background: rgba(var(--ibpl-accent-rgb), 0.18); animation: ibpl-page-wait 900ms ease-in-out infinite; }
 .ibpl-pages:has([data-pending]) .ibpl-page.active { color: var(--ibpl-text-muted); font-weight: 600; }
@@ -2630,3 +2624,47 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
 .ibpl-player-link:hover, .ibpl-player-link:focus-visible { color: var(--ibpl-accent-hover, var(--ibpl-accent)); text-decoration-color: currentColor; }
 /* Game Logs: a game the ETL rolled back ("Game not loaded"); no numbers, greyed. */
 .gl-not-loaded > td { color: var(--ibpl-text-muted); font-style: italic; white-space: nowrap; }
+
+/* ---- Loading marks (Loading.tsx, user 2026-12-21) ------------------------- */
+/* No visible "Loading" text: outlines in the shape of what is coming, and a
+   small bouncing ball where only one piece of the page is on its way. Both
+   fade in after a moment, so a quick answer shows neither. */
+.ibpl-outline, .ibpl-ball { animation: ibpl-wait-in 160ms ease-out 120ms backwards; }
+@keyframes ibpl-wait-in { from { opacity: 0; } }
+.ibpl-outline { padding: 8px 0; }
+.ibpl-outline-block { display: block; min-width: 0; height: 12px; border-radius: 6px; background: var(--ibpl-surface-hover); animation: ibpl-outline-pulse 1.5s ease-in-out infinite; }
+@keyframes ibpl-outline-pulse { 50% { opacity: 0.55; } }
+.ibpl-outline-block.is-round { width: 22px; height: 22px; border-radius: 50%; }
+.ibpl-outline-block.is-photo { flex: none; width: 64px; height: 64px; border-radius: 50%; }
+.ibpl-outline-block.ibpl-outline-head { height: 34px; }
+.ibpl-outline-block.ibpl-outline-pill { margin-bottom: 16px; border-radius: 999px; }
+.ibpl-outline-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) repeat(3, 40px); align-items: center; gap: 14px; height: 40px; border-bottom: 1px solid var(--ibpl-border); }
+.ibpl-outline-row > :nth-child(n + 6) { display: none; }
+@media (min-width: 768px) {
+  .ibpl-outline-row { grid-template-columns: 22px minmax(0, 2fr) repeat(8, minmax(0, 1fr)); gap: 20px; }
+  .ibpl-outline-row > :nth-child(n + 6) { display: block; }
+}
+.ibpl-outline-gameflow { display: grid; gap: 12px; }
+.ibpl-outline-lane { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; gap: 12px; }
+.ibpl-outline-track { position: relative; height: 20px; }
+.ibpl-outline-track > .ibpl-outline-block { position: absolute; height: 20px; }
+@media (min-width: 768px) { .ibpl-outline-lane { grid-template-columns: 150px minmax(0, 1fr); } }
+.ibpl-outline-team, .ibpl-outline-lines { display: grid; align-content: start; gap: 14px; min-width: 0; }
+.ibpl-outline-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.ibpl-outline-person { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; }
+/* The outline is not old data: no dimming, and no bar over it. */
+.recalculating:has(> .ibpl-outline) { opacity: 1 !important; }
+.ibpl-loading-bar:has(+ .ibpl-output > .ibpl-outline) { visibility: hidden; }
+
+.ibpl-ball { display: flex; flex-direction: column; align-items: center; padding: 26px 0 10px; }
+.ibpl-ball svg { fill: var(--ibpl-accent); animation: ibpl-ball-bounce 0.48s cubic-bezier(0.3, 0, 0.7, 0.4) infinite alternate; }
+.ibpl-ball svg path { fill: none; stroke: var(--ibpl-bg); stroke-width: 1.8; }
+.ibpl-ball-shadow { width: 20px; height: 3px; margin-top: 3px; border-radius: 50%; background: var(--ibpl-text-faint); animation: ibpl-ball-shadow 0.48s cubic-bezier(0.3, 0, 0.7, 0.4) infinite alternate; }
+@keyframes ibpl-ball-bounce { from { transform: translateY(-20px); } to { transform: translateY(0); } }
+@keyframes ibpl-ball-shadow { from { transform: scaleX(0.45); opacity: 0.5; } }
+/* Several reads at once (Compare's sides) share one ball. */
+.ibpl-ball ~ .ibpl-ball, .ibpl-ball:has(~ .ibpl-compare-side-status > .ibpl-ball) { padding: 0; }
+:is(.ibpl-ball ~ .ibpl-ball, .ibpl-ball:has(~ .ibpl-compare-side-status > .ibpl-ball)) > :not(.ibpl-sr-only) { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .ibpl-outline, .ibpl-outline-block, .ibpl-ball, .ibpl-ball svg, .ibpl-ball-shadow { animation: none; }
+}

@@ -45,6 +45,7 @@ import {
   OutputArea,
   list,
 } from "./shiny/TabKit";
+import { LoadingOutline } from "./shiny/Loading";
 export default function PlayerStatsClient({
   league,
   initial,
@@ -344,7 +345,7 @@ export default function PlayerStatsClient({
                 query={query}
               />
             ) : (
-              <p role="status">Loading Player Stats…</p>
+              <LoadingOutline label="Loading Player Stats…" />
             )}
           </OutputArea>
         </>
