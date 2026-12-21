@@ -10,6 +10,7 @@ import {
   homeLineupMinPoss,
 } from "./home";
 import type { Row } from "./gameLogs";
+import { WEB_LINEUPS } from "../../test/homeWebLineups";
 const cases = JSON.parse(
   readFileSync("test/goldens/home/cases.json", "utf8"),
 ) as Record<string, { team: string; frames: HomeFrames; expected: unknown }>;
@@ -27,17 +28,6 @@ function check(actual: unknown, expected: unknown, path = "") {
       check((actual as Record<string, unknown>)?.[k], v, `${path}.${k}`);
   else expect(actual, path).toEqual(expected);
 }
-// Where the web's lineup card differs from Shiny's (homeLineups,
-// homeLineupMinPoss): one qualifying lineup, or all of them tied, is no
-// comparison, so no card (Shiny showed one lineup as both best and worst);
-// and a lineup under the team's bar is out -- in missing_values the +5.8
-// lineup has 77 possessions (no offensive count), under that team's 100.
-const WEB_LINEUPS: Record<string, unknown> = {
-  "2027_5": null,
-  one_lineup: null,
-  ties: null,
-  missing_values: { best: { net_rtg: 49.3 }, worst: { net_rtg: 13.9 } },
-};
 function webExpected(name: string, expected: unknown): unknown {
   if (!(name in WEB_LINEUPS)) return expected;
   return { ...(expected as object), lineups: WEB_LINEUPS[name] };

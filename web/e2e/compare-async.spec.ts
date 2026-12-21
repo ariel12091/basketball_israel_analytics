@@ -1,5 +1,12 @@
 import { test, expect, type Page, type Route } from "@playwright/test";
 
+/** meta.key as the server writes it: the filters without `v`, the data
+ * version the app adds to a request once it knows it (server/api.ts). */
+const answerKey = (params: URLSearchParams) => {
+  const p = new URLSearchParams(params);
+  p.delete("v");
+  return p.toString();
+};
 const row = (name: string, value: number) => ({
   team_id: 2,
   team_name: name,
@@ -12,7 +19,7 @@ const answer = (route: Route, rows: ReturnType<typeof row>[], version = "v1") =>
       rows,
       meta: {
         version,
-        key: new URL(route.request().url()).searchParams.toString(),
+        key: answerKey(new URL(route.request().url()).searchParams),
       },
     },
   });
@@ -125,7 +132,7 @@ test("Compare refuses a pair from different versions", async ({ page }) => {
 
 test("Compare ignores an old side after the date filters change", async ({
   page,
-}, info) => {
+}) => {
   let releaseOld!: () => void;
   const old = new Promise<void>((resolve) => {
     releaseOld = resolve;
@@ -140,10 +147,6 @@ test("Compare ignores an old side after the date filters change", async ({
     ]);
   });
   await page.goto(path);
-  if (info.project.name === "phone")
-    await page
-      .getByRole("button", { name: "Show Filters", exact: true })
-      .click();
   const start = page.getByRole("textbox", {
     name: "Date range start",
     exact: true,
@@ -184,7 +187,7 @@ test("Compare details continue after ratings fail", async ({ page }, info) => {
             off_fg2_made: 5,
           },
         ],
-        meta: { version: "v1", key: p.toString() },
+        meta: { version: "v1", key: answerKey(p) },
       },
     });
   });
@@ -228,7 +231,7 @@ test("Players Compare uses the player layout and restricts additional reads to r
   await intercept(page, async (route) => {
     const p = new URL(route.request().url()).searchParams;
     requests.push(p);
-    const meta = { version: "v1", key: p.toString() };
+    const meta = { version: "v1", key: answerKey(p) };
     if (p.get("kind") === "refs")
       return route.fulfill({
         json: {
@@ -324,8 +327,10 @@ test("Compare gap stays descending and the whole row opens detail", async ({
   await page
     .getByRole("button", { name: "Back to league view" })
     .click();
-  await firstName.focus();
-  await firstName.press("Enter");
+  // The button inside the cell is the keyboard's way in (DataTable).
+  const openFirst = firstName.getByRole("button");
+  await openFirst.focus();
+  await openFirst.press("Enter");
   await expect(
     page.getByRole("region", { name: "Entity comparison detail" }),
   ).toBeVisible();
@@ -339,7 +344,7 @@ test("Players Compare refreshes a data-version mismatch without mixing values", 
     const p = new URL(route.request().url()).searchParams,
       kind = p.get("kind");
     const meta = {
-      key: p.toString(),
+      key: answerKey(p),
       version: kind === "players" && !refreshed ? "v1" : "v2",
     };
     if (kind === "refs")
@@ -434,7 +439,7 @@ test("Players self comparison uses separate date windows", async ({
   const requests: URLSearchParams[] = [];
   await intercept(page, async (route) => {
     const p = new URL(route.request().url()).searchParams,
-      meta = { version: "v1", key: p.toString() };
+      meta = { version: "v1", key: answerKey(p) };
     if (p.get("kind") === "refs")
       return route.fulfill({
         json: {
@@ -472,28 +477,25 @@ test("Players self comparison uses separate date windows", async ({
   expect(requests.some((p) => p.get("start") === "2025-09-01")).toBe(true);
   if (info.project.name === "phone")
     await page
-      .getByRole("button", { name: "Show Filters", exact: true })
+      .getByRole("button", { name: "Show filters", exact: true })
       .click();
-  await expect(
-    page
-      .getByRole("group", { name: "A", exact: true })
-      .getByRole("textbox", { name: "Date range start", exact: true }),
-  ).toHaveValue("2025-11-01");
-  await expect(
-    page
-      .getByRole("group", { name: "B", exact: true })
-      .getByRole("textbox", { name: "Date range start", exact: true }),
-  ).toHaveValue("2025-09-01");
+  // The Date range row: side A's cell, then side B's.
+  const dates = page
+    .getByRole("group", { name: "Date range", exact: true })
+    .getByRole("textbox", { name: "Date range start", exact: true });
+  await expect(dates).toHaveCount(2);
+  await expect(dates.nth(0)).toHaveValue("2025-11-01");
+  await expect(dates.nth(1)).toHaveValue("2025-09-01");
 });
 
 test("Team player drilldown changes rates, marks missing sides and clears on context edits", async ({
   page,
-}, info) => {
+}) => {
   await intercept(page, async (route) => {
     const p = new URL(route.request().url()).searchParams;
     if (p.get("kind") === "refs") return answer(route, []);
     const home = p.get("home_away") === "home",
-      meta = { version: "v1", key: p.toString() };
+      meta = { version: "v1", key: answerKey(p) };
     const one = {
       team_id: 2,
       team_name: "Team",
@@ -555,10 +557,6 @@ test("Team player drilldown changes rates, marks missing sides and clears on con
   await expect(detail).toBeVisible();
   await expect(detail).toContainText("Usage");
   await expect(detail).toContainText("Production");
-  if (info.project.name === "phone")
-    await page
-      .getByRole("button", { name: "Show Filters", exact: true })
-      .click();
   const start = page.getByRole("textbox", {
     name: "Date range start",
     exact: true,

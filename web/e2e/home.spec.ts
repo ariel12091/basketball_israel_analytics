@@ -8,6 +8,7 @@ import ui from "../src/data/homeUi.json";
 import shiny from "../src/data/shinyUi.json";
 import { loadGameflow } from "../test/gameflowGoldens";
 import { loadLineup } from "../test/lineupGoldens";
+import { WEB_LINEUPS } from "../test/homeWebLineups";
 import { lineupDotted } from "../src/components/shiny/LineupNames";
 type Golden = {
   season: number;
@@ -137,12 +138,17 @@ for (const name of [
       );
     else
       await expect(page.locator("#hub_players .hub-footnote")).toHaveCount(0);
-    if (g.expected.lineups)
+    const card = name in WEB_LINEUPS ? WEB_LINEUPS[name] : g.expected.lineups;
+    // The card's lineups by their rating in the recorded rows.
+    const names = (side: { net_rtg?: unknown }) =>
+      lineupDotted(
+        g.frames.lineups.find(
+          (r) => Math.abs(Number(r.net_rtg) - Number(side.net_rtg)) < 1e-6,
+        )!.player_names_str,
+      );
+    if (card)
       await expect(page.locator("#hub_lineups .hub-lineup-players")).toHaveText(
-        [
-          lineupDotted(g.expected.lineups.best.player_names_str),
-          lineupDotted(g.expected.lineups.worst.player_names_str),
-        ],
+        [names(card.best), names(card.worst)],
       );
     else await expect(page.locator("#hub_lineups .hub-lineup")).toHaveCount(0);
     await expect(page.locator("#hub_storylines .hub-story-line")).toHaveText(
