@@ -6,8 +6,8 @@
 
 /** Its widest box (web.css), so it can be kept on screen. */
 const TICKER_MAX = 360;
-/** The room it needs above the chart: else it goes below. */
-const TICKER_ROOM = 96;
+/** The room it needs above the chart (a wrapped club name included): else it goes below. */
+const TICKER_ROOM = 120;
 
 export type TickerPlace = { x: number; y: number; below: boolean };
 

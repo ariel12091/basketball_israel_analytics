@@ -391,6 +391,15 @@ test.describe("touch", () => {
       await expect(ticker).toContainText(/Win 50%.*50%/s);
       for (let i = 1; i <= 8; i++) await touch("touchMove", box.x + 1 + (i * (box.width - 4)) / 8);
       await expect(ticker).not.toContainText(/Win 50%.*50%/s);
+      // Each team's ORtg and win chance sit in its own column, under its score,
+      // and the readout fits the screen (user 2026-12-21).
+      const cells = ticker.locator(".ibpl-gameflow-score-grid > span"),
+        right = (i: number) => cells.nth(i).evaluate((e) => e.getBoundingClientRect().right),
+        left = (i: number) => cells.nth(i).evaluate((e) => e.getBoundingClientRect().left);
+      await expect(cells).toHaveText([/\d+$/, "–", /^\d+/, /^ORtg [\d.]+$/, "", /^ORtg [\d.]+$/, /^Win /, "", /^Win /]);
+      expect(await right(3)).toBeCloseTo(await right(0), 0);
+      expect(await left(5)).toBeCloseTo(await left(2), 0);
+      expect(await ticker.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
       await expect(page.locator(".gf-score-cursor")).toHaveCount(1);
       // Above the chart or below it, never over it.
       const t = (await ticker.boundingBox())!;

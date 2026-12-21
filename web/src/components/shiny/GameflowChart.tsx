@@ -64,6 +64,71 @@ export function withTeams(
     );
   });
 }
+/** The score at one moment, each team's ORtg and win chance under its own
+ * score: the one readout of every margin chart, a quarter's and the phones'
+ * whole-game strip (which used to run them together in one line). */
+export function ScoreReadout({
+  data,
+  elapsed,
+  ratingMode,
+}: {
+  data: GameflowPayload;
+  elapsed: number;
+  ratingMode: RatingMode | "off";
+}) {
+  // A period's last second reads "Q1 0:00", not "Q2 10:00".
+  const p = data.bounds.findIndex((b) => b >= elapsed),
+    period = p < 0 ? data.bounds.length - 1 : p,
+    when = `${period < 4 ? `Q${period + 1}` : `OT${period - 3}`} ${clock(Math.ceil(data.bounds[period] - elapsed))}`,
+    own = scoreAt(data.steps, elapsed, "own"),
+    opp = own - scoreAt(data.steps, elapsed),
+    r =
+      ratingMode !== "off" && data.ratings
+        ? ratingAt(data.ratings[ratingMode], elapsed)
+        : null,
+    // Each team's chance of winning at this moment (shared
+    // definitions, Win probability), whatever the ORtg mode.
+    w = winLabels(data.winProb ?? [], elapsed);
+  if (!r && !w)
+    return withTeams(
+      `${when}\n${data.meta.ownTeam} ${own} – ${opp} ${data.meta.oppTeam}`,
+      data.meta,
+    );
+  // Each team's ORtg under its own score: no team is "the" offense.
+  return (
+    <>
+      {when}
+      {r &&
+        ratingMode === "window" &&
+        ` · ORtg over the last ${RATING_WINDOW} possessions`}
+      <span className="ibpl-gameflow-score-grid">
+        <span>
+          <span className="gf-team is-own">{data.meta.ownTeam}</span>{" "}
+          {own}
+        </span>
+        <span>–</span>
+        <span>
+          {opp}{" "}
+          <span className="gf-team is-opp">{data.meta.oppTeam}</span>
+        </span>
+        {r && (
+          <>
+            <span className="is-rtg">ORtg {ratingLabel(r.own)}</span>
+            <span />
+            <span className="is-rtg">ORtg {ratingLabel(r.opp)}</span>
+          </>
+        )}
+        {w && (
+          <>
+            <span className="is-rtg is-win">Win {w.own}</span>
+            <span />
+            <span className="is-rtg is-win">Win {w.opp}</span>
+          </>
+        )}
+      </span>
+    </>
+  );
+}
 /** How a run's chip or band was reached: a pointer resting on it, or a tap. */
 export type RunTrigger = "hover" | "tap";
 const CHIP_FONT = 10,
@@ -847,60 +912,7 @@ export default function GameflowChart({
           role="tooltip"
           style={{ left: scoreTip.x, top: scoreTip.y }}
         >
-          {(() => {
-            // A period's last second reads "Q1 0:00", not "Q2 10:00".
-            const p = data.bounds.findIndex((b) => b >= scoreTip.elapsed),
-              period = p < 0 ? data.bounds.length - 1 : p,
-              when = `${period < 4 ? `Q${period + 1}` : `OT${period - 3}`} ${clock(Math.ceil(data.bounds[period] - scoreTip.elapsed))}`,
-              own = scoreAt(data.steps, scoreTip.elapsed, "own"),
-              opp = own - scoreAt(data.steps, scoreTip.elapsed),
-              r =
-                ratingMode !== "off" && data.ratings
-                  ? ratingAt(data.ratings[ratingMode], scoreTip.elapsed)
-                  : null,
-              // Each team's chance of winning at this moment (shared
-              // definitions, Win probability), whatever the ORtg mode.
-              w = winLabels(data.winProb ?? [], scoreTip.elapsed);
-            if (!r && !w)
-              return withTeams(
-                `${when}\n${data.meta.ownTeam} ${own} – ${opp} ${data.meta.oppTeam}`,
-                data.meta,
-              );
-            // Each team's ORtg under its own score: no team is "the" offense.
-            return (
-              <>
-                {when}
-                {r &&
-                  ratingMode === "window" &&
-                  ` · ORtg over the last ${RATING_WINDOW} possessions`}
-                <span className="ibpl-gameflow-score-grid">
-                  <span>
-                    <span className="gf-team is-own">{data.meta.ownTeam}</span>{" "}
-                    {own}
-                  </span>
-                  <span>–</span>
-                  <span>
-                    {opp}{" "}
-                    <span className="gf-team is-opp">{data.meta.oppTeam}</span>
-                  </span>
-                  {r && (
-                    <>
-                      <span className="is-rtg">ORtg {ratingLabel(r.own)}</span>
-                      <span />
-                      <span className="is-rtg">ORtg {ratingLabel(r.opp)}</span>
-                    </>
-                  )}
-                  {w && (
-                    <>
-                      <span className="is-rtg is-win">Win {w.own}</span>
-                      <span />
-                      <span className="is-rtg is-win">Win {w.opp}</span>
-                    </>
-                  )}
-                </span>
-              </>
-            );
-          })()}
+          <ScoreReadout data={data} elapsed={scoreTip.elapsed} ratingMode={ratingMode} />
         </div>
       )}
     </>
