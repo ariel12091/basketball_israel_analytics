@@ -4,6 +4,7 @@ import {
   loadGameflow,
   loadFixture,
   GAMEFLOW_FIXTURES,
+  wpaOr,
 } from "../test/gameflowGoldens";
 import {
   windowDetail,
@@ -18,12 +19,6 @@ import { stintRatings, windowsRatings } from "../src/rules/gameflowRatings";
 import { rRound } from "../src/rules/round";
 import { gamePalette } from "../src/rules/teamColors";
 type Page = import("@playwright/test").Page;
-/** The page reads its chart, then its player WPA (/gameflow/wpa): these
- *  fixtures have none, so that read answers a game without WPA. */
-const wpaOr = <T,>(r: import("@playwright/test").Route, answer: T) =>
-  new URL(r.request().url()).pathname.endsWith("/gameflow/wpa")
-    ? { rows: [], meta: { version: "golden", league: "il", game: 0 } }
-    : answer;
 const isPhone = (info: { project: { name: string } }) =>
   info.project.name === "phone";
 // Phones (user 2026-11-11): one quarter at a time behind tabs, and every
