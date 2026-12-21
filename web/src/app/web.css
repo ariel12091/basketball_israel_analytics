@@ -2592,7 +2592,9 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
 .pp-oo-net { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 8px; }
 .pp-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
 .pp-tag { padding: 1px 8px; border-radius: 20px; font-size: 0.78rem; border: 1px solid rgba(var(--ibpl-accent-rgb), 0.6); color: var(--ibpl-accent); }
-.pp-seasons-scroll { max-width: 100%; overflow-x: auto; }
+/* position: relative keeps the ranks' screen-reader text (absolute) inside
+   this scroll area; without it a phone's whole page scrolled sideways. */
+.pp-seasons-scroll { position: relative; max-width: 100%; overflow-x: auto; }
 .pp-seasons { border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 0.88rem; }
 .pp-seasons th, .pp-seasons td { padding: 4px 8px; text-align: end; white-space: nowrap; border-bottom: 1px solid var(--ibpl-border); vertical-align: top; }
 /* Body cells take the theme's text colour: the vendored table rule painted
