@@ -1064,7 +1064,9 @@ etl_full <- function(game_ids = NULL, dry_run = FALSE, force_full_sub_lineup_sta
   # they are still materialized views: the loop refreshes only real views.
   PER_GAME_TABLES <- c(
     mv_lineup_totals_by_day = "refresh_mv_lineup_totals_by_day_for_games",
-    lineup_four_factors_by_game = "refresh_lineup_four_factors_by_game_for_games"
+    lineup_four_factors_by_game = "refresh_lineup_four_factors_by_game_for_games",
+    # Read by get_team_ratings_dynamic, so before team_ratings_preset_cache.
+    team_rating_counts_by_game = "refresh_team_rating_counts_by_game_for_games"
   )
 
   mv_levels <- list(

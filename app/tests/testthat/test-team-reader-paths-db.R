@@ -59,6 +59,17 @@ test_that("the Traditional reader's per-game path equals its action-row path, bo
   }
 })
 
+test_that("Team Ratings from stored counts equals the action rows", {
+  # A time limit longer than any game keeps every row but takes the clutch path.
+  for (gy in db_test_seasons()) for (args in c("", ", p_home_away := 'home'", ", p_last_n_games := 5",
+                                               ", p_num_starters_off_min := 3", ", p_num_starters_def_max := 2")) {
+    call <- function(extra) dbq(sprintf("SELECT * FROM basketball_test.get_team_ratings_dynamic(%d%s%s)", gy, args, extra))
+    stored <- call("")
+    expect_gt(nrow(stored), 0, label = paste(gy, args, "rows"))
+    expect_identical(same_table(stored, call(", p_max_time_remaining := 1000000")), "same", label = paste(gy, args))
+  }
+})
+
 test_that("the team views behind Tab 3's default state equal their dynamic readers", {
   for (gy in db_test_seasons()) for (pair in list(c("team_ppp_ratings_mv", "get_team_ratings_dynamic"),
                                               c("team_four_factors_mv", "get_team_four_factors_dynamic"))) {
