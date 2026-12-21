@@ -333,25 +333,36 @@ KNOWN_PERIOD_LABEL_CORRECTIONS <- tibble::tribble(
 # the two is wrong:
 #   1. No link, or the linked play is in the later quarter too: the LABEL is
 #      wrong when the play's own quarter had already run past its clock and the
-#      clock fits between its neighbours in the later quarter. Relabelled
-#      (402: 28 plays; 417: the ten Q3 opening substitutions, not the twenty Q2
+#      clock fits between its neighbours in the later quarter, give or take
+#      LABEL_CLOCK_SLACK_SECONDS (402: a miss at 07:16 entered before a 07:17
+#      rebound). Relabelled (402: 32 plays; 417: the ten Q3 opening substitutions, not the twenty Q2
 #      ones beside them).
 #   2. The linked play is in the labelled quarter: the label is right and the
 #      scorer ENTERED the play late, so its id and clock are those of the moment
 #      of entry. Moved to a free id beside the linked play, with its clock (462,
 #      472, 62506). Never relabelled by clock: a late entry's clock always fits
 #      the quarter it was entered in.
+#   3. No link, and the clock is more than LATE_ENTRY_CLOCK_GAP_SECONDS away from
+#      the plays it was entered between: the label and the clock are right and
+#      the play was ENTERED late. Its clock is all that says
+#      where it belongs: moved to the free ids between the plays around that
+#      clock in its own quarter, with the late plays linked to it (482: a Q1
+#      03:48 miss and its rebound, entered in the Q2 08:53 timeout).
 # Anything else is left alone. Free ids: those the feed gives to clock ticks,
 # which clean_actions() drops, or skips. With none free the play stays, with a
 # warning: if the coverage gate then rejects the game, add it to the table above.
-# Scan of the 525 archived games, 2024-25 to 2026-27: 2026-12-14.
+# Scan of the 525 archived games, 2024-25 to 2026-27: 2026-12-14; rule 3 and the
+# slack, 530 games, 2026-12-21: they change 482 and 402 only.
 LATE_ENTRY_MAX_ID_DISTANCE <- 25L
+LABEL_CLOCK_SLACK_SECONDS <- 3
+LATE_ENTRY_CLOCK_GAP_SECONDS <- 24
 
 #' Plays of one game labelled with an earlier quarter than the one they are in.
 #'
 #' @param remaining seconds left in the period, one per row.
 #' @return data.frame(index, quarter): the rows to relabel and their quarter.
-mislabelled_quarter_plays <- function(id, quarter, remaining, type, parent_id) {
+mislabelled_quarter_plays <- function(id, quarter, remaining, type, parent_id,
+                                      slack = LABEL_CLOCK_SLACK_SECONDS) {
   ord <- order(id)
   ord <- ord[!is.na(quarter[ord]) & !is.na(remaining[ord])]
   out <- data.frame(index = integer(0), quarter = integer(0))
@@ -372,7 +383,7 @@ mislabelled_quarter_plays <- function(id, quarter, remaining, type, parent_id) {
     if (length(own)) min(own) else Inf
   }, numeric(1))
   fits <- back & reached < r & !is.na(after) & q[after] == running &
-    r[before] >= r & r >= r[after]
+    r[before] + slack >= r & r >= r[after] - slack
   parent <- match(parent_id[ord], id[ord])
   linked <- !is.na(parent_id[ord]) & parent_id[ord] != 0L & parent_id[ord] != id[ord]
   relabel <- fits & !linked
@@ -404,12 +415,39 @@ relabel_mislabelled_quarters <- function(df, game_id_val) {
   df
 }
 
+#' Seconds left on a "mm:ss" clock.
+pbp_clock_seconds <- function(x) {
+  suppressWarnings(lubridate::period_to_seconds(lubridate::ms(x, quiet = TRUE)))
+}
+
+#' Free ids for an unlinked late play and the late plays linked to it (`n` in
+#' all), by its clock: right before the first play of its quarter stamped later,
+#' or the first dead-ball event of its own clock, which it caused.
+#'
+#' @param id,quarter,remaining,type the plays that are where they belong.
+#' @return n increasing ids, or integer(0) when they do not fit there.
+free_ids_at_clock <- function(play_quarter, play_remaining, n, id, quarter, remaining, type) {
+  own <- which(quarter == play_quarter & !is.na(remaining))
+  before <- own[remaining[own] > play_remaining |
+    (remaining[own] == play_remaining & !(type[own] %in% c("substitution", "timeout", "quarter", "game")))]
+  after <- setdiff(own, before)
+  if (!length(before) || !length(after)) return(integer(0))
+  from <- max(id[before]) + 1L
+  to <- min(id[after]) - 1L
+  # Clocks out of id order around the play: no one place for it.
+  if (to < from) return(integer(0))
+  free <- setdiff(seq.int(from, to), id)
+  if (length(free) < n) return(integer(0))
+  as.integer(utils::tail(free, n))
+}
+
 #' Plays of one game entered after their quarter was over.
 #'
 #' @return data.frame(index, new_id, quarter_time): the rows to move; new_id is
 #'   NA when no id is free in the same stretch of play.
 late_entered_plays <- function(id, quarter, quarter_time, type, parent_id,
-                               max_distance = LATE_ENTRY_MAX_ID_DISTANCE) {
+                               max_distance = LATE_ENTRY_MAX_ID_DISTANCE,
+                               clock_gap = LATE_ENTRY_CLOCK_GAP_SECONDS) {
   live <- order(id)
   live <- live[type[live] != "clock" & !is.na(quarter[live])]
   out <- data.frame(index = integer(0), new_id = integer(0), quarter_time = character(0))
@@ -421,10 +459,38 @@ late_entered_plays <- function(id, quarter, quarter_time, type, parent_id,
   type <- type[live]
   parent_id <- parent_id[live]
   parent <- match(parent_id, id)
-  late <- quarter < cummax(quarter) & !is.na(parent) & parent != seq_along(id) &
-    quarter[parent] == quarter
-  waiting <- late
-  for (k in which(late)) {
+  back <- quarter < cummax(quarter)
+  linked <- !is.na(parent) & parent != seq_along(id)
+  late <- back & linked & quarter[parent] == quarter
+  # Rule 3: no link, and a clock far from the moment of entry's.
+  remaining <- pbp_clock_seconds(clock)
+  on_time <- which(!back)
+  slot <- findInterval(seq_along(id), on_time)
+  entry_from <- remaining[on_time[pmax(slot, 1L)]]
+  entry_to <- remaining[on_time[pmin(slot + 1L, length(on_time))]]
+  alone <- back & (is.na(parent_id) | parent_id == 0L | parent_id == id) &
+    !(type %in% c("substitution", "timeout", "quarter", "game")) &
+    !is.na(remaining) & (remaining > entry_from + clock_gap | remaining < entry_to - clock_gap)
+  alone[is.na(alone)] <- FALSE
+  waiting <- late | alone
+  reserved <- rep(NA_integer_, length(id))
+  for (k in which(waiting)) {
+    if (alone[k]) {
+      family <- c(k, which(late & parent == k))
+      placed <- !waiting
+      ids <- free_ids_at_clock(quarter[k], remaining[k], length(family),
+                               id[placed], quarter[placed], remaining[placed], type[placed])
+      if (length(ids)) reserved[family] <- ids
+    }
+    # A play linked to an unlinked late one goes where that one went, or stays.
+    if (alone[k] || (back[parent[k]] && !linked[parent[k]])) {
+      out <- rbind(out, data.frame(index = live[k], new_id = reserved[k], quarter_time = clock[k]))
+      if (!is.na(reserved[k])) {
+        id[k] <- reserved[k]
+        waiting[k] <- FALSE
+      }
+      next
+    }
     # These end or decide a possession, so they follow every row of their play
     # and come before the next one. The others only need the play's lineup.
     follows <- type[k] %in% c("rebound", "block", "freeThrow", "foul")
@@ -443,13 +509,15 @@ late_entered_plays <- function(id, quarter, quarter_time, type, parent_id,
     if (!is.na(new_id)) {
       id[k] <- as.integer(new_id)
       clock[k] <- clock[anchor]
+      remaining[k] <- remaining[anchor]
       waiting[k] <- FALSE
     }
   }
   out
 }
 
-#' Move late-entered linked plays in one game's raw action rows.
+#' Move late-entered plays in one game's raw action rows. Links to a moved play
+#' follow it to its new id.
 move_late_entered_plays <- function(df, game_id_val) {
   if (!nrow(df)) return(df)
   moves <- late_entered_plays(as.integer(df$id), as.integer(df$quarter), df$quarter_time,
@@ -457,7 +525,7 @@ move_late_entered_plays <- function(df, game_id_val) {
   if (!nrow(moves)) return(df)
   stuck <- moves[is.na(moves$new_id), ]
   if (nrow(stuck)) {
-    warning(sprintf("Game %s: no free id beside the play for late-entered id(s) %s; left as they are.",
+    warning(sprintf("Game %s: no free id or clear place for late-entered id(s) %s; left as they are.",
                     game_id_val, paste(df$id[stuck$index], collapse = ", ")), call. = FALSE)
   }
   moves <- moves[!is.na(moves$new_id), ]
@@ -468,6 +536,9 @@ move_late_entered_plays <- function(df, game_id_val) {
     paste(sprintf("%s %s -> %d (%s)", df$type[moves$index], df$id[moves$index],
                   moves$new_id, moves$quarter_time), collapse = ", ")
   ))
+  moved_parent <- match(as.integer(df$parent_action_id), as.integer(df$id[moves$index]))
+  relink <- which(!is.na(moved_parent))
+  df$parent_action_id[relink] <- moves$new_id[moved_parent[relink]]
   df$id[moves$index] <- moves$new_id
   df$quarter_time[moves$index] <- moves$quarter_time
   df

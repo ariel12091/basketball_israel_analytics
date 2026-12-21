@@ -1,7 +1,7 @@
 game417_correction_env <- function() {
   env <- new.env(parent = globalenv())
   env$fill <- tidyr::fill
-  wanted <- c("mislabelled_quarter_plays", "relabel_mislabelled_quarters",
+  wanted <- c("LABEL_CLOCK_SLACK_SECONDS", "mislabelled_quarter_plays", "relabel_mislabelled_quarters",
               "compute_lineups_lookup", "compute_stints", "add_terminal_stint_join_end")
   assignments <- Filter(function(e) is.call(e) && identical(e[[1]], as.name("<-")) &&
     as.character(e[[2]]) %in% wanted,
@@ -75,6 +75,12 @@ test_that("a linked play takes its play's quarter, and one later label moves not
             c("shot", "shot", "shot", "rebound", "shot"), c(0, 0, 0, 3, 0))
   expect_identical(suppressMessages(env$relabel_mislabelled_quarters(x, 1L))$quarter,
                    c(3L, 4L, 4L, 4L, 4L))
+  # Also game 402: the miss is stamped one second after the rebound entered
+  # after it, so its clock is out of order by that second.
+  w <- rows(c(3, 4, 3, 4, 3, 4), c("00:00", "07:19", "07:16", "07:17", "07:15", "07:10"),
+            c("shot", "shot", "shot", "rebound", "rebound", "shot"), c(0, 0, 0, 2, 3, 0))
+  expect_identical(suppressMessages(env$relabel_mislabelled_quarters(w, 1L))$quarter,
+                   c(3L, 4L, 4L, 4L, 4L, 4L))
   # Game 62562: an assist entered in Q4 for a Q3 basket keeps its label.
   y <- rows(c(3, 3, 4, 3, 4), c("05:34", "00:00", "07:30", "07:26", "07:04"),
             c("shot", "shot", "shot", "assist", "shot"), c(0, 0, 0, 1, 0))
