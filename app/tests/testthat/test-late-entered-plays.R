@@ -202,3 +202,38 @@ test_that("a late unlinked play goes before the substitutions of its own dead ba
     list(32, 2, "08:45", "shot", 0))
   expect_message(fixed <- env$move_late_entered_plays(x, 1L), "31 -> 12")
 })
+
+# Copied from the feed of game 477 (2026-12-21): a Q3 00:28 blocked shot and
+# its team rebound, entered in Q4. At 00:28 the foul came after them, and its
+# two free throws had four substitutions between them, the shooter going out.
+game477 <- function() rows(
+  list(4770571, 3, "00:48", "shot", 0),
+  list(4770572, 3, "00:48", "rebound", 4770571),
+  list(4770573, 3, "00:37", "clock", 0),
+  list(4770576, 3, "00:28", "foul", 0),
+  list(4770577, 3, "00:28", "foul-drawn", 4770576),
+  list(4770578, 3, "00:28", "freeThrow", 4770576),
+  list(4770579, 3, "00:28", "substitution", 0),
+  list(4770582, 3, "00:28", "substitution", 0),
+  list(4770583, 3, "00:28", "freeThrow", 4770576),
+  list(4770586, 3, "00:05", "turnover", 0),
+  list(4770590, 3, "00:00", "quarter", 0),
+  list(4770591, 4, "10:00", "quarter", 0),
+  list(4770682, 4, "05:31", "timeout", 0),
+  list(4770683, 3, "00:28", "shot", 0),
+  list(4770685, 3, "00:28", "block", 4770683),
+  list(4770686, 3, "00:28", "rebound", 4770683),
+  list(4770687, 4, "05:30", "clock", 0),
+  list(4770689, 4, "05:10", "shot", 0)
+)
+
+test_that("game 477: a late shot goes before the foul at its clock, not into the free throws", {
+  env <- late_entry_env()
+  x <- game477()
+  expect_message(fixed <- env$move_late_entered_plays(x, 477L), "moved 3 play")
+  expect_identical(fixed$id[14:16], c(4770573L, 4770574L, 4770575L))
+  expect_identical(fixed$parent_action_id[15:16], c(4770573L, 4770573L))
+  expect_identical(fixed[-(14:16), ], x[-(14:16), ])
+  expect_false(any(duplicated(fixed$id[fixed$type != "clock"])))
+  expect_identical(env$move_late_entered_plays(fixed, 477L), fixed)
+})
