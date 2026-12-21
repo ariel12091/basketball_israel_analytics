@@ -39,6 +39,7 @@ import ViewTabs from "./shiny/ViewTabs";
 import TableLegend, { keyFromBlocks, ViewIntro } from "./shiny/TableKey";
 import { ToolsSlot } from "./shiny/toolsSlot";
 import layout from "@/data/layoutUi.json";
+import { LoadingOutline } from "./shiny/Loading";
 
 export { seasonBounds };
 type Payload = {
@@ -306,7 +307,9 @@ export default function GameLogsClient({
               retry={retry}
               onClear={reset}
             >
-              {!data ? null : rows.length ? (
+              {!data ? (
+                <LoadingOutline label="Loading Game Logs…" />
+              ) : rows.length ? (
                 <GameLogsTable
                   key={draw}
                   league={league}

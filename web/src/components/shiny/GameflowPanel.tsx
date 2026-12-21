@@ -2,6 +2,7 @@
 import { TopPlayerLine, WpaRanking } from "./GameflowWpa";
 import { wpaText, wpaWhy } from "../../rules/gameflowWpa";
 import ViewTabs from "./ViewTabs";
+import { LoadingBall, LoadingOutline } from "./Loading";
 import Image from "next/image";
 import {
   Fragment,
@@ -1844,7 +1845,7 @@ export function GameflowSurface({
   const [view, setView] = useState(GAME_VIEWS[0]),
     hasWpa = (!!data?.topPlayer || wpaPending || !!wpa.error) && !!data?.lanes.length;
   const content = loading ? (
-    <p role="status">Loading gameflow…</p>
+    <LoadingOutline shape="gameflow" label="Loading gameflow…" />
   ) : error ? (
     <div role="alert">
       {error}{" "}
@@ -1865,7 +1866,7 @@ export function GameflowSurface({
         </button>
       </div>
     ) : (
-      <p role="status">Loading win % added…</p>
+      <LoadingBall label="Loading win % added…" />
     )
   ) : (
     <GameflowView data={data} compact={narrow} viewTabs={hasWpa} />

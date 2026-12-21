@@ -2,6 +2,7 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { LoadingBall } from "./shiny/Loading";
 
 /** app.js desiredValue(): an unscoped visit restores the saved competition. */
 export default function HomeEntry() {
@@ -17,7 +18,7 @@ export default function HomeEntry() {
   }, [router]);
   return (
     <main className="container" aria-label="Choose league">
-      <p>Opening Home…</p>
+      <LoadingBall label="Opening Home…" />
       <nav aria-label="Leagues">
         <Link href="/il/home">Israeli League</Link>
         {" · "}
