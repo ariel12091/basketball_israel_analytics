@@ -1,10 +1,12 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { ribbonModel, type RawRibbon } from "../src/rules/gameflow";
 import { gameflowSummary } from "../src/rules/gameflowSummary";
 import type { League } from "../src/rules/gameLogs";
-export const gameflowFiles = readdirSync("test/goldens/gameflow").filter((f) =>
-  f.endsWith(".json"),
-);
+const DIR = "test/goldens/gameflow";
+// Absent in CI (the goldens are not committed); loadFixture works without.
+export const gameflowFiles = existsSync(DIR)
+  ? readdirSync(DIR).filter((f) => f.endsWith(".json"))
+  : [];
 /**
  * A Gameflow answer built from a committed reader fixture
  * (src/rules/__fixtures__, written by scripts/save_gameflow_fixture.R), for
@@ -33,7 +35,7 @@ export function loadFixture(game: keyof typeof GAMEFLOW_FIXTURES) {
 }
 export function loadGameflow(file: string) {
   const g = JSON.parse(
-    readFileSync(`test/goldens/gameflow/${file}`, "utf8"),
+    readFileSync(`${DIR}/${file}`, "utf8"),
   ) as {
     case: {
       league: League;

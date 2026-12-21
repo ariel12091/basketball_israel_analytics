@@ -6,8 +6,10 @@ playwright-report/
 .env*
 !.env.example
 
-# Generated from app/tests/goldens by scripts/export_goldens_json.R (large)
-test/goldens/
+# Generated from app/tests/goldens by scripts/export_goldens_json.R (large).
+# Home's cases are small and committed: CI runs e2e/home.spec.ts on them.
+test/goldens/*
+!test/goldens/home/
 
 .vercel
 .env*

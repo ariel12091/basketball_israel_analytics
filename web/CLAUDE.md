@@ -17,6 +17,10 @@ the design. The root `CLAUDE.md` and `docs/shared_definitions.md` still apply.
   for the old text before pushing: the live specs pin it, and the Preview
   check fails otherwise (PR #61: `gameflow-live.spec.ts` expected "Nothing
   selected").
+- The same workflow's `offline` job runs `compare-async`, `home` and
+  `player-page` specs on fixtures (no database), so a merge needs both jobs
+  green. The other specs still run only by hand; many read the uncommitted
+  goldens.
 - Load test: push the feature branch head to `load-test/<name>`, delete it
   afterwards (`web-preview-load.yml`). Never during the nightly ETL; each run
   costs about 0.35 GB of Fast Origin Transfer (Hobby: 10 GB/month).
