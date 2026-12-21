@@ -6,8 +6,7 @@ import type { Row } from "../src/rules/gameLogs";
 import type { HomePayload } from "../src/server/homeRepo";
 import ui from "../src/data/homeUi.json";
 import shiny from "../src/data/shinyUi.json";
-import { loadGameflow } from "../test/gameflowGoldens";
-import { loadLineup } from "../test/lineupGoldens";
+import { loadFixture } from "../test/gameflowGoldens";
 import { WEB_LINEUPS } from "../test/homeWebLineups";
 import { lineupDotted } from "../src/components/shiny/LineupNames";
 type Golden = {
@@ -70,7 +69,7 @@ async function routes(
         },
       });
     if (u.pathname.endsWith("/gameflow/base"))
-      return route.fulfill({ json: loadGameflow("il_regular.json").answer });
+      return route.fulfill({ json: loadFixture(673).answer });
     if (u.pathname.endsWith("/gameflow/wpa"))
       return route.fulfill({ json: { rows: [], meta: { version: "golden", league: "il", game: 0 } } });
     if (handler) return handler(route);
@@ -429,7 +428,11 @@ test("Home season changes preserve a valid selected team", async ({ page }) => {
 test("[HOME-08][LD-13] Home opens Lineups with its selected team", async ({
   page,
 }) => {
-  const lineup = loadLineup("il_summary_default.json");
+  // Team 2's first 15 lineups and the roster, cut from the
+  // il_summary_default golden (the full one is too large to commit).
+  const lineup = JSON.parse(
+    readFileSync("test/fixtures/home-lineups.json", "utf8"),
+  ) as { answer: object; roster: object };
   await routes(page, (route) => {
     const path = new URL(route.request().url()).pathname;
     return route.fulfill({

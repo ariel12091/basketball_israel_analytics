@@ -7,6 +7,11 @@ name: Web Preview live checks
 # pages and API reads as app_readonly, one page at a time. The Preview is
 # protected; the bypass secret is sent to its origin only.
 #
+# The offline job runs the Compare, Home and player page specs on a dev server
+# in the runner: every answer is a fixture, so no database, no Preview, no
+# secrets. A new spec joins it only if it passes without PG_* set and without
+# the uncommitted goldens.
+#
 # Sunday (and a manual run): only the heavy Lineups speed checks
 # (LIVE_HEAVY=1), against production. They read the database uncached, about
 # 2 GiB of temp writes and reads per run, so they are not run on every push.
@@ -29,6 +34,42 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  offline:
+    if: github.event_name == 'push'
+    # Same pin as the live job below.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci
+
+      - run: npx playwright install --with-deps chromium
+
+      - name: Compare, Home and player page specs
+        run: >-
+          npx playwright test
+          e2e/compare-async.spec.ts e2e/home.spec.ts e2e/player-page.spec.ts
+          --workers=2 --reporter=list,html
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: offline-e2e-${{ github.run_id }}
+          path: |
+            web/playwright-report/
+            web/test-results/
+          retention-days: 14
+
   live:
     # Pinned: ubuntu-latest became 26.04 on 2026-11-03 and Playwright 1.56.1
     # has no Chromium build for it. Unpin after a Playwright upgrade.
