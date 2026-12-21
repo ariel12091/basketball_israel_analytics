@@ -31,7 +31,7 @@ differs <- function(stored, computed) {
 
 test_that("the per-game tables equal their compute functions for the latest games", {
   expect_length(latest, 2)
-  for (tbl in c("lineup_four_factors_by_game", "mv_lineup_totals_by_day")) {
+  for (tbl in c("lineup_four_factors_by_game", "mv_lineup_totals_by_day", "team_rating_counts_by_game")) {
     kind <- DBI::dbGetQuery(con, sprintf("SELECT relkind FROM pg_class WHERE oid = 'basketball_test.%s'::regclass", tbl))$relkind
     expect_identical(kind, "r", label = paste(tbl, "relkind"))
     gap <- differs(sprintf("SELECT * FROM basketball_test.%s WHERE game_id = ANY (%s)", tbl, ids),

@@ -71,6 +71,7 @@ DECLARE
   v_opp_rank_side   text;
   v_opp_rank_metric text;
   v_margin_status   text;
+  v_clutch          boolean;
 BEGIN
   -- [Input Normalization]
   v_home_away       := COALESCE(NULLIF(btrim(p_home_away), ''), 'all');
@@ -78,6 +79,7 @@ BEGIN
   v_opp_rank_side   := COALESCE(NULLIF(btrim(p_opp_rank_side), ''), 'all');
   v_opp_rank_metric := COALESCE(NULLIF(btrim(p_opp_rank_metric), ''), 'net');
   v_margin_status   := COALESCE(NULLIF(btrim(p_margin_status), ''), 'all');
+  v_clutch          := p_max_margin IS NOT NULL OR p_max_time_remaining IS NOT NULL OR v_margin_status <> 'all';
 
   -- Parse CSVs
   IF p_game_type_csv IS NOT NULL AND length(btrim(p_game_type_csv)) > 0 THEN
@@ -156,11 +158,28 @@ BEGIN
        OR (v_opp_rank_side = 'bottom' AND gr.opp_rank >= (gr.max_rank - p_opp_rank_n + 1))
   ),
 
-  -- CTE 4: single clutch-filtered scan of the raw MV, pre-aggregated per game
+  -- CTE 4: outside a clutch window, the stored per-game counts; inside one, a
+  -- single scan of the action rows. v_clutch holds no column, so the planner
+  -- runs only one branch. Both must agree: test-team-reader-paths-db.R.
+  -- Second branch: single clutch-filtered scan of the raw MV, pre-aggregated per game
   -- (tiny materialized set — one row per game/team/type_lineup — consumed by
   -- qualifying_games and base_agg; replaces the former double scan)
   -- NOTE: Use pre-shot margin (subtract points scored from current score)
   game_agg AS (
+      SELECT gf.game_year, gf.team_id, gf.game_id, gf.has_won, c.type_lineup,
+             SUM(c.pts) AS pts, SUM(c.poss) AS poss, SUM(c.fga) AS fga,
+             SUM(c.layup_att) AS layup_att, SUM(c.dunk_att) AS dunk_att,
+             SUM(c.fg3_att) AS fg3_att, SUM(c.c3_att) AS c3_att, SUM(c.c3_known_att) AS c3_known_att,
+             SUM(c.fg3_made) AS fg3_made, SUM(c.ftm) AS ftm, SUM(c.fta) AS fta
+      FROM basketball_test.team_rating_counts_by_game c
+      JOIN games_filtered gf ON gf.game_id = c.game_id AND gf.team_id = c.team_id
+      WHERE NOT v_clutch
+        AND (COALESCE(p_num_starters_off_min, p_num_starters_off) IS NULL OR c.own_starters >= COALESCE(p_num_starters_off_min, p_num_starters_off))
+        AND (COALESCE(p_num_starters_off_max, p_num_starters_off) IS NULL OR c.own_starters <= COALESCE(p_num_starters_off_max, p_num_starters_off))
+        AND (COALESCE(p_num_starters_def_min, p_num_starters_def) IS NULL OR c.opp_starters >= COALESCE(p_num_starters_def_min, p_num_starters_def))
+        AND (COALESCE(p_num_starters_def_max, p_num_starters_def) IS NULL OR c.opp_starters <= COALESCE(p_num_starters_def_max, p_num_starters_def))
+      GROUP BY gf.game_year, gf.team_id, gf.game_id, gf.has_won, c.type_lineup
+      UNION ALL
       SELECT
         gf.game_year,
         gf.team_id,
@@ -184,7 +203,8 @@ BEGIN
       LEFT JOIN basketball_test.shot_zones z
         ON z.game_id = dppllm.game_id
        AND z.id = dppllm.id
-      WHERE (p_max_margin IS NULL
+      WHERE v_clutch
+        AND (p_max_margin IS NULL
              OR ABS(CASE WHEN dppllm.type_lineup = 'offense'
                          THEN (dppllm.own_team_score - COALESCE(dppllm.team_score, 0)) - dppllm.opp_team_score
                          ELSE dppllm.own_team_score - (dppllm.opp_team_score - COALESCE(dppllm.team_score, 0))

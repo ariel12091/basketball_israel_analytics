@@ -107,6 +107,7 @@ israeli_app_relations(relation_name) AS (
     ('sub_lineups_stats'),
     ('team_four_factors_mv'),
     ('team_metrics_by_game_mv'),
+    ('team_rating_counts_by_game'),
     ('team_ppp_ratings_mv')
 ),
 euro_app_relations(relation_name) AS (
