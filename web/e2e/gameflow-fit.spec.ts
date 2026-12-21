@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { loadGameflow } from "../test/gameflowGoldens";
+import { loadGameflow, wpaOr } from "../test/gameflowGoldens";
 const CHART = "svg.ibpl-ribbon:not(.ibpl-gameflow-gutter)";
 // Hover moves nothing, so a bar stays where the pointer is on the way to a click.
 // A click on a stint shrinks the chart for that stint's lineups, and only those.
@@ -14,14 +14,24 @@ test("Gameflow hover moves nothing; a clicked stint shows only that stint", asyn
     route.fulfill({
       json: new URL(route.request().url()).pathname.endsWith("/version")
         ? { leagues: [{ league: g.case.league, version: "golden" }] }
-        : answer,
+        : wpaOr(route, answer),
     }),
   );
+  // The view buttons stay or go with the WPA read, which moves the chart.
+  const wpa = page.waitForResponse((r) => r.url().includes("/gameflow/wpa"));
   await page.goto(url);
+  await wpa;
+  await expect(page.getByRole("button", { name: "Win % added", exact: true })).toHaveCount(0);
   const chart = page.locator(CHART),
     details = page.locator(".gf-details"),
+    lineups = details.locator(".ibpl-ribbon-shared-lineup"),
     tip = page.locator(".ibpl-ribbon-pair-status .gf-hover-readout");
   await expect(chart).toHaveCount(1);
+  // Each team's top lineups are open before any click (PR #61); folded, the
+  // chart fills the window, which is what a clicked stint then shrinks.
+  await page.locator(".gf-top-toggle").click();
+  await page.mouse.move(2, 2);
+  await expect(lineups).toHaveCount(0);
   const full = (await chart.boundingBox())!.height,
     lane = chart.locator(".ibpl-ribbon-lane.is-own").nth(5),
     aimed = (await lane.getAttribute("data-player-key"))!,
@@ -36,7 +46,7 @@ test("Gameflow hover moves nothing; a clicked stint shows only that stint", asyn
   await page.mouse.move(x, y);
   await expect(tip).toBeVisible();
   await expect(tip).toContainText(" · ");
-  await expect(details).toHaveCount(0);
+  await expect(lineups).toHaveCount(0);
   await page.waitForTimeout(500);
   expect((await chart.boundingBox())!.height).toBeCloseTo(full, 0);
   const same = (await lane.locator("rect").first().boundingBox())!;
@@ -53,7 +63,7 @@ test("Gameflow hover moves nothing; a clicked stint shows only that stint", asyn
   await page.waitForTimeout(500);
   await page.mouse.down();
   await page.mouse.up();
-  await expect(details).toBeVisible();
+  await expect(lineups.first()).toBeVisible();
   // A top-team selection splits the chart; each half draws every bar, cropped.
   const top = chart.first(),
     selected = top.locator(".ibpl-ribbon-lane.is-pair-selected");
@@ -92,15 +102,21 @@ test("Gameflow hover moves nothing; a clicked stint shows only that stint", asyn
     .locator(".ibpl-ribbon-shared-lineup .ibpl-ribbon-detail-meta")
     .allInnerTexts();
   expect(metas.length).toBeGreaterThan(0);
-  const secs = (c: string) => {
-    const [m, s] = c.split(":").map(Number);
-    return m * 60 + s;
+  // "Q1 1:45 – Q2 6:09" (windowLabel) in seconds since tip-off.
+  const at = (period: string, m: string, s: string) => {
+    const i = period.startsWith("OT") ? 3 + Number(period.slice(2)) : Number(period.slice(1)) - 1;
+    return answer.bounds[i] - (Number(m) * 60 + Number(s));
   };
-  for (const meta of metas)
-    for (const r of meta.matchAll(/(\d+:\d\d)–(\d+:\d\d)/g)) {
-      expect(secs(r[1])).toBeGreaterThanOrEqual(Math.floor(from));
-      expect(secs(r[2])).toBeLessThanOrEqual(Math.ceil(to));
+  for (const meta of metas) {
+    const windows = [
+      ...meta.matchAll(/((?:Q|OT)\d) (\d+):(\d\d) – ((?:Q|OT)\d) (\d+):(\d\d)/g),
+    ];
+    expect(windows.length).toBeGreaterThan(0);
+    for (const w of windows) {
+      expect(at(w[1], w[2], w[3])).toBeGreaterThanOrEqual(Math.floor(from));
+      expect(at(w[4], w[5], w[6])).toBeLessThanOrEqual(Math.ceil(to));
     }
+  }
   // Only that stint is broken into lineups on the chart.
   const broken = top.locator(".ibpl-ribbon-selection-overlay");
   await expect(broken).toHaveCount(1);
@@ -120,7 +136,7 @@ test("Gameflow hover moves nothing; a clicked stint shows only that stint", asyn
   }
   // The name still means the whole game: all the player's bars are broken up.
   await page.getByRole("button", { name: "Clear players" }).click();
-  await expect(details).toHaveCount(0);
+  await expect(lineups).toHaveCount(0);
   await top
     .locator(".ibpl-ribbon-row")
     .filter({ has: page.locator(".ibpl-ribbon-name") })
@@ -145,10 +161,14 @@ for (const [width, height] of [
       route.fulfill({
         json: new URL(route.request().url()).pathname.endsWith("/version")
           ? { leagues: [{ league: g.case.league, version: "golden" }] }
-          : answer,
+          : wpaOr(route, answer),
       }),
     );
+    // The view buttons stay or go with the WPA read, which moves the chart.
+    const wpa = page.waitForResponse((r) => r.url().includes("/gameflow/wpa"));
     await page.goto(url);
+    await wpa;
+    await expect(page.getByRole("button", { name: "Win % added", exact: true })).toHaveCount(0);
     const chart = page.locator("svg.ibpl-ribbon:not(.ibpl-gameflow-gutter)");
     await expect(chart).toHaveCount(1);
     // Every player's row is drawn, and the last one is inside the window.

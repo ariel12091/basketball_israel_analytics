@@ -67,3 +67,9 @@ export function loadGameflow(file: string) {
     url: `/${c.league}/gameflow?game_id=${c.game_id}&team_id=${c.team_id}`,
   };
 }
+/** The page reads its chart, then its player WPA (/gameflow/wpa): these
+ *  fixtures have none, so that read answers a game without WPA. */
+export const wpaOr = <T,>(r: import("@playwright/test").Route, answer: T) =>
+  new URL(r.request().url()).pathname.endsWith("/gameflow/wpa")
+    ? { rows: [], meta: { version: "golden", league: "il", game: 0 } }
+    : answer;
