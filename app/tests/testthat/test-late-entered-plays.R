@@ -6,7 +6,8 @@
 # substitutions, had no lineup, and the coverage gate rolled the game back.
 late_entry_env <- function() {
   env <- new.env(parent = globalenv())
-  wanted <- c("LATE_ENTRY_MAX_ID_DISTANCE", "late_entered_plays", "move_late_entered_plays")
+  wanted <- c("LATE_ENTRY_MAX_ID_DISTANCE", "LATE_ENTRY_CLOCK_GAP_SECONDS", "pbp_clock_seconds", "free_ids_at_clock",
+              "late_entered_plays", "move_late_entered_plays")
   assignments <- Filter(function(e) is.call(e) && identical(e[[1]], as.name("<-")) &&
     as.character(e[[2]])[1] %in% wanted,
     parse(repo_file("..", "etl", "etl_onoff.R"), keep.source = FALSE))
@@ -138,4 +139,66 @@ test_that("plays logged on time, and feeds that repeat ids, are untouched", {
   x <- game472()
   x <- rbind(x, x[7, ])
   expect_identical(env$move_late_entered_plays(x, 472L), x)
+})
+
+# Copied from the feed of game 482 (2026-12-20): a Q1 03:48 miss and its
+# offensive rebound, entered in the Q2 08:53 timeout. The miss has no link, so
+# only its clock says where it belongs.
+game482 <- function() rows(
+  list(4820110, 1, "04:08", "shot", 0),
+  list(4820111, 1, "04:08", "assist", 4820110),
+  list(4820112, 1, "04:06", "clock", 0),
+  list(4820113, 1, "03:50", "clock", 0),
+  list(4820114, 1, "03:47", "shot", 0),
+  list(4820116, 1, "03:47", "rebound", 4820114),
+  list(4820214, 2, "08:53", "timeout", 0),
+  list(4820216, 1, "03:48", "shot", 0),
+  list(4820217, 1, "03:48", "rebound", 4820216),
+  list(4820218, 2, "08:53", "deflection", 0),
+  list(4820219, 2, "08:52", "clock", 0),
+  list(4820220, 2, "08:45", "shot", 0)
+)
+
+test_that("game 482: a late miss with no link goes back by its clock, its rebound with it", {
+  env <- late_entry_env()
+  x <- game482()
+  expect_message(fixed <- env$move_late_entered_plays(x, 482L), "moved 2 play")
+  expect_identical(fixed$id[8:9], c(4820112L, 4820113L))
+  expect_identical(fixed$quarter_time[8:9], c("03:48", "03:48"))
+  # The link follows the shot to its new id.
+  expect_identical(fixed$parent_action_id[9], 4820112L)
+  expect_identical(fixed[-(8:9), ], x[-(8:9), ])
+  expect_false(any(duplicated(fixed$id[fixed$type != "clock"])))
+  expect_identical(env$move_late_entered_plays(fixed, 482L), fixed)
+})
+
+test_that("a late miss and its rebound move together or not at all", {
+  env <- late_entry_env()
+  x <- game482()
+  x$type[3] <- "deflection"  # one free id left for the two of them
+  expect_warning(out <- env$move_late_entered_plays(x, 482L), "no free id")
+  expect_identical(out, x)
+})
+
+test_that("an unlinked play whose clock is near the moment of entry is not moved by clock", {
+  # Its label may be what is wrong (game 402), so the clock proves nothing.
+  env <- late_entry_env()
+  for (clock in c("08:53", "08:50", "08:40")) {
+    x <- game482()
+    x$quarter_time[8:9] <- clock
+    expect_warning(out <- env$move_late_entered_plays(x, 482L), "left as")
+    expect_identical(out, x)
+  }
+})
+
+test_that("a late unlinked play goes before the substitutions of its own dead ball", {
+  env <- late_entry_env()
+  x <- rows(
+    list(10, 1, "04:00", "shot", 0),
+    list(13, 1, "03:48", "substitution", 0),
+    list(15, 1, "03:40", "shot", 0),
+    list(30, 2, "08:53", "timeout", 0),
+    list(31, 1, "03:48", "foul", 0),
+    list(32, 2, "08:45", "shot", 0))
+  expect_message(fixed <- env$move_late_entered_plays(x, 1L), "31 -> 12")
 })
