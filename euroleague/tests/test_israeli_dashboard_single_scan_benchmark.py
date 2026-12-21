@@ -41,7 +41,12 @@ class IsraeliSingleScanBenchmarkTest(unittest.TestCase):
         self.assertEqual(expected, self.ddl)
 
     def test_candidate_is_one_fact_aggregation(self):
-        self.assertEqual(1, self.ddl.count("FROM basketball_test.player_four_factors_by_game pf"))
+        # One aggregation over one source: the per-game totals, or with a starters
+        # filter the starters split. Exactly one of the two is read per call.
+        self.assertEqual(1, self.ddl.count("FROM basketball_test.player_four_factors_by_game t"))
+        self.assertEqual(1, self.ddl.count("FROM basketball_test.player_onoff_totals_by_game t"))
+        self.assertEqual(1, self.ddl.count("GROUP BY pf.player_id"))
+        self.assertIn("WHERE from_totals = (COALESCE(", self.ddl)
         self.assertNotIn("four_factors_compute(", self.ddl)
         self.assertNotIn("onoff_compute(", self.ddl)
 

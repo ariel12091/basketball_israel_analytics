@@ -113,9 +113,36 @@ WITH n AS (
     sum(pf.total_fga)::bigint fga,
     sum(pf.total_fgm)::bigint fgm,
     sum(pf.total_fg3_made)::bigint fg3m
-  FROM basketball_test.player_four_factors_by_game pf
+  -- Without a starters filter, the per-game totals; with one, the starters
+  -- split. The branch is a literal column tested outside the union, and both
+  -- branches have the same column types: otherwise Postgres does not flatten
+  -- the union, and scans the whole table instead of using its game index.
+  FROM (
+    SELECT
+    t.player_id, t.team_id, t.game_id, t.game_year, t.is_on_key, t.type_lineup,
+    t.total_points, t.total_poss, t.ts_poss_count, t.oreb_count,
+    t.oreb_opportunities, t.tov_count, t.steal_count, t.deflection_count,
+    t.total_ft_attempts, t.total_fga, t.total_fgm, t.total_fg3_made,
+    t.player_ts_poss_count, t.player_tov_count, t.minutes, t.fg2_made, t.fg2_att,
+    t.fg3_made, t.fg3_att, t.layup_made, t.layup_att, t.dunk_made, t.dunk_att,
+    t.c3_made, t.c3_att, t.c3_known_att, t.onoff_minutes,
+    NULL::int AS own_starters, NULL::int AS opp_starters, true AS from_totals
+    FROM basketball_test.player_onoff_totals_by_game t
+    UNION ALL
+    SELECT
+    t.player_id, t.team_id, t.game_id, t.game_year, t.is_on_key, t.type_lineup,
+    t.total_points, t.total_poss, t.ts_poss_count, t.oreb_count,
+    t.oreb_opportunities, t.tov_count, t.steal_count, t.deflection_count,
+    t.total_ft_attempts, t.total_fga, t.total_fgm, t.total_fg3_made,
+    t.player_ts_poss_count, t.player_tov_count, t.minutes, t.fg2_made, t.fg2_att,
+    t.fg3_made, t.fg3_att, t.layup_made, t.layup_att, t.dunk_made, t.dunk_att,
+    t.c3_made, t.c3_att, t.c3_known_att, t.onoff_minutes,
+    t.own_starters, t.opp_starters, false
+    FROM basketball_test.player_four_factors_by_game t
+  ) pf
   JOIN games g USING (game_id, team_id)
-  WHERE (coalesce(p_num_starters_off_min, p_num_starters_off) IS NULL
+  WHERE from_totals = (COALESCE(p_num_starters_off, p_num_starters_def, p_num_starters_off_min, p_num_starters_off_max, p_num_starters_def_min, p_num_starters_def_max) IS NULL)
+    AND (coalesce(p_num_starters_off_min, p_num_starters_off) IS NULL
       OR pf.own_starters >= coalesce(p_num_starters_off_min, p_num_starters_off))
     AND (coalesce(p_num_starters_off_max, p_num_starters_off) IS NULL
       OR pf.own_starters <= coalesce(p_num_starters_off_max, p_num_starters_off))
