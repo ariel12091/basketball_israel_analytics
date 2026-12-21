@@ -301,17 +301,23 @@ manual_basket_identity_matches <- function() {
   )
 }
 
-# Yonatan Hadad is listed separately: it was ambiguous, not merely unmatched.
-# Holon carries two ids with the identical Hebrew name, and only 2150 ever
-# played -- one game, 25 seconds, no points -- which is exactly what
-# basket.co.il records. 2138 has no fact rows at all.
+# Listed separately: these were ambiguous, not merely unmatched. In each the
+# club carries two ids with the identical Hebrew name and only one ever played.
+# Yonatan Hadad (Holon): only 2150 played -- one game, 25 seconds, no points --
+# which is exactly what basket.co.il records. 2138 has no fact rows at all.
+# Yoav Azulay (Ness Ziona): the feed listed him twice in game 472, same number
+# 12. 2785 is on six rosters and played game 443; 2856 is on that one only.
 manual_basket_identity_matches_ambiguous <- function() {
   data.frame(
-    game_year = 2026L,
-    basket_player_id = 25970L,
-    canonical_player_id = 2150L,
-    note = paste("Jonathan Hadad 2150 played the single game Basket records;",
-                 "Yonathan Hadad 2138 never took the floor"),
+    game_year = c(2026L, 2027L),
+    basket_player_id = c(25970L, 28234L),
+    canonical_player_id = c(2150L, 2785L),
+    note = c(
+      paste("Jonathan Hadad 2150 played the single game Basket records;",
+            "Yonathan Hadad 2138 never took the floor"),
+      paste("Yoav Azoulay 2785 played game 443; Yoav Azulay 2856 is a second",
+            "listing of him in game 472; confirmed by the user 2026-12-21")
+    ),
     stringsAsFactors = FALSE
   )
 }
