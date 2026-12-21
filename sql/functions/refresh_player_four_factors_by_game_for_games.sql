@@ -445,6 +445,10 @@ BEGIN
    AND COALESCE(op.opp_starters, -1) = COALESCE(ff.opp_starters, -1);
 
   GET DIAGNOSTICS inserted_count = ROW_COUNT;
+
+  -- The starters-free totals the filtered On/Off readers sum. Refreshed here, so
+  -- every caller (loads and repair scripts) keeps the two tables in step.
+  PERFORM basketball_test.refresh_player_onoff_totals_by_game_for_games(game_ids);
   RETURN inserted_count;
 END;
 $$;

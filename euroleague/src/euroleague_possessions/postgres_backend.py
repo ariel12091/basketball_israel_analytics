@@ -407,6 +407,9 @@ def assert_shadow_schema_compatible(connection: Any) -> None:
         # Migration 067 (2026-11-19): player height, position and headshot per
         # season and club, written by roster_collector, never by the loader.
         "player_season_profiles",
+        # Migration 071: On/Off counts without the starters split, written by
+        # refresh_player_four_factors_by_game_for_games.
+        "player_onoff_totals_by_game",
         *TABLE_COLUMNS.keys(),
     }
     unknown = existing.difference(expected)

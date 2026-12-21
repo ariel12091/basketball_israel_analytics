@@ -21,6 +21,7 @@ MV_REGISTRY <- list(
   list(name = "team_ppp_ratings_mv",            file = "sql/materialized_views/team_ppp_ratings_mv.sql",           level = 2),
   list(name = "onoff_default_mv",               file = "sql/materialized_views/onoff_mv.sql",                      level = 2, type = "table"),
   list(name = "player_four_factors_by_game",    file = "sql/materialized_views/player_four_factors_by_game.sql",   level = 3, type = "table"),
+  list(name = "player_onoff_totals_by_game",    file = "sql/materialized_views/player_onoff_totals_by_game.sql",   level = 3, type = "table"),
   list(name = "lineup_four_factors_by_game",    file = "sql/materialized_views/lineup_four_factors_by_game.sql",   level = 3, type = "table"),
   list(name = "team_rating_counts_by_game",     file = "sql/materialized_views/team_rating_counts_by_game.sql",    level = 3, type = "table"),
   list(name = "team_metrics_by_game_mv",        file = "sql/materialized_views/team_metrics_by_game_mv.sql",       level = 3, type = "table"),

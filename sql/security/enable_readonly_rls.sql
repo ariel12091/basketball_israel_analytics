@@ -107,6 +107,7 @@ DECLARE
     'players',
     'full_rosters',
     'player_four_factors_by_game',
+    'player_onoff_totals_by_game',
     'final_schedule',
     'final_schedule_mv',
     'player_game_context',

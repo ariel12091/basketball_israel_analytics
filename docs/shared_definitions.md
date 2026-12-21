@@ -215,6 +215,7 @@ possessions) is NULL, not 0 or 50.
 | Minutes inside a clutch window | Last minus first canonical event time among the segment's in-window rows, **including** substitution and timeout rows, over every segment | team totals: `get_team_minutes_dynamic`; lineups: `fetch_lineups_all` clutch path |
 | Minutes rounding | Round the second total once | R5 |
 | Games played, team | A game counts when at least one action survives the filters | `get_team_ratings_dynamic`. Outside a clutch window it sums `team_rating_counts_by_game` (stored per game, team and credited starters split; `compute_team_rating_counts_by_game`), inside one the action rows; `test-team-reader-paths-db.R` requires the two to agree |
+| On/Off counts, filtered (both leagues) | A player's team with them on and off the floor, summed per game over the games the filters keep | `onoff_compute`, `four_factors_dashboard_compute`. Without a starters filter they sum `player_onoff_totals_by_game`, with one `player_four_factors_by_game` (the same counts per starters split). `refresh_player_four_factors_by_game_for_games` writes both tables; `test-onoff-totals-db.R` requires them to agree |
 | Games played, player | Physical floor presence in the game, never a credited join | `floor_lineup_hash` in the player traditional sources |
 
 ### Game Logs and the data version
@@ -348,6 +349,7 @@ Not deviations, though they look like one:
 | `test-team-minutes-db.R` (nightly) | Team floor time: the owner equals the Traditional reader (to its one decimal), the clutch dashboard reader (exactly) and measured segment time; its per-game path equals its action-row path |
 | `test-team-reader-paths-db.R` (nightly) | R10: the Traditional reader's per-game path equals its action-row path on every column, both sides, six filter sets; the two team views behind Tab 3's default state equal their dynamic readers |
 | `test-player-reader-paths-db.R` (nightly) | R10 for the player tabs: `player_traditional_stats_mv` equals `get_player_traditional_from_games` on all 24 shared columns; `player_advanced_stats_mv` equals `four_factors_compute` and `four_factors_dashboard_compute` on all 37; `onoff_default_mv` equals `onoff_compute` on every value column for players with a real sample and within 0.03 on every percentile, with D19-D20 declared |
+| `test-onoff-totals-db.R` (nightly) | R10 for filtered On/Off, both leagues: the stored per-game totals equal the starters split added up, and both readers return one table from either |
 | `test-shared-definitions.R` | R1 as a ratchet: the R files that query the base action table directly are frozen at the D11/D17 list, which may only shrink; Tab 3 takes pace minutes and rank arrows from stored readers only; both `CLAUDE.md` files point here |
 | `scripts/verify_ft_credit.R` | Migration gates that fail on an unexpected change |
 | `test-svc-game-logs.R` | Game Logs: the service function `svc_game_logs()` (owner of the table: filters, per-game metrics, percentiles, header labels, rounding) returns what Shiny's Tab 4 / Tab 11 rendered when the goldens were recorded |

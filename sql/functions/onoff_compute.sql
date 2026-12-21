@@ -98,8 +98,8 @@ BEGIN
     WHERE (v_game_year IS NULL OR fsr.game_year::text = v_game_year)
   ),
   /* ------------------------------------------------------------
-     Opponent strength ranking — uses mv_lineup_totals_by_day
-     (pre-aggregated) instead of df_pts_poss_lineups_longer_mv
+     Opponent strength ranking — sums team_rating_counts_by_game
+     (stored per game, team and credited starters split)
   ------------------------------------------------------------ */
   sched_base_for_ranks AS (
     SELECT DISTINCT
@@ -117,15 +117,15 @@ BEGIN
       d.game_id,
       d.team_id,
       d.type_lineup,
-      SUM(d.team_score) AS pts,
-      SUM(CASE WHEN d.final_end_poss IS TRUE THEN 1 ELSE 0 END) AS poss
-    FROM basketball_test.df_pts_poss_lineups_longer_mv d
+      SUM(d.pts) AS pts,
+      SUM(d.poss) AS poss
+    FROM basketball_test.team_rating_counts_by_game d
     JOIN sched_base_for_ranks sb
       ON sb.game_id = d.game_id
-    WHERE (COALESCE(p_num_starters_off_min, p_num_starters_off) IS NULL OR d.credit_own_starters >= COALESCE(p_num_starters_off_min, p_num_starters_off))
-      AND (COALESCE(p_num_starters_off_max, p_num_starters_off) IS NULL OR d.credit_own_starters <= COALESCE(p_num_starters_off_max, p_num_starters_off))
-      AND (COALESCE(p_num_starters_def_min, p_num_starters_def) IS NULL OR d.credit_opp_starters >= COALESCE(p_num_starters_def_min, p_num_starters_def))
-      AND (COALESCE(p_num_starters_def_max, p_num_starters_def) IS NULL OR d.credit_opp_starters <= COALESCE(p_num_starters_def_max, p_num_starters_def))
+    WHERE (COALESCE(p_num_starters_off_min, p_num_starters_off) IS NULL OR d.own_starters >= COALESCE(p_num_starters_off_min, p_num_starters_off))
+      AND (COALESCE(p_num_starters_off_max, p_num_starters_off) IS NULL OR d.own_starters <= COALESCE(p_num_starters_off_max, p_num_starters_off))
+      AND (COALESCE(p_num_starters_def_min, p_num_starters_def) IS NULL OR d.opp_starters >= COALESCE(p_num_starters_def_min, p_num_starters_def))
+      AND (COALESCE(p_num_starters_def_max, p_num_starters_def) IS NULL OR d.opp_starters <= COALESCE(p_num_starters_def_max, p_num_starters_def))
     GROUP BY d.game_id, d.team_id, d.type_lineup
   ),
   team_game_ppp AS (
@@ -244,9 +244,36 @@ BEGIN
       SUM(p.c3_att)::bigint  AS c3_att,
       SUM(p.c3_known_att)::bigint AS c3_known_att,
       SUM(COALESCE(p.onoff_minutes, 0))::numeric AS minutes
-    FROM basketball_test.player_four_factors_by_game p
+    -- Without a starters filter, the per-game totals; with one, the starters
+    -- split. The branch is a literal column tested outside the union, and both
+    -- branches have the same column types: otherwise Postgres does not flatten
+    -- the union, and scans the whole table instead of using its game index.
+    FROM (
+      SELECT
+      t.player_id, t.team_id, t.game_id, t.game_year, t.is_on_key, t.type_lineup,
+      t.total_points, t.total_poss, t.ts_poss_count, t.oreb_count,
+      t.oreb_opportunities, t.tov_count, t.steal_count, t.deflection_count,
+      t.total_ft_attempts, t.total_fga, t.total_fgm, t.total_fg3_made,
+      t.player_ts_poss_count, t.player_tov_count, t.minutes, t.fg2_made, t.fg2_att,
+      t.fg3_made, t.fg3_att, t.layup_made, t.layup_att, t.dunk_made, t.dunk_att,
+      t.c3_made, t.c3_att, t.c3_known_att, t.onoff_minutes,
+      NULL::int AS own_starters, NULL::int AS opp_starters, true AS from_totals
+      FROM basketball_test.player_onoff_totals_by_game t
+      UNION ALL
+      SELECT
+      t.player_id, t.team_id, t.game_id, t.game_year, t.is_on_key, t.type_lineup,
+      t.total_points, t.total_poss, t.ts_poss_count, t.oreb_count,
+      t.oreb_opportunities, t.tov_count, t.steal_count, t.deflection_count,
+      t.total_ft_attempts, t.total_fga, t.total_fgm, t.total_fg3_made,
+      t.player_ts_poss_count, t.player_tov_count, t.minutes, t.fg2_made, t.fg2_att,
+      t.fg3_made, t.fg3_att, t.layup_made, t.layup_att, t.dunk_made, t.dunk_att,
+      t.c3_made, t.c3_att, t.c3_known_att, t.onoff_minutes,
+      t.own_starters, t.opp_starters, false
+      FROM basketball_test.player_four_factors_by_game t
+    ) p
     JOIN sched s ON s.game_id = p.game_id AND s.team_id = p.team_id
-    WHERE (COALESCE(p_num_starters_off_min, p_num_starters_off) IS NULL OR p.own_starters >= COALESCE(p_num_starters_off_min, p_num_starters_off))
+    WHERE from_totals = (COALESCE(p_num_starters_off, p_num_starters_def, p_num_starters_off_min, p_num_starters_off_max, p_num_starters_def_min, p_num_starters_def_max) IS NULL)
+      AND (COALESCE(p_num_starters_off_min, p_num_starters_off) IS NULL OR p.own_starters >= COALESCE(p_num_starters_off_min, p_num_starters_off))
       AND (COALESCE(p_num_starters_off_max, p_num_starters_off) IS NULL OR p.own_starters <= COALESCE(p_num_starters_off_max, p_num_starters_off))
       AND (COALESCE(p_num_starters_def_min, p_num_starters_def) IS NULL OR p.opp_starters >= COALESCE(p_num_starters_def_min, p_num_starters_def))
       AND (COALESCE(p_num_starters_def_max, p_num_starters_def) IS NULL OR p.opp_starters <= COALESCE(p_num_starters_def_max, p_num_starters_def))
