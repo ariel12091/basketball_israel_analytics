@@ -458,6 +458,7 @@ class LineupUnitWiringTest(unittest.TestCase):
         self.assertLess(player_ff, traditional)
         self.assertLess(team_ff, traditional)
         self.assertLess(totals, traditional)
+        self.assertLess(totals, team_ff, "floor_seconds sums the lineup rows (070)")
 
     def test_validate_game_refreshes_default_clutch_after_the_fact(self) -> None:
         connection = LoadRunConnection()
@@ -506,6 +507,7 @@ class LineupUnitWiringTest(unittest.TestCase):
         totals = next(i for i, s in enumerate(executed)
                       if "refresh_lineup_totals_by_game" in s)
         self.assertLess(totals, traditional)
+        self.assertLess(totals, team_ff, "floor_seconds sums the lineup rows (070)")
 
 
 if __name__ == "__main__":

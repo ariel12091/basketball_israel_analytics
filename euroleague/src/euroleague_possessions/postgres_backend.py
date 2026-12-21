@@ -650,8 +650,9 @@ def refresh_derived_for_games(connection: Any, game_ids: Sequence[int]) -> None:
             "refresh_default_clutch_for_games",
             "refresh_default_clutch_player_for_games",
             "refresh_player_four_factors_by_game_for_games",
-            "refresh_team_four_factors_by_game_for_games",
+            # Before the team fact, whose floor_seconds sums these rows (070).
             "refresh_lineup_totals_by_game",
+            "refresh_team_four_factors_by_game_for_games",
             "refresh_player_traditional_by_game_for_games",
             "refresh_sub_lineups",
         ):
@@ -1050,16 +1051,6 @@ class PostgresTransactionBackend:
                 (game_id,),
             )
             analytics_rows = int(cursor.fetchone()[0])
-            # Team-grain four factors (migration 006) are maintained the same
-            # per-game way as the player-grain fact above. Without this a newly
-            # published game has player analytics but no team analytics, and the
-            # team ratings surfaces silently omit it.
-            cursor.execute(
-                "SELECT euroleague.refresh_team_four_factors_by_game_for_games("
-                "ARRAY[%s]::bigint[])",
-                (game_id,),
-            )
-            cursor.fetchone()
             # Lineup-unit facts (migration 013). Ordered after the event fact
             # because refresh_lineup_totals_by_game reads
             # action_team_context_actions, and refresh_sub_lineups reads
@@ -1068,6 +1059,17 @@ class PostgresTransactionBackend:
             # surface silently omits it.
             cursor.execute(
                 "SELECT euroleague.refresh_lineup_totals_by_game("
+                "ARRAY[%s]::bigint[])",
+                (game_id,),
+            )
+            cursor.fetchone()
+            # Team-grain four factors (migration 006) are maintained the same
+            # per-game way as the player-grain fact above. Without this a newly
+            # published game has player analytics but no team analytics, and the
+            # team ratings surfaces silently omit it.
+            # After the lineup facts: its floor_seconds sums them (070).
+            cursor.execute(
+                "SELECT euroleague.refresh_team_four_factors_by_game_for_games("
                 "ARRAY[%s]::bigint[])",
                 (game_id,),
             )
