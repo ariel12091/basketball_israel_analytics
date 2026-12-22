@@ -55,8 +55,7 @@ Filter to the target games or season in the first step, then build. Building
 every season and filtering last costs the whole history on every call:
 `player_display_names_v` (0.3 s per web read),
 `refresh_player_four_factors_by_game_for_games` (`base0` builds every season's
-pairs), `refresh_sub_lineups_stats_for_games` (recomputes a season for one
-game). A refresh for N games must cost in proportion to N games.
+pairs). A refresh for N games must cost in proportion to N games.
 
 ### 6. A wrong estimate is the bug
 
@@ -73,8 +72,7 @@ estimate (rules 2-5), not to steer the planner.
 make the symptom smaller and leave the wrong estimate in place; the next query
 built on it inherits it. Use them only as a measured fact that explains a
 spill, never as the fix. Masks still in place, to remove once their queries are
-fixed: `enable_nestloop = off` on `fetch_lineups_four_factors` and
-`refresh_sub_lineups_stats_for_games`, and the ETL's `work_mem = '256MB'`
+fixed: `enable_nestloop = off` on `fetch_lineups_four_factors`, and the ETL's `work_mem = '256MB'`
 (`etl_full.R`).
 
 ### 8. `MATERIALIZED` is a fence, not a fix
@@ -111,9 +109,6 @@ leaves it 2-3x its size (CLAUDE.md, PostgreSQL pitfalls).
 
 ## Open items found by these rules (2026-12-22)
 
-- `refresh_onoff_default_for_games`: rule 3.
-- `refresh_sub_lineups_stats_for_games`: rules 5 and 7 (estimates 41,106
-  lineups against 256).
 - `refresh_player_four_factors_by_game_for_games`: rule 5 (`base0`).
 - `player_display_names_v`: rule 5.
 - Israeli `refresh_df_pts_poss_lineups_longer_for_games`: rule 2 (a running
