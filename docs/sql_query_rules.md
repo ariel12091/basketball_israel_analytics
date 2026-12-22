@@ -78,7 +78,14 @@ files, `refresh_player_advanced_stats_for_games` (230 MB), the full refresh of
 `team_ppp_ratings_mv` (68 MB) and `refresh_onoff_default_for_games` (24 MB);
 the other thirteen wrote none. The first now adds each lineup up before its
 players join (22 MB; every season 73 s and 3.8 GB -> 4.3 s and 259 MB,
-`scripts/apply_player_advanced_refresh.R`).
+`scripts/apply_player_advanced_refresh.R`). The Player Stats season rows
+(`compute_player_traditional_stats`, which the nightly refresh runs for the
+whole season) re-read every play of the season, 115 MB of temp on a full
+season; they now add up `player_traditional_by_game`, which the same night
+fills first (every season 9 s and 450 MB -> 0.06 s and none,
+`scripts/apply_player_trad_stats_sum.R`). A twin search for the same
+pairings-times-plays shape (2026-12-22) found nothing else that spills on the
+web's paths; `get_player_traditional_dynamic` (Shiny only) writes 72 MB.
 `fetch_lineups_four_factors` lost its mask on 2026-12-22, once two estimates
 were fixed: its schedule step ranked the season's games and joined the ranks
 back to the schedule on (game, team) (rule 2), so the planner expected one
