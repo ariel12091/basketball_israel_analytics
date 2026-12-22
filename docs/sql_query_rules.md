@@ -85,7 +85,12 @@ season; they now add up `player_traditional_by_game`, which the same night
 fills first (every season 9 s and 450 MB -> 0.06 s and none,
 `scripts/apply_player_trad_stats_sum.R`). A twin search for the same
 pairings-times-plays shape (2026-12-22) found nothing else that spills on the
-web's paths; `get_player_traditional_dynamic` (Shiny only) writes 72 MB.
+web's paths; `get_player_traditional_dynamic` (Shiny only) writes 72 MB. The
+Team Ratings season view `team_ppp_ratings_mv` re-read every play of every
+season each night (7.8 s, 68 MB); it now adds up `team_rating_counts_by_game`
+(0.25 s, 3 MB, `scripts/apply_team_ppp_view_sum.R`), so the load refreshes it
+after the per-game tables and before the preset cache, whose top-4/bottom-4
+presets rank opponents by it.
 `fetch_lineups_four_factors` lost its mask on 2026-12-22, once two estimates
 were fixed: its schedule step ranked the season's games and joined the ranks
 back to the schedule on (game, team) (rule 2), so the planner expected one

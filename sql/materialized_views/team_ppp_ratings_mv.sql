@@ -3,26 +3,30 @@
 CREATE MATERIALIZED VIEW basketball_test.team_ppp_ratings_mv
 TABLESPACE pg_default
 AS WITH base AS (
+         -- Added up from team_rating_counts_by_game, the per-game counts Team
+         -- Ratings already sums (same predicates; rows with no side kept, so
+         -- games played still counts them). It re-read every play of every
+         -- season before, ~70 MB of temp files a night (2026-12-22). The
+         -- nightly load refreshes this view after that table (etl_full.R).
          SELECT s.game_year,
-            dppllm.team_id,
-            dppllm.type_lineup,
-            sum(dppllm.team_score) / NULLIF(sum(dppllm.final_end_poss::integer), 0)::numeric AS ppp,
-            sum(dppllm.final_end_poss::integer) AS total_poss,
-            COUNT(DISTINCT dppllm.game_id) AS games_count,
-            SUM(CASE WHEN dppllm.type = 'shot' THEN 1 ELSE 0 END) AS fga,
-            SUM(CASE WHEN dppllm.type = 'shot' AND dppllm.parameters_points = 2 AND dppllm.parameters_type = 'lay-up' THEN 1 ELSE 0 END) AS layup_att,
-            SUM(CASE WHEN dppllm.type = 'shot' AND dppllm.parameters_points = 2 AND dppllm.parameters_type IN ('dunk', 'allyhoop') THEN 1 ELSE 0 END) AS dunk_att,
-            SUM(CASE WHEN dppllm.type = 'shot' AND dppllm.parameters_points = 3 THEN 1 ELSE 0 END) AS fg3_att,
-            SUM(CASE WHEN dppllm.type = 'shot' AND dppllm.parameters_points = 3 AND z.is_corner3 IS TRUE THEN 1 ELSE 0 END) AS c3_att,
-            SUM(CASE WHEN dppllm.type = 'shot' AND dppllm.parameters_points = 3 AND z.is_corner3 IS NOT NULL THEN 1 ELSE 0 END) AS c3_known_att,
+            c.team_id,
+            c.type_lineup,
+            sum(c.pts) / NULLIF(sum(c.poss), 0)::numeric AS ppp,
+            sum(c.poss) AS total_poss,
+            COUNT(DISTINCT c.game_id) AS games_count,
+            sum(c.fga) AS fga,
+            sum(c.layup_att) AS layup_att,
+            sum(c.dunk_att) AS dunk_att,
+            sum(c.fg3_att) AS fg3_att,
+            sum(c.c3_att) AS c3_att,
+            sum(c.c3_known_att) AS c3_known_att,
             -- Shooting luck counts (web teamShootingLuck), same predicates as get_team_ratings_dynamic
-            SUM(CASE WHEN dppllm.type = 'shot' AND dppllm.parameters_points = 3 AND dppllm.parameters_made = 'made' THEN 1 ELSE 0 END) AS fg3_made,
-            SUM(CASE WHEN dppllm.type = 'freeThrow' AND dppllm.parameters_made = 'made' THEN 1 ELSE 0 END) AS ftm,
-            SUM(CASE WHEN dppllm.type = 'freeThrow' THEN 1 ELSE 0 END) AS fta
-           FROM df_pts_poss_lineups_longer_mv dppllm
+            sum(c.fg3_made) AS fg3_made,
+            sum(c.ftm) AS ftm,
+            sum(c.fta) AS fta
+           FROM team_rating_counts_by_game c
              JOIN schedule s USING (game_id)
-             LEFT JOIN shot_zones z ON z.game_id = dppllm.game_id AND z.id = dppllm.id
-          GROUP BY s.game_year, dppllm.team_id, dppllm.type_lineup
+          GROUP BY s.game_year, c.team_id, c.type_lineup
         ), win_loss AS (
          SELECT fs.game_year,
             fs.team_id,

@@ -1071,7 +1071,7 @@ etl_full <- function(game_ids = NULL, dry_run = FALSE, force_full_sub_lineup_sta
 
   mv_levels <- list(
     list(level = 1, mvs = c("final_schedule_mv")),
-    list(level = 2, mvs = c("mv_lineup_totals_by_day", "team_ppp_ratings_mv")),
+    list(level = 2, mvs = c("mv_lineup_totals_by_day")),
     list(level = 3, mvs = c("lineup_four_factors_by_game")),
     list(level = 4, mvs = c("team_metrics_rolling_mv", "team_four_factors_mv"))
   )
@@ -1082,6 +1082,7 @@ etl_full <- function(game_ids = NULL, dry_run = FALSE, force_full_sub_lineup_sta
         log_msg(sprintf("[DRY RUN] Would refresh: %s (level %d)", mv, lv$level))
       }
     }
+    log_msg("[DRY RUN] Would refresh: team_ppp_ratings_mv (level 3, after the per-game tables)")
     log_msg(sprintf(
       "[DRY RUN] Would incrementally refresh table: df_pts_poss_lineups_longer_mv for %d game(s)",
       length(processed_ids)
@@ -1212,6 +1213,15 @@ etl_full <- function(game_ids = NULL, dry_run = FALSE, force_full_sub_lineup_sta
                             tbl, length(processed_ids), format(as.integer(tbl_n), big.mark = ","),
                             (proc.time() - tbl_t0)["elapsed"]))
           }
+
+          # team_ppp_ratings_mv adds up team_rating_counts_by_game, so it is
+          # refreshed after it, and before the preset cache below, whose
+          # top-4/bottom-4 presets rank opponents by it.
+          tpr_t0 <- proc.time()
+          DBI::dbExecute(pg, "REFRESH MATERIALIZED VIEW team_ppp_ratings_mv;")
+          log_msg(sprintf("  [L3] team_ppp_ratings_mv refreshed - %s rows (%.1fs)",
+                          format(DBI::dbGetQuery(pg, "SELECT count(*) AS n FROM team_ppp_ratings_mv")$n[[1]], big.mark = ","),
+                          (proc.time() - tpr_t0)["elapsed"]))
 
           if (!isTRUE(fn_exists("refresh_player_four_factors_by_game_for_games"))) {
             stop("Missing function basketball_test.refresh_player_four_factors_by_game_for_games(int4[])")
