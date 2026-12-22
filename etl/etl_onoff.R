@@ -347,12 +347,16 @@ KNOWN_PERIOD_LABEL_CORRECTIONS <- tibble::tribble(
 #      the play was ENTERED late. Its clock is all that says
 #      where it belongs: moved to the free ids between the plays around that
 #      clock in its own quarter, with the late plays linked to it (482: a Q1
-#      03:48 miss and its rebound, entered in the Q2 08:53 timeout).
+#      03:48 miss and its rebound, entered in the Q2 08:53 timeout). At its own
+#      clock it goes before the first whistle -- foul, substitution, timeout
+#      (477: a Q3 00:28 blocked shot, entered in Q4; at 00:28 a foul, a free
+#      throw, four substitutions and the second free throw).
 # Anything else is left alone. Free ids: those the feed gives to clock ticks,
 # which clean_actions() drops, or skips. With none free the play stays, with a
 # warning: if the coverage gate then rejects the game, add it to the table above.
 # Scan of the 525 archived games, 2024-25 to 2026-27: 2026-12-14; rule 3 and the
-# slack, 530 games, 2026-12-21: they change 482 and 402 only.
+# slack, 530 games, 2026-12-21: they change 482 and 402 only. The whistle at
+# its own clock, 535 games, 2026-12-22: it changes 477 only.
 LATE_ENTRY_MAX_ID_DISTANCE <- 25L
 LABEL_CLOCK_SLACK_SECONDS <- 3
 LATE_ENTRY_CLOCK_GAP_SECONDS <- 24
@@ -422,14 +426,18 @@ pbp_clock_seconds <- function(x) {
 
 #' Free ids for an unlinked late play and the late plays linked to it (`n` in
 #' all), by its clock: right before the first play of its quarter stamped later,
-#' or the first dead-ball event of its own clock, which it caused.
+#' or the first whistle of its own clock (foul, substitution, timeout), which
+#' came after it. A free throw stamped with its clock belongs to that whistle.
 #'
 #' @param id,quarter,remaining,type the plays that are where they belong.
 #' @return n increasing ids, or integer(0) when they do not fit there.
 free_ids_at_clock <- function(play_quarter, play_remaining, n, id, quarter, remaining, type) {
   own <- which(quarter == play_quarter & !is.na(remaining))
+  same <- own[remaining[own] == play_remaining]
+  whistle <- same[type[same] %in% c("substitution", "timeout", "quarter", "game", "foul")]
+  stop_at <- if (length(whistle)) min(id[whistle]) else Inf
   before <- own[remaining[own] > play_remaining |
-    (remaining[own] == play_remaining & !(type[own] %in% c("substitution", "timeout", "quarter", "game")))]
+    (remaining[own] == play_remaining & id[own] < stop_at)]
   after <- setdiff(own, before)
   if (!length(before) || !length(after)) return(integer(0))
   from <- max(id[before]) + 1L
