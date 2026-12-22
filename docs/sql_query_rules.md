@@ -72,7 +72,13 @@ built on it inherits it. Use them only as a measured fact that explains a
 spill, never as the fix. Masks still in place, to remove once their queries are
 fixed: `enable_nestloop = off` on `fetch_lineups_all` (parked, see the open
 items) and the whole-table `refresh_sub_lineups_stats`, and the ETL's
-`work_mem = '256MB'` (`etl_full.R`).
+`work_mem = '256MB'` (`etl_full.R`). That one still hides spills: measured
+2026-12-22 at the server's 3.5 MB on a one-game night, three steps wrote temp
+files, `refresh_player_advanced_stats_for_games` (230 MB), the full refresh of
+`team_ppp_ratings_mv` (68 MB) and `refresh_onoff_default_for_games` (24 MB);
+the other thirteen wrote none. The first now adds each lineup up before its
+players join (22 MB; every season 73 s and 3.8 GB -> 4.3 s and 259 MB,
+`scripts/apply_player_advanced_refresh.R`).
 `fetch_lineups_four_factors` lost its mask on 2026-12-22, once two estimates
 were fixed: its schedule step ranked the season's games and joined the ranks
 back to the schedule on (game, team) (rule 2), so the planner expected one
