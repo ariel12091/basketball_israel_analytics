@@ -91,6 +91,23 @@ season each night (7.8 s, 68 MB); it now adds up `team_rating_counts_by_game`
 (0.25 s, 3 MB, `scripts/apply_team_ppp_view_sum.R`), so the load refreshes it
 after the per-game tables and before the preset cache, whose top-4/bottom-4
 presets rank opponents by it.
+`refresh_onoff_default_for_games` is left spilling (recorded 2026-12-22,
+user's choice): 24 MB on a 2026-27 night, 73 MB for a full season. Three wrong
+estimates, measured on temp copies: its play totals by lineup expect 212,506
+groups for 6,389 (it re-reads plays that `mv_lineup_totals_by_day` already
+holds), the join of player pairings to lineups expects 3,816 rows for 103,405
+(the pairings are a DISTINCT CTE with no statistics), and the player totals
+after that join expect 53,813 groups for 1,412 (team and season are taken as
+independent of the player). Summing the lineup table plus a stored season
+pairings table keyed `season|team|lineup` fixed the first two and halved the
+spill (12 MB and 37 MB); the third would need a stored `season|team|player`
+key too (not measured), and the lineup table would need the seven layup, dunk
+and corner-3 counts and an events marker. Too much table for the gain while
+the ETL's `work_mem` covers it. Computing OFF as team total minus ON would
+drop the last aggregate but changes the number (D44). Found on the way, not
+fixed: the refresh sums points with a bare `sum(team_score)`, so a side with
+possessions but no points gets NULL PPP instead of 0.0 and drops out of the
+rank population (player 1184, team 12, Def ON, 2026-27).
 `fetch_lineups_four_factors` lost its mask on 2026-12-22, once two estimates
 were fixed: its schedule step ranked the season's games and joined the ranks
 back to the schedule on (game, team) (rule 2), so the planner expected one
