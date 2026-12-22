@@ -1,0 +1,77 @@
+name: Supabase Overview
+
+# Read-only overview of the Supabase project: disk size and free space, server
+# CPU / memory / disk I/O, service health, and the database's sizes,
+# connections, temporary files and slowest statements. Run it before heavy
+# database work (gh workflow run supabase-overview.yml) and read the job
+# summary. Fails when the disk has less than the given percent free.
+#
+# Secrets: SUPABASE_ACCESS_TOKEN, a personal access token limited to this
+# project with read-only "Disk config", "Logs" (Metrics API) and project read
+# access; SUPABASE_PROJECT_REF is optional (otherwise taken from PG_USER or
+# PG_HOST); PG_* are the login the nightly loads use. scripts/supabase_overview.py
+# never prints the token or the password.
+#
+# Also callable from another workflow (workflow_call) as a pre-flight check.
+
+on:
+  workflow_dispatch:
+    inputs:
+      fail_below_free_pct:
+        description: 'Fail when the disk has less than this percent free'
+        required: false
+        default: '15'
+  workflow_call:
+    inputs:
+      fail_below_free_pct:
+        type: string
+        required: false
+        default: '15'
+    secrets:
+      SUPABASE_ACCESS_TOKEN:
+        required: true
+      SUPABASE_PROJECT_REF:
+        required: false
+      PG_HOST:
+        required: true
+      PG_DB:
+        required: true
+      PG_USER:
+        required: true
+      PG_PASS:
+        required: true
+      PG_SSLMODE:
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-overview
+  cancel-in-progress: false
+
+jobs:
+  overview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/supabase_overview.py
+          sparse-checkout-cone-mode: false
+
+      - name: Install psql
+        run: |
+          command -v psql >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client; }
+
+      - name: Overview
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+          PG_HOST: ${{ secrets.PG_HOST }}
+          PG_DB: ${{ secrets.PG_DB }}
+          PG_USER: ${{ secrets.PG_USER }}
+          PG_PASS: ${{ secrets.PG_PASS }}
+          PG_SSLMODE: ${{ secrets.PG_SSLMODE }}
+          FAIL_BELOW_FREE_PCT: ${{ inputs.fail_below_free_pct || '15' }}
+        run: python3 scripts/supabase_overview.py
