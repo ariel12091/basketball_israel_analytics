@@ -66,48 +66,54 @@ BEGIN
                 END AS final_end_flag
            FROM basketball_test.df_pts_poss_lineups_longer_mv d
            JOIN sched s ON s.game_id = d.game_id
-        ), combined_data AS (
-         SELECT b0.player_id,
-            b0.team_id,
-            b0.is_on_key,
+        ), lineup_agg AS (
+         -- Each lineup's events per season and side, added up before players
+         -- join: joining every play to every paired player first sorted about
+         -- 230 MB on disk for one game's season (2026-12-22). A free-throw trip
+         -- is credited to one lineup, so its distinct count adds up per player.
+         SELECT cs.lineup_hash,
             s.game_year,
             cs.type_lineup,
-            cs.team_score,
-            cs.final_end_flag,
-            cs.type,
-            cs.parameters_type,
-            cs.parameters_made,
-            cs.parameters_points,
-            cs.pct_ft,
-            cs.parent_action_id,
-            cs.parent_foul_type
-           FROM base0 b0
-             JOIN clean_stats cs ON b0.lineup_hash = cs.lineup_hash
-             JOIN sched s ON cs.game_id = s.game_id AND s.game_year = b0.game_year
-        ), agg AS (
-         SELECT cd.player_id,
-            cd.team_id,
-            cd.game_year,
-            cd.is_on_key,
-            cd.type_lineup,
-            sum(cd.team_score) AS total_points,
-            sum(cd.final_end_flag) AS total_poss,
-            count(CASE WHEN cd.type = 'shot'::text THEN 1 END) +
-              count(DISTINCT CASE WHEN cd.type = 'freeThrow'::text AND cd.parent_foul_type = 'personal'::text THEN cd.parent_action_id END) AS ts_poss_count,
-            count(CASE WHEN cd.type = 'rebound'::text AND cd.parameters_type = 'offensive'::text THEN 1 END) AS oreb_count,
+            sum(cs.team_score) AS total_points,
+            sum(cs.final_end_flag) AS total_poss,
+            count(CASE WHEN cs.type = 'shot'::text THEN 1 END) +
+              count(DISTINCT CASE WHEN cs.type = 'freeThrow'::text AND cs.parent_foul_type = 'personal'::text THEN cs.parent_action_id END) AS ts_poss_count,
+            count(CASE WHEN cs.type = 'rebound'::text AND cs.parameters_type = 'offensive'::text THEN 1 END) AS oreb_count,
             count(CASE
-                    WHEN cd.type = 'shot'::text AND cd.parameters_made = ANY(ARRAY['missed'::text, 'blocked'::text]) THEN 1
-                    WHEN cd.type = 'freeThrow'::text AND cd.parameters_made = 'missed'::text AND cd.pct_ft = 1::numeric AND cd.parent_foul_type = 'personal'::text THEN 1
+                    WHEN cs.type = 'shot'::text AND cs.parameters_made = ANY(ARRAY['missed'::text, 'blocked'::text]) THEN 1
+                    WHEN cs.type = 'freeThrow'::text AND cs.parameters_made = 'missed'::text AND cs.pct_ft = 1::numeric AND cs.parent_foul_type = 'personal'::text THEN 1
                 END) AS oreb_opportunities,
-            count(CASE WHEN cd.type = 'turnover'::text THEN 1 END) AS tov_count,
-            count(CASE WHEN cd.type = 'steal'::text THEN 1 END) AS steal_count,
-            count(CASE WHEN cd.type = 'deflection'::text THEN 1 END) AS deflection_count,
-            count(CASE WHEN cd.type = 'freeThrow'::text THEN 1 END) AS total_ft_attempts,
-            count(CASE WHEN cd.type = 'shot'::text THEN 1 END) AS total_fga,
-            count(CASE WHEN cd.type = 'shot'::text AND cd.parameters_made = 'made'::text THEN 1 END) AS total_fgm,
-            count(CASE WHEN cd.type = 'shot'::text AND cd.parameters_made = 'made'::text AND cd.parameters_points = 3 THEN 1 END) AS total_fg3_made
-           FROM combined_data cd
-          GROUP BY cd.player_id, cd.team_id, cd.game_year, cd.is_on_key, cd.type_lineup
+            count(CASE WHEN cs.type = 'turnover'::text THEN 1 END) AS tov_count,
+            count(CASE WHEN cs.type = 'steal'::text THEN 1 END) AS steal_count,
+            count(CASE WHEN cs.type = 'deflection'::text THEN 1 END) AS deflection_count,
+            count(CASE WHEN cs.type = 'freeThrow'::text THEN 1 END) AS total_ft_attempts,
+            count(CASE WHEN cs.type = 'shot'::text THEN 1 END) AS total_fga,
+            count(CASE WHEN cs.type = 'shot'::text AND cs.parameters_made = 'made'::text THEN 1 END) AS total_fgm,
+            count(CASE WHEN cs.type = 'shot'::text AND cs.parameters_made = 'made'::text AND cs.parameters_points = 3 THEN 1 END) AS total_fg3_made
+           FROM clean_stats cs
+             JOIN sched s ON s.game_id = cs.game_id
+          GROUP BY cs.lineup_hash, s.game_year, cs.type_lineup
+        ), agg AS (
+         SELECT b0.player_id,
+            b0.team_id,
+            la.game_year,
+            b0.is_on_key,
+            la.type_lineup,
+            sum(la.total_points) AS total_points,
+            sum(la.total_poss) AS total_poss,
+            sum(la.ts_poss_count) AS ts_poss_count,
+            sum(la.oreb_count) AS oreb_count,
+            sum(la.oreb_opportunities) AS oreb_opportunities,
+            sum(la.tov_count) AS tov_count,
+            sum(la.steal_count) AS steal_count,
+            sum(la.deflection_count) AS deflection_count,
+            sum(la.total_ft_attempts) AS total_ft_attempts,
+            sum(la.total_fga) AS total_fga,
+            sum(la.total_fgm) AS total_fgm,
+            sum(la.total_fg3_made) AS total_fg3_made
+           FROM base0 b0
+             JOIN lineup_agg la ON la.lineup_hash = b0.lineup_hash AND la.game_year = b0.game_year
+          GROUP BY b0.player_id, b0.team_id, la.game_year, b0.is_on_key, la.type_lineup
         ), calc_rates AS (
          SELECT a.player_id,
             a.team_id,
@@ -226,7 +232,7 @@ BEGIN
             ) AS lastname,
             max(trim(regexp_replace(fr.team_name, '\s+', ' ', 'g'))) AS team_name
            FROM basketball_test.full_rosters fr
-           JOIN basketball_test.schedule s ON s.game_id = fr.game_id
+           JOIN sched s ON s.game_id = fr.game_id
           GROUP BY fr.player_id, fr.team_id, s.game_year
         ), final_names AS (
          SELECT fr.player_id,
