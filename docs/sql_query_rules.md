@@ -70,8 +70,9 @@ estimate (rules 2-5), not to steer the planner.
 make the symptom smaller and leave the wrong estimate in place; the next query
 built on it inherits it. Use them only as a measured fact that explains a
 spill, never as the fix. Masks still in place, to remove once their queries are
-fixed: `enable_nestloop = off` on `fetch_lineups_all` and the whole-table
-`refresh_sub_lineups_stats`, and the ETL's `work_mem = '256MB'` (`etl_full.R`).
+fixed: `enable_nestloop = off` on `fetch_lineups_all` (parked, see the open
+items) and the whole-table `refresh_sub_lineups_stats`, and the ETL's
+`work_mem = '256MB'` (`etl_full.R`).
 `fetch_lineups_four_factors` lost its mask on 2026-12-22, once two estimates
 were fixed: its schedule step ranked the season's games and joined the ranks
 back to the schedule on (game, team) (rule 2), so the planner expected one
@@ -138,6 +139,19 @@ leaves it 2-3x its size (CLAUDE.md, PostgreSQL pitfalls).
   a game (games 168, 199, 354, 357, 388, 397, 62437, 62439, 62447, 62471,
   62478, 62500, 62511, 62567, 62572, 62584, 62590, 64893). Rows changed after
   their last fill; the nightly run touches only new games. Not yet refilled.
+- `fetch_lineups_all` keeps `enable_nestloop = off`, parked by choice
+  (2026-12-22). Its filtered path matches `mv_lineup_totals_by_day` to the
+  filtered games on (game, team). The planner treats the two as independent
+  and expects 4 lineup rows per team-game for 91 (a game has only two teams);
+  extended statistics on (game_id, team_id) do not apply to join conditions
+  (tested, no change). The Four Factors fixes (schedule read once, one
+  grouping with starters attached per game) gave identical rows on 108 calls
+  but, without the mask, ran filtered calls 3-18x slower with one over
+  2 minutes, and with it 69.6 s -> 100.3 s in all, so neither was applied.
+  The fix is a single team-game key (e.g. `team_game_id` in
+  `final_schedule_mv` and `mv_lineup_totals_by_day`, filled by the nightly
+  refresh) that the readers join on, so the planner counts its distinct
+  values directly.
 
 Measured and left as is: the Israeli `refresh_df_pts_poss_lineups_longer_for_games`
 joins its running score back on game and play (the twin of 073), but it reads
