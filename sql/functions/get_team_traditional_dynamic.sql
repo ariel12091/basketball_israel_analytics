@@ -140,7 +140,7 @@ AS $$
      SELECT d.id, d.game_id, d.team_id, d.lineup_hash, d.segment_id, d.end_game_seconds_remaining, d.event_elapsed_seconds,
             d.segment_seconds,
             d.type, d.parameters_type, d.parameters_made, d.parameters_points, d.event_owner_side, d.type_lineup, d.final_end_poss, d.quarter,
-            d.own_team_score, d.opp_team_score, d.parent_action_id
+            d.own_team_score, d.opp_team_score, d.parent_action_id, d.parent_foul_type
     FROM basketball_test.df_pts_poss_lineups_longer_mv d
     JOIN games_filtered gf ON gf.game_id = d.game_id AND gf.team_id = d.team_id
     -- Pre-shot margin, as in get_team_ratings_dynamic: the points scored on
@@ -253,11 +253,8 @@ AS $$
   ft_trips AS MATERIALIZED (
     SELECT a.team_id, COUNT(DISTINCT (a.game_id, a.parent_action_id))::int AS trips
     FROM acts a
-    JOIN basketball_test.df_pts_poss_lineups_longer_mv parent
-      ON parent.game_id = a.game_id AND parent.id = a.parent_action_id
-     AND parent.team_id = a.team_id AND parent.type_lineup = a.type_lineup
-     AND parent.type = 'foul' AND parent.parameters_type = 'personal'
     WHERE a.type = 'freeThrow' AND a.type_lineup = p_side::text
+      AND a.parent_foul_type = 'personal'
     GROUP BY a.team_id
   ),
   poss_end AS (

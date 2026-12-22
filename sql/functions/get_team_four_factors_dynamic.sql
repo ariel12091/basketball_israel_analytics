@@ -168,7 +168,7 @@ BEGIN
     SELECT
       d.id, d.game_id, d.team_id, d.team_score, d.type,
       d.parameters_type, d.parameters_made, d.parameters_points, d.pct_ft,
-      d.parent_action_id, d.type_lineup,
+      d.parent_action_id, d.parent_foul_type, d.type_lineup,
       CASE WHEN d.final_end_poss IS TRUE THEN 1 ELSE 0 END AS final_end_flag
     FROM basketball_test.df_pts_poss_lineups_longer_mv d
     JOIN games_filtered gf ON gf.game_id = d.game_id AND gf.team_id = d.team_id
@@ -201,13 +201,11 @@ BEGIN
       AND (COALESCE(p_num_starters_def_min, p_num_starters_def) IS NULL OR d.credit_opp_starters >= COALESCE(p_num_starters_def_min, p_num_starters_def))
       AND (COALESCE(p_num_starters_def_max, p_num_starters_def) IS NULL OR d.credit_opp_starters <= COALESCE(p_num_starters_def_max, p_num_starters_def))
   ),
-  -- The parent foul of each clutch-filtered row, looked up per row (one index
-  -- probe on dfppl_id_game_type_idx). The parent can precede the clutch window:
-  -- only the child rows (clean_stats) are scoped, not the lookup. A foul has one
-  -- row per perspective and both carry the same type, so LIMIT 1 picks either.
-  -- Never a CTE joined back to clean_stats: the planner estimates clean_stats at
-  -- one row and rescans the CTE per row (137M comparisons, the Compare 504 of
-  -- 2026-11-20 under a starters filter).
+  -- The parent foul's type is stored on each row (parent_foul_type, filled by
+  -- refresh_ft_credit_fields_for_games), so no lookup runs here. Never look it
+  -- up again through a CTE joined back to clean_stats: the planner estimates
+  -- clean_stats at one row and rescans the CTE per row (137M comparisons, the
+  -- Compare 504 of 2026-11-20 under a starters filter).
   combined_data AS (
     SELECT
       cs.team_id,
@@ -222,18 +220,8 @@ BEGIN
       cs.parameters_points,
       cs.pct_ft,
       cs.parent_action_id,
-      cf.parent_type,
-      cf.parent_param
+      cs.parent_foul_type
     FROM clean_stats cs
-    LEFT JOIN LATERAL (
-      SELECT t2.type AS parent_type, t2.parameters_type AS parent_param
-      FROM basketball_test.df_pts_poss_lineups_longer_mv t2
-      WHERE cs.parent_action_id IS NOT NULL
-        AND t2.id = cs.parent_action_id
-        AND t2.game_id = cs.game_id
-        AND t2.type = 'foul'::text
-      LIMIT 1
-    ) cf ON TRUE
   ),
   team_agg AS (
     SELECT
@@ -245,8 +233,7 @@ BEGIN
       COUNT(CASE WHEN cd.type = 'shot' THEN 1 END)
         + COUNT(DISTINCT CASE
             WHEN cd.type = 'freeThrow'
-              AND cd.parent_type = 'foul'
-              AND cd.parent_param = 'personal'
+              AND cd.parent_foul_type = 'personal'
             THEN cd.parent_action_id
           END)                 AS ts_poss_count,
       COUNT(CASE WHEN cd.type = 'rebound' AND cd.parameters_type = 'offensive' THEN 1 END) AS oreb_count,
@@ -254,7 +241,7 @@ BEGIN
         WHEN cd.type = 'shot' AND cd.parameters_made IN ('missed', 'blocked') THEN 1
         WHEN cd.type = 'freeThrow' AND cd.parameters_made = 'missed'
           AND cd.pct_ft = 1::numeric
-          AND cd.parent_type = 'foul' AND cd.parent_param = 'personal' THEN 1
+          AND cd.parent_foul_type = 'personal' THEN 1
       END)                     AS oreb_opportunities,
       COUNT(CASE WHEN cd.type = 'turnover' THEN 1 END) AS tov_count,
       COUNT(CASE WHEN cd.type = 'freeThrow' THEN 1 END) AS total_ft_attempts,

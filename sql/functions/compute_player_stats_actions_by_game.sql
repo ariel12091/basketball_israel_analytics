@@ -53,17 +53,6 @@ source_actions AS MATERIALIZED (
   JOIN source_games sg
     ON sg.game_id = d.game_id
    AND sg.team_id = d.team_id
-),
-personal_foul_parents AS MATERIALIZED (
-  SELECT DISTINCT a.game_id, a.id AS action_id, a.parent_action_id
-  FROM source_actions a
-  JOIN basketball_test.df_pts_poss_lineups_longer_mv parent
-    ON parent.game_id = a.game_id
-   AND parent.id = a.parent_action_id
-   AND parent.type = 'foul'
-   AND parent.parameters_type = 'personal'
-  WHERE a.type = 'freeThrow'
-    AND a.parent_action_id IS NOT NULL
 )
 SELECT
   a.game_year,
@@ -103,7 +92,8 @@ SELECT
              AND a.type_lineup = 'offense' THEN 1 ELSE 0 END::int2,
   CASE WHEN a.type = 'freeThrow' AND a.type_lineup = 'offense' THEN 1 ELSE 0 END::int2,
   CASE WHEN a.type = 'shot' AND a.type_lineup = 'offense' THEN 1 ELSE 0 END::int2,
-  CASE WHEN a.type_lineup = 'offense' THEN pfp.parent_action_id END::int4,
+  CASE WHEN a.type_lineup = 'offense' AND a.type = 'freeThrow'
+        AND a.parent_foul_type = 'personal' THEN a.parent_action_id END::int4,
   (a.quarter > 4),
   a.end_game_seconds_remaining::numeric,
   (
@@ -135,7 +125,4 @@ SELECT
   )::int2,
   a.credit_lineup_hash
 FROM source_actions a
-LEFT JOIN personal_foul_parents pfp
-  ON pfp.game_id = a.game_id
- AND pfp.action_id = a.id
 $$;

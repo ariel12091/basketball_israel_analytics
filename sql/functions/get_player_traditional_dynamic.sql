@@ -202,6 +202,7 @@ BEGIN
       d.type_lineup,
       d.final_end_poss,
       d.parent_action_id,
+      d.parent_foul_type,
       d.pct_ft,
       d.quarter,
       d.team_score,
@@ -259,29 +260,9 @@ BEGIN
       OR d.quarter > 4
     )
   ),
-  complex_flags AS (
-    SELECT DISTINCT ON (a.id, a.game_id)
-      a.id AS main_id,
-      a.game_id,
-      t2.type AS parent_type,
-      t2.parameters_type AS parent_param
-    FROM acts a
-    JOIN basketball_test.df_pts_poss_lineups_longer_mv t2
-      ON t2.id = a.parent_action_id
-     AND t2.game_id = a.game_id
-     AND t2.type = 'foul'::text
-    WHERE a.parent_action_id IS NOT NULL
-    ORDER BY a.id, a.game_id
-  ),
   actions_enriched AS (
-    SELECT
-      a.*,
-      cf.parent_type,
-      cf.parent_param
+    SELECT a.*
     FROM acts a
-    LEFT JOIN complex_flags cf
-      ON cf.main_id = a.id
-     AND cf.game_id = a.game_id
   ),
   lineup_map AS (
     SELECT DISTINCT
@@ -394,8 +375,7 @@ BEGIN
         + COUNT(DISTINCT CASE
             WHEN a.type = 'freeThrow'
               AND a.type_lineup = 'offense'
-              AND a.parent_type = 'foul'
-              AND a.parent_param = 'personal'
+              AND a.parent_foul_type = 'personal'
             THEN a.parent_action_id
           END)
       )::int AS ts_poss_count
@@ -412,8 +392,7 @@ BEGIN
         + COUNT(DISTINCT CASE
             WHEN a.type = 'freeThrow'
               AND a.type_lineup = 'offense'
-              AND a.parent_type = 'foul'
-              AND a.parent_param = 'personal'
+              AND a.parent_foul_type = 'personal'
             THEN a.parent_action_id
           END)
       )::numeric AS team_ts_poss_count,

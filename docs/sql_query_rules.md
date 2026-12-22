@@ -1,0 +1,120 @@
+# Writing queries that stay fast
+
+General rules drawn from the slow paths found and fixed in 2026-12 (Win
+probability, EuroLeague minutes 070, Team Ratings counts #162, On/Off totals
+#163, EuroLeague plays insert 073, stored parent foul). Every one of those was a
+query or data-shape problem; none needed a bigger server. Read this before
+writing or reviewing a function, view or refresh.
+
+The server: 2 CPUs, 0.9 GB RAM, `work_mem` about 3.5 MB, a 12 GB disk shared by
+data, WAL and temp files, and `temp_file_limit` cannot be set. A sort or hash
+bigger than 3.5 MB spills to disk, and a bad plan can fill the disk: it did
+twice on 2026-12-22, once from a read-only `EXPLAIN ANALYZE`.
+
+## The rules
+
+### 1. Store a number once, at the grain readers need
+
+When a read touches many rows to return few, the number it rebuilds belongs in
+a table, written once by the load. Compare every place that computes it first:
+storing EuroLeague floor time (070) showed pace was 1-2% too high on two pages.
+The same holds for a fact about one row: a free throw's parent foul type is
+stored on the row (`parent_foul_type`), so eleven readers no longer search the
+season's fouls for it. Name the owner in `docs/shared_definitions.md`.
+
+### 2. One pass per row: never join two per-row steps back together
+
+If two steps each produce one row per play (or per play and team), do not
+compute them separately and join them on (game, play). The planner cannot
+estimate such a join, guesses one row, and then joins on the game alone. Use a
+window function over the plays instead: running scores and the canonical clock
+are `sum()` / `max()` `OVER (PARTITION BY game ORDER BY play)`. A membership
+test (how many starters are on the floor) is a scalar subquery over a small
+per-game array, not a join on lineup arrays.
+
+EuroLeague plays insert (073): three per-play steps joined back on per-play
+keys, then 16.4 s for 3 games and about 280 s for 80; in one pass, 0.2 s and
+13 s for a 180-game season, output identical.
+
+### 3. Join on the full key
+
+A join on part of a key multiplies rows before a filter removes them.
+`refresh_onoff_default_for_games` joins on team and season, not game, so it
+compares 22.3 M row pairs and takes 15.5 s per game. Every join names every key
+column it can, `game_id` first.
+
+### 4. Never compute a join key inside the join
+
+Sorting an array, hashing or casting inside `ON` (or inside a `LATERAL VALUES`
+feeding a join) gives the planner nothing to estimate. Compute the key once,
+where the row is produced, or store it.
+
+### 5. Scope first, build second
+
+Filter to the target games or season in the first step, then build. Building
+every season and filtering last costs the whole history on every call:
+`player_display_names_v` (0.3 s per web read),
+`refresh_player_four_factors_by_game_for_games` (`base0` builds every season's
+pairs), `refresh_sub_lineups_stats_for_games` (recomputes a season for one
+game). A refresh for N games must cost in proportion to N games.
+
+### 6. A wrong estimate is the bug
+
+Read `EXPLAIN (ANALYZE, BUFFERS)` for estimate against actual rows. The signs:
+`rows=1` estimated against thousands actual, a large `loops=`,
+`Rows Removed by Join Filter` in the millions, `temp written`, a `Materialize`
+or `Sort` far bigger than the result, a `Merge Join` or `Hash Join` whose
+condition is `game_id` only. The fix is to remove the step the planner cannot
+estimate (rules 2-5), not to steer the planner.
+
+### 7. Do not mask a bad plan
+
+`SET enable_nestloop = off`, a larger `work_mem`, a new index or more compute
+make the symptom smaller and leave the wrong estimate in place; the next query
+built on it inherits it. Use them only as a measured fact that explains a
+spill, never as the fix. Masks still in place, to remove once their queries are
+fixed: `enable_nestloop = off` on `fetch_lineups_four_factors` and
+`refresh_sub_lineups_stats_for_games`, and the ETL's `work_mem = '256MB'`
+(`etl_full.R`).
+
+### 8. `MATERIALIZED` is a fence, not a fix
+
+It stops the planner inlining a CTE or re-running it per row, and nothing else:
+the estimate after it stays wrong. In 073's second draft a materialized step
+was still estimated at 6 rows against 103,781, and the season took 50 s. Use it
+to stop repeated work (as in `get_team_traditional_dynamic`), not to repair an
+estimate.
+
+### 9. Measure at full scale and under the real limit
+
+A plan that is fine on 3 games can collapse on a season: 073's second draft ran
+3 games in 0.2 s and a season in 50 s. Time every change on a full season, the
+largest one (EuroLeague 2025 has 402 games), and anything the nightly load runs
+under its 2-minute statement timeout.
+
+### 10. Prove the output identical before applying
+
+A performance change must return the same rows. Compare with `EXCEPT ALL` both
+ways, or an md5 of the sorted rows, per season and competition, with the old
+and new versions side by side. Dry-run in one transaction that is rolled back:
+new functions in `pg_temp`, writes redirected to `pg_temp` copies, and
+`REPEATABLE READ` so the live table and any copy share one snapshot
+(`scripts/apply_parent_foul_type.R`, `scripts/apply_el_plays_one_pass.R`).
+
+### 11. Mind the disk
+
+Temp files and WAL share the 12 GB disk with the data. Run the Supabase
+Overview workflow before heavy diagnostics (`gh workflow run
+supabase-overview.yml`) and say what will run first. A backfill updates only the
+rows whose value changes (`IS DISTINCT FROM`); updating every row of a big table
+leaves it 2-3x its size (CLAUDE.md, PostgreSQL pitfalls).
+
+## Open items found by these rules (2026-12-22)
+
+- `refresh_onoff_default_for_games`: rule 3.
+- `refresh_sub_lineups_stats_for_games`: rules 5 and 7 (estimates 41,106
+  lineups against 256).
+- `refresh_player_four_factors_by_game_for_games`: rule 5 (`base0`).
+- `player_display_names_v`: rule 5.
+- Israeli `refresh_df_pts_poss_lineups_longer_for_games`: rule 2 (a running
+  score step joined back on game and play, the twin of 073). Not yet timed.
