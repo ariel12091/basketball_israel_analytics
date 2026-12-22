@@ -83,10 +83,6 @@ RETURNS TABLE (
 LANGUAGE plpgsql
 STABLE
 SET plan_cache_mode = force_custom_plan
--- Its clutch path joins CTEs the planner estimates at one row; nested loops
--- made the recorded clutch call 5.0 s, 1.5 s without (2026-11-01, as
--- fetch_lineups_all, its twin).
-SET enable_nestloop = off
 AS $function$
 DECLARE
   v_ids_norm  int4[];
@@ -171,11 +167,20 @@ BEGIN
   -- ============================================================
   RETURN QUERY
   WITH
+  -- One read of the schedule: the season's games ranked, then filtered. Joining
+  -- the ranks back to the schedule on (game, team) left the planner expecting
+  -- one game (2026-12-22).
   schedule_ranked AS (
     SELECT
       fsr.game_id,
       fsr.team_id,
       fsr.game_year,
+      fsr.opp_team_id,
+      fsr.is_home,
+      fsr.has_won,
+      fsr.game_date,
+      fsr.game_type,
+      fsr.gn,
       ROW_NUMBER() OVER (
         PARTITION BY fsr.team_id, fsr.game_year
         ORDER BY fsr.game_date DESC NULLS LAST, fsr.game_id DESC
@@ -184,21 +189,17 @@ BEGIN
     WHERE (p_game_year IS NULL OR fsr.game_year = p_game_year)
   ),
   games_base AS (
-    SELECT fs.game_id, fs.team_id, fs.game_year, fs.opp_team_id, fs.is_home, fs.has_won
-    FROM basketball_test.final_schedule_mv fs
-    JOIN schedule_ranked sr
-      ON sr.game_id = fs.game_id
-     AND sr.team_id = fs.team_id
-     AND sr.game_year = fs.game_year
-    WHERE (p_game_year IS NULL OR fs.game_year = p_game_year)
-      AND (p_start_date IS NULL OR fs.game_date >= p_start_date)
-      AND (p_end_date   IS NULL OR fs.game_date <= p_end_date)
-      AND (v_game_types IS NULL OR fs.game_type = ANY(v_game_types))
-      AND (v_opp_ids    IS NULL OR fs.opp_team_id = ANY(v_opp_ids))
-      AND (v_home_away = 'all' OR (v_home_away = 'home' AND fs.is_home) OR (v_home_away = 'away' AND NOT fs.is_home))
-      AND (v_outcome = 'all'   OR (v_outcome = 'win' AND fs.has_won IS TRUE) OR (v_outcome = 'loss' AND fs.has_won IS FALSE))
-      AND (p_min_gn IS NULL OR fs.gn >= p_min_gn)
-      AND (p_max_gn IS NULL OR fs.gn <= p_max_gn)
+    SELECT sr.game_id, sr.team_id, sr.game_year, sr.opp_team_id, sr.is_home, sr.has_won
+    FROM schedule_ranked sr
+    WHERE (p_game_year IS NULL OR sr.game_year = p_game_year)
+      AND (p_start_date IS NULL OR sr.game_date >= p_start_date)
+      AND (p_end_date   IS NULL OR sr.game_date <= p_end_date)
+      AND (v_game_types IS NULL OR sr.game_type = ANY(v_game_types))
+      AND (v_opp_ids    IS NULL OR sr.opp_team_id = ANY(v_opp_ids))
+      AND (v_home_away = 'all' OR (v_home_away = 'home' AND sr.is_home) OR (v_home_away = 'away' AND NOT sr.is_home))
+      AND (v_outcome = 'all'   OR (v_outcome = 'win' AND sr.has_won IS TRUE) OR (v_outcome = 'loss' AND sr.has_won IS FALSE))
+      AND (p_min_gn IS NULL OR sr.gn >= p_min_gn)
+      AND (p_max_gn IS NULL OR sr.gn <= p_max_gn)
       AND (p_last_n_games IS NULL OR sr.rn_recent <= p_last_n_games)
   ),
   games_ranked AS (
@@ -497,8 +498,10 @@ BEGIN
                   ELSE FALSE END)
         AND (v_off_norm IS NULL OR NOT (ARRAY_AGG(l.player_id) && v_off_norm))
     ),
-    lineup_ff_by_game AS (
-      SELECT lf.team_id, lf.game_year, lf.lineup_hash, lf.game_id, lf.type_lineup,
+    -- One sum per lineup: a per-game step first changed no number and made
+    -- the planner expect a tenth of the lineups (2026-12-22).
+    lineup_ff AS (
+      SELECT lf.team_id, lf.game_year, lf.lineup_hash, lf.type_lineup,
              SUM(lf.total_points)       AS total_points,
              SUM(lf.total_poss)         AS total_poss,
              SUM(lf.ts_poss_count)      AS ts_poss_count,
@@ -509,8 +512,7 @@ BEGIN
              SUM(lf.total_fga)          AS total_fga,
              SUM(lf.total_fgm)          AS total_fgm,
              SUM(lf.total_fg3_made)     AS total_fg3_made,
-             SUM(ROUND(lf.minutes * 60, 5)) AS total_seconds,
-             SUM(ROUND(lf.minutes * 60, 5)) / 60.0 AS minutes
+             SUM(ROUND(lf.minutes * 60, 5)) AS total_seconds
       FROM basketball_test.lineup_four_factors_by_game lf
       WHERE (p_game_year IS NULL OR lf.game_year = p_game_year)
         AND (p_team_ids IS NULL OR lf.team_id = ANY(p_team_ids))
@@ -518,28 +520,7 @@ BEGIN
         AND (COALESCE(p_num_starters_off_max, p_num_starters_off) IS NULL OR lf.num_starters <= COALESCE(p_num_starters_off_max, p_num_starters_off))
         AND (COALESCE(p_num_starters_def_min, p_num_starters_def) IS NULL OR lf.opp_starters >= COALESCE(p_num_starters_def_min, p_num_starters_def))
         AND (COALESCE(p_num_starters_def_max, p_num_starters_def) IS NULL OR lf.opp_starters <= COALESCE(p_num_starters_def_max, p_num_starters_def))
-      GROUP BY lf.team_id, lf.game_year, lf.lineup_hash, lf.game_id, lf.type_lineup
-    ),
-    lineup_ff AS (
-      SELECT
-        lfg.team_id,
-        lfg.game_year,
-        lfg.lineup_hash,
-        lfg.type_lineup,
-        SUM(lfg.total_points) AS total_points,
-        SUM(lfg.total_poss) AS total_poss,
-        SUM(lfg.ts_poss_count) AS ts_poss_count,
-        SUM(lfg.oreb_count) AS oreb_count,
-        SUM(lfg.oreb_opportunities) AS oreb_opportunities,
-        SUM(lfg.tov_count) AS tov_count,
-        SUM(lfg.total_ft_attempts) AS total_ft_attempts,
-        SUM(lfg.total_fga) AS total_fga,
-        SUM(lfg.total_fgm) AS total_fgm,
-        SUM(lfg.total_fg3_made) AS total_fg3_made,
-        SUM(lfg.total_seconds) AS total_seconds,
-        SUM(lfg.minutes) AS minutes
-      FROM lineup_ff_by_game lfg
-      GROUP BY lfg.team_id, lfg.game_year, lfg.lineup_hash, lfg.type_lineup
+      GROUP BY lf.team_id, lf.game_year, lf.lineup_hash, lf.type_lineup
     )
     SELECT
       si.team_id, si.sub_lineup_hash, si.num_lineup, si.player_ids, sls.player_names, sls.player_names_str,
@@ -599,11 +580,20 @@ BEGIN
     -- Filtered path: keep schedule/ranking filters.
     RETURN QUERY
     WITH
+    -- One read of the schedule: the season's games ranked, then filtered. Joining
+    -- the ranks back to the schedule on (game, team) left the planner expecting
+    -- one game (2026-12-22).
     schedule_ranked AS (
       SELECT
         fsr.game_id,
         fsr.team_id,
         fsr.game_year,
+        fsr.opp_team_id,
+        fsr.is_home,
+        fsr.has_won,
+        fsr.game_date,
+        fsr.game_type,
+        fsr.gn,
         ROW_NUMBER() OVER (
           PARTITION BY fsr.team_id, fsr.game_year
           ORDER BY fsr.game_date DESC NULLS LAST, fsr.game_id DESC
@@ -612,21 +602,17 @@ BEGIN
       WHERE (p_game_year IS NULL OR fsr.game_year = p_game_year)
     ),
     games_base AS (
-      SELECT fs.game_id, fs.team_id, fs.game_year, fs.opp_team_id, fs.is_home, fs.has_won
-      FROM basketball_test.final_schedule_mv fs
-      JOIN schedule_ranked sr
-        ON sr.game_id = fs.game_id
-       AND sr.team_id = fs.team_id
-       AND sr.game_year = fs.game_year
-      WHERE (p_game_year IS NULL OR fs.game_year = p_game_year)
-        AND (p_start_date IS NULL OR fs.game_date >= p_start_date)
-        AND (p_end_date   IS NULL OR fs.game_date <= p_end_date)
-        AND (v_game_types IS NULL OR fs.game_type = ANY(v_game_types))
-        AND (v_opp_ids    IS NULL OR fs.opp_team_id = ANY(v_opp_ids))
-        AND (v_home_away = 'all' OR (v_home_away = 'home' AND fs.is_home) OR (v_home_away = 'away' AND NOT fs.is_home))
-        AND (v_outcome = 'all'   OR (v_outcome = 'win' AND fs.has_won IS TRUE) OR (v_outcome = 'loss' AND fs.has_won IS FALSE))
-        AND (p_min_gn IS NULL OR fs.gn >= p_min_gn)
-        AND (p_max_gn IS NULL OR fs.gn <= p_max_gn)
+      SELECT sr.game_id, sr.team_id, sr.game_year, sr.opp_team_id, sr.is_home, sr.has_won
+      FROM schedule_ranked sr
+      WHERE (p_game_year IS NULL OR sr.game_year = p_game_year)
+        AND (p_start_date IS NULL OR sr.game_date >= p_start_date)
+        AND (p_end_date   IS NULL OR sr.game_date <= p_end_date)
+        AND (v_game_types IS NULL OR sr.game_type = ANY(v_game_types))
+        AND (v_opp_ids    IS NULL OR sr.opp_team_id = ANY(v_opp_ids))
+        AND (v_home_away = 'all' OR (v_home_away = 'home' AND sr.is_home) OR (v_home_away = 'away' AND NOT sr.is_home))
+        AND (v_outcome = 'all'   OR (v_outcome = 'win' AND sr.has_won IS TRUE) OR (v_outcome = 'loss' AND sr.has_won IS FALSE))
+        AND (p_min_gn IS NULL OR sr.gn >= p_min_gn)
+        AND (p_max_gn IS NULL OR sr.gn <= p_max_gn)
         AND (p_last_n_games IS NULL OR sr.rn_recent <= p_last_n_games)
     ),
     games_ranked AS (
@@ -687,8 +673,10 @@ BEGIN
                   ELSE FALSE END)
         AND (v_off_norm IS NULL OR NOT (ARRAY_AGG(l.player_id) && v_off_norm))
     ),
-    lineup_ff_by_game AS (
-      SELECT lf.team_id, lf.game_year, lf.lineup_hash, lf.game_id, lf.type_lineup,
+    -- One sum per lineup: a per-game step first changed no number and made
+    -- the planner expect a tenth of the lineups (2026-12-22).
+    lineup_ff AS (
+      SELECT lf.team_id, lf.game_year, lf.lineup_hash, lf.type_lineup,
              SUM(lf.total_points)       AS total_points,
              SUM(lf.total_poss)         AS total_poss,
              SUM(lf.ts_poss_count)      AS ts_poss_count,
@@ -699,8 +687,7 @@ BEGIN
              SUM(lf.total_fga)          AS total_fga,
              SUM(lf.total_fgm)          AS total_fgm,
              SUM(lf.total_fg3_made)     AS total_fg3_made,
-             SUM(ROUND(lf.minutes * 60, 5)) AS total_seconds,
-             SUM(ROUND(lf.minutes * 60, 5)) / 60.0 AS minutes
+             SUM(ROUND(lf.minutes * 60, 5)) AS total_seconds
       FROM basketball_test.lineup_four_factors_by_game lf
       JOIN games_filtered gf ON gf.game_id = lf.game_id AND gf.team_id = lf.team_id
       WHERE (p_game_year IS NULL OR lf.game_year = p_game_year)
@@ -708,28 +695,7 @@ BEGIN
         AND (COALESCE(p_num_starters_off_max, p_num_starters_off) IS NULL OR lf.num_starters <= COALESCE(p_num_starters_off_max, p_num_starters_off))
         AND (COALESCE(p_num_starters_def_min, p_num_starters_def) IS NULL OR lf.opp_starters >= COALESCE(p_num_starters_def_min, p_num_starters_def))
         AND (COALESCE(p_num_starters_def_max, p_num_starters_def) IS NULL OR lf.opp_starters <= COALESCE(p_num_starters_def_max, p_num_starters_def))
-      GROUP BY lf.team_id, lf.game_year, lf.lineup_hash, lf.game_id, lf.type_lineup
-    ),
-    lineup_ff AS (
-      SELECT
-        lfg.team_id,
-        lfg.game_year,
-        lfg.lineup_hash,
-        lfg.type_lineup,
-        SUM(lfg.total_points) AS total_points,
-        SUM(lfg.total_poss) AS total_poss,
-        SUM(lfg.ts_poss_count) AS ts_poss_count,
-        SUM(lfg.oreb_count) AS oreb_count,
-        SUM(lfg.oreb_opportunities) AS oreb_opportunities,
-        SUM(lfg.tov_count) AS tov_count,
-        SUM(lfg.total_ft_attempts) AS total_ft_attempts,
-        SUM(lfg.total_fga) AS total_fga,
-        SUM(lfg.total_fgm) AS total_fgm,
-        SUM(lfg.total_fg3_made) AS total_fg3_made,
-        SUM(lfg.total_seconds) AS total_seconds,
-        SUM(lfg.minutes) AS minutes
-      FROM lineup_ff_by_game lfg
-      GROUP BY lfg.team_id, lfg.game_year, lfg.lineup_hash, lfg.type_lineup
+      GROUP BY lf.team_id, lf.game_year, lf.lineup_hash, lf.type_lineup
     )
     SELECT
       si.team_id, si.sub_lineup_hash, si.num_lineup, si.player_ids, sls.player_names, sls.player_names_str,

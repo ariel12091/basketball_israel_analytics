@@ -70,8 +70,16 @@ estimate (rules 2-5), not to steer the planner.
 make the symptom smaller and leave the wrong estimate in place; the next query
 built on it inherits it. Use them only as a measured fact that explains a
 spill, never as the fix. Masks still in place, to remove once their queries are
-fixed: `enable_nestloop = off` on `fetch_lineups_four_factors`, and the ETL's
-`work_mem = '256MB'` (`etl_full.R`). A mask can also outlive its reason and
+fixed: `enable_nestloop = off` on `fetch_lineups_all` and the whole-table
+`refresh_sub_lineups_stats`, and the ETL's `work_mem = '256MB'` (`etl_full.R`).
+`fetch_lineups_four_factors` lost its mask on 2026-12-22, once two estimates
+were fixed: its schedule step ranked the season's games and joined the ranks
+back to the schedule on (game, team) (rule 2), so the planner expected one
+game and, on a short season, rescanned the lineup groups for every lineup row
+(2-man, last 10 games, 2026-27: over 2 minutes without the mask); and its
+lineup totals were added by game and then by lineup, which changed no number
+and made it expect a tenth of the lineups. Same rows on 108 calls
+(`scripts/apply_lineups_ff_nestloop.R`), 81.8 s -> 61.5 s in all. A mask can also outlive its reason and
 turn harmful: `refresh_segment_clock_fields_for_games` kept nested loops off
 "for whole-table rebuilds", and on 2026-12-22 the whole table did not finish
 in 3 minutes with it and took 33 s without it. Its rows=1 estimate came from
