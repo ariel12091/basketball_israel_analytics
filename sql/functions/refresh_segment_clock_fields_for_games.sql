@@ -5,14 +5,11 @@
 CREATE OR REPLACE FUNCTION basketball_test.refresh_segment_clock_fields_for_games(game_ids int4[])
 RETURNS bigint
 LANGUAGE plpgsql
--- Forbid nested-loop joins for this statement. The final UPDATE joins the
--- ~100k-row ordered_actions CTE, and the planner badly under-estimates that
--- join's cardinality (the min(id)=oa.id filter yields rows=1 estimates). At
--- scale, or once a prior batch's UPDATE has bloated the table mid-transaction,
--- it flips to a nested loop with the big CTE on the inner side and effectively
--- never completes. Hash/merge joins are stable and fast here regardless of
--- input size or in-transaction bloat.
-SET enable_nestloop = off
+-- One pass over the plays: each segment's start and each game's end are read
+-- off ordered_actions, not found by reading the table again and joining back
+-- on the play id. That join is what the planner estimated at one row, and
+-- what the former SET enable_nestloop = off was masking (2026-12-22: with the
+-- setting, the whole table did not finish in 3 minutes).
 AS $$
 DECLARE
   updated_count bigint := 0;
@@ -60,50 +57,41 @@ BEGIN
       greatest(
         coalesce(ao.previous_event_elapsed_seconds - ao.event_elapsed_seconds, 0),
         0
-      )::numeric AS clock_regression_seconds
+      )::numeric AS clock_regression_seconds,
+      -- The running maximum's last value: the timeline's end for the team.
+      max(ao.event_elapsed_seconds) OVER (
+        PARTITION BY ao.game_id, ao.team_id
+      )::numeric AS game_end_elapsed_seconds
     FROM action_order ao
   ),
-  segment_keys AS (
-    SELECT
-      d.game_id,
-      d.team_id,
-      d.lineup_hash,
-      d.segment_id,
-      min(d.id)::bigint AS segment_start_id
-    FROM basketball_test.df_pts_poss_lineups_longer_mv d
-    WHERE (game_ids IS NULL OR d.game_id = ANY(game_ids))
-      AND d.lineup_hash IS NOT NULL
-      AND d.segment_id IS NOT NULL
-    GROUP BY d.game_id, d.team_id, d.lineup_hash, d.segment_id
-  ),
+  -- A segment starts at its first play. The timeline never decreases and is
+  -- NULL only before a team's first timed play, so its value at that play is
+  -- the segment's smallest, or NULL when that play has no time yet.
   segment_starts AS (
     SELECT
-      sk.*,
-      oa.timeline_elapsed_seconds AS segment_start_elapsed_seconds
-    FROM segment_keys sk
-    JOIN ordered_actions oa
-      ON oa.game_id = sk.game_id
-     AND oa.team_id = sk.team_id
-     AND oa.id = sk.segment_start_id
-  ),
-  game_ends AS (
-    SELECT
-      game_id,
-      team_id,
-      max(timeline_elapsed_seconds)::numeric AS game_end_elapsed_seconds
-    FROM ordered_actions
-    GROUP BY game_id, team_id
+      oa.game_id,
+      oa.team_id,
+      oa.lineup_hash,
+      oa.segment_id,
+      min(oa.id)::bigint AS segment_start_id,
+      CASE
+        WHEN min(oa.id) = min(oa.id) FILTER (WHERE oa.timeline_elapsed_seconds IS NOT NULL)
+          THEN min(oa.timeline_elapsed_seconds)
+      END AS segment_start_elapsed_seconds,
+      max(oa.game_end_elapsed_seconds) AS game_end_elapsed_seconds
+    FROM ordered_actions oa
+    WHERE oa.lineup_hash IS NOT NULL
+      AND oa.segment_id IS NOT NULL
+    GROUP BY oa.game_id, oa.team_id, oa.lineup_hash, oa.segment_id
   ),
   segment_order AS (
     SELECT
       ss.*,
-      ge.game_end_elapsed_seconds,
       lead(ss.segment_start_elapsed_seconds) OVER (
         PARTITION BY ss.game_id, ss.team_id
         ORDER BY ss.segment_start_id, ss.segment_id
       ) AS next_segment_start_elapsed_seconds
     FROM segment_starts ss
-    JOIN game_ends ge USING (game_id, team_id)
   ),
   segment_durations AS (
     SELECT
