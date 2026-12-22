@@ -70,9 +70,14 @@ estimate (rules 2-5), not to steer the planner.
 make the symptom smaller and leave the wrong estimate in place; the next query
 built on it inherits it. Use them only as a measured fact that explains a
 spill, never as the fix. Masks still in place, to remove once their queries are
-fixed: `enable_nestloop = off` on `fetch_lineups_four_factors` and
-`refresh_segment_clock_fields_for_games`, and the ETL's `work_mem = '256MB'`
-(`etl_full.R`).
+fixed: `enable_nestloop = off` on `fetch_lineups_four_factors`, and the ETL's
+`work_mem = '256MB'` (`etl_full.R`). A mask can also outlive its reason and
+turn harmful: `refresh_segment_clock_fields_for_games` kept nested loops off
+"for whole-table rebuilds", and on 2026-12-22 the whole table did not finish
+in 3 minutes with it and took 33 s without it. Its rows=1 estimate came from
+re-reading the table to find each segment's first play and joining that back
+on the play id (rule 2); reading the starts off the same pass removed both
+(`scripts/apply_segment_clock_fill.R`, identical rows on the whole table).
 
 ### 8. `MATERIALIZED` is a fence, not a fix
 
@@ -119,10 +124,12 @@ leaves it 2-3x its size (CLAUDE.md, PostgreSQL pitfalls).
   rosters load, the view kept as its definition). Do it before an expected
   traffic spike (many fresh instances at once queue this on the database's
   two CPUs) or a backfill of older seasons.
-- `refresh_segment_clock_fields_for_games`: rule 7. It sets
-  `enable_nestloop = off` because whole-table rebuilds went wrong without it
-  (its comment); one game takes 0.33 s with it and 0.20 s without (game 482,
-  2026-12-22). Removing it needs a timed full rebuild.
+- Stale clock fields in 18 Israeli games (2,004 rows of
+  `df_pts_poss_lineups_longer_mv`, found 2026-12-22): the stored segment times
+  differ from what the clock fill computes today, by 444-11,580 summed seconds
+  a game (games 168, 199, 354, 357, 388, 397, 62437, 62439, 62447, 62471,
+  62478, 62500, 62511, 62567, 62572, 62584, 62590, 64893). Rows changed after
+  their last fill; the nightly run touches only new games. Not yet refilled.
 
 Measured and left as is: the Israeli `refresh_df_pts_poss_lineups_longer_for_games`
 joins its running score back on game and play (the twin of 073), but it reads
