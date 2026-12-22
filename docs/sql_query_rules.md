@@ -108,7 +108,17 @@ leaves it 2-3x its size (CLAUDE.md, PostgreSQL pitfalls).
 
 ## Open items found by these rules (2026-12-22)
 
-- `player_display_names_v`: rule 5.
+- `player_display_names_v`: rule 5, parked by choice (2026-12-22). One
+  season's read builds every season's names first (about 24,000 player-games):
+  290-344 ms, growing about 0.1 s per stored season. The web caches it per
+  data version, but a page waits for it after its main query, so each fresh
+  server instance pays it once. Letting the season filter reach the base
+  tables (`per_game` and `roster_players` NOT MATERIALIZED) gave the same rows
+  in 2-8 s: nested loops on the estimates the fence had hidden. The fix is a
+  stored table (one row per season, team and player, refreshed after the
+  rosters load, the view kept as its definition). Do it before an expected
+  traffic spike (many fresh instances at once queue this on the database's
+  two CPUs) or a backfill of older seasons.
 - `refresh_segment_clock_fields_for_games`: rule 7. It sets
   `enable_nestloop = off` because whole-table rebuilds went wrong without it
   (its comment); one game takes 0.33 s with it and 0.20 s without (game 482,
