@@ -54,6 +54,7 @@ SELECT quarter,
     ,NULL::integer AS credit_num_starters
     ,NULL::integer AS credit_own_starters
     ,NULL::integer AS credit_opp_starters
+    ,NULL::text AS parent_foul_type
    FROM ( -- Base row: keep the original event team perspective from pws.team_id.
           -- type_lineup is assigned dynamically by event type/parameters_type ownership.
           -- Mirrored row duplicates the same event for the opposite team (pws.team_id_defense)

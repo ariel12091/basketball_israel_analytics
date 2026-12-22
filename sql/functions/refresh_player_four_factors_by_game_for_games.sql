@@ -48,6 +48,7 @@ BEGIN
       d.player_id AS action_player_id,
       d.pct_ft,
       d.parent_action_id,
+      d.parent_foul_type,
       d.type_lineup,
       d.own_starters,
       d.opp_starters,
@@ -61,20 +62,6 @@ BEGIN
       CASE WHEN d.final_end_poss IS TRUE THEN 1 ELSE 0 END AS final_end_flag
     FROM basketball_test.df_pts_poss_lineups_longer_mv d
     WHERE game_ids IS NULL OR d.game_id = ANY(game_ids)
-  ),
-  complex_flags AS (
-    SELECT DISTINCT ON (d.id)
-      d.id AS main_id,
-      t2.type AS parent_type,
-      t2.parameters_type AS parent_param
-    FROM basketball_test.df_pts_poss_lineups_longer_mv d
-    JOIN basketball_test.df_pts_poss_lineups_longer_mv t2
-      ON t2.id = d.parent_action_id
-      AND t2.game_id = d.game_id
-      AND t2.type = 'foul'::text
-    WHERE d.parent_action_id IS NOT NULL
-      AND (game_ids IS NULL OR d.game_id = ANY(game_ids))
-    ORDER BY d.id
   ),
   lineup_stats AS (
     SELECT
@@ -203,15 +190,13 @@ BEGIN
       cs.action_player_id,
       cs.pct_ft,
       cs.parent_action_id,
-      cf.parent_type,
-      cf.parent_param,
+      cs.parent_foul_type,
       cs.credit_segment_id AS segment_id,
       cs.end_game_seconds_remaining,
       cs.segment_seconds
     FROM base0 b0
     JOIN clean_stats cs ON b0.lineup_hash = cs.credit_lineup_hash AND b0.team_id = cs.team_id
     JOIN basketball_test.schedule s ON cs.game_id = s.game_id AND s.game_year = b0.game_year
-    LEFT JOIN complex_flags cf ON cs.id = cf.main_id
   ),
   floor_data AS (
     SELECT
@@ -274,8 +259,7 @@ BEGIN
       count(CASE WHEN cd.type = 'shot' THEN 1 END)
         + count(DISTINCT CASE
             WHEN cd.type = 'freeThrow'
-              AND cd.parent_type = 'foul'
-              AND cd.parent_param = 'personal'
+              AND cd.parent_foul_type = 'personal'
             THEN cd.parent_action_id
           END)                 AS ts_poss_count,
       count(CASE WHEN cd.type = 'rebound' AND cd.parameters_type = 'offensive' THEN 1 END) AS oreb_count,
@@ -283,7 +267,7 @@ BEGIN
         WHEN cd.type = 'shot' AND cd.parameters_made IN ('missed', 'blocked') THEN 1
         WHEN cd.type = 'freeThrow' AND cd.parameters_made = 'missed'
           AND cd.pct_ft = 1::numeric
-          AND cd.parent_type = 'foul' AND cd.parent_param = 'personal' THEN 1
+          AND cd.parent_foul_type = 'personal' THEN 1
       END)                     AS oreb_opportunities,
       count(CASE WHEN cd.type = 'turnover' THEN 1 END) AS tov_count,
       count(CASE WHEN cd.type = 'steal' THEN 1 END) AS steal_count,
@@ -297,8 +281,7 @@ BEGIN
             WHEN cd.action_player_id = cd.player_id
               AND cd.type = 'freeThrow'
               AND cd.type_lineup = 'offense'
-              AND cd.parent_type = 'foul'
-              AND cd.parent_param = 'personal'
+              AND cd.parent_foul_type = 'personal'
             THEN cd.parent_action_id
           END) AS player_ts_poss_count,
       count(CASE

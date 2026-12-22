@@ -73,19 +73,6 @@ actions_base AS (
        AND (d.end_game_seconds_remaining <= 300 OR d.quarter > 4)
      )
 ),
-complex_flags AS (
-  SELECT DISTINCT ON (d.game_id, d.id)
-    d.game_id, d.id AS main_id,
-    parent.type AS parent_type,
-    parent.parameters_type AS parent_param
-  FROM actions_base d
-  JOIN basketball_test.df_pts_poss_lineups_longer_mv parent
-    ON parent.game_id = d.game_id
-   AND parent.id = d.parent_action_id
-   AND parent.type = 'foul'
-  WHERE d.parent_action_id IS NOT NULL
-  ORDER BY d.game_id, d.id
-),
 actor_game AS (
   SELECT
     d.game_year, d.game_id, d.team_id, d.player_id,
@@ -109,10 +96,9 @@ actor_game AS (
     (COUNT(CASE WHEN d.type = 'shot' AND d.type_lineup = 'offense' THEN 1 END)
      + COUNT(DISTINCT CASE
          WHEN d.type = 'freeThrow' AND d.type_lineup = 'offense'
-          AND cf.parent_type = 'foul' AND cf.parent_param = 'personal'
+          AND d.parent_foul_type = 'personal'
          THEN d.parent_action_id END))::int4 AS player_ts_poss_count
   FROM actions_base d
-  LEFT JOIN complex_flags cf ON cf.game_id = d.game_id AND cf.main_id = d.id
   WHERE d.player_id IS NOT NULL AND d.player_id > 0
   GROUP BY d.game_year, d.game_id, d.team_id, d.player_id
 ),
@@ -198,12 +184,11 @@ team_usage AS (
     (COUNT(CASE WHEN d.type = 'shot' AND d.type_lineup = 'offense' THEN 1 END)
      + COUNT(DISTINCT CASE
          WHEN d.type = 'freeThrow' AND d.type_lineup = 'offense'
-          AND cf.parent_type = 'foul' AND cf.parent_param = 'personal'
+          AND d.parent_foul_type = 'personal'
          THEN d.parent_action_id END))::int4 AS team_ts_poss_count,
     SUM(CASE WHEN d.type = 'turnover' AND d.type_lineup = 'offense' THEN 1 ELSE 0 END)::int4 AS team_tov,
     MAX(COALESCE(tp.team_poss, 0))::int4 AS team_poss
   FROM actions_base d
-  LEFT JOIN complex_flags cf ON cf.game_id = d.game_id AND cf.main_id = d.id
   LEFT JOIN team_possession_totals tp
     ON tp.game_year = d.game_year AND tp.game_id = d.game_id AND tp.team_id = d.team_id
   GROUP BY d.game_year, d.game_id, d.team_id

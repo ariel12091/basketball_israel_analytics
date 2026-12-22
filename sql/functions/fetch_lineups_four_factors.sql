@@ -265,7 +265,7 @@ BEGIN
     SELECT
       d.id, d.game_id, d.lineup_hash, d.team_id, d.team_score, d.type,
       d.parameters_type, d.parameters_made, d.parameters_points, d.pct_ft,
-      d.parent_action_id, d.type_lineup, d.num_starters,
+      d.parent_action_id, d.parent_foul_type, d.type_lineup, d.num_starters,
       d.segment_id, d.end_game_seconds_remaining, d.event_elapsed_seconds,
       d.credit_lineup_hash, d.credit_segment_id,
       -- The starters filter is two filters: events follow the credited
@@ -310,20 +310,6 @@ BEGIN
            OR (d.quarter > 4 AND NOT COALESCE(p_ot_margin_filter, FALSE)))
       AND (p_max_time_remaining IS NULL OR d.end_game_seconds_remaining <= p_max_time_remaining OR d.quarter > 4)
   ),
-  -- complex_flags: resolve parent foul only for already filtered clutch rows
-  complex_flags AS (
-    SELECT DISTINCT ON (cs.id)
-      cs.id AS main_id,
-      t2.type AS parent_type,
-      t2.parameters_type AS parent_param
-    FROM clean_stats cs
-    JOIN basketball_test.df_pts_poss_lineups_longer_mv t2
-      ON t2.id = cs.parent_action_id
-      AND t2.game_id = cs.game_id
-      AND t2.type = 'foul'::text
-    WHERE cs.parent_action_id IS NOT NULL
-    ORDER BY cs.id
-  ),
   combined_data AS (
     SELECT
       cs.lineup_hash,
@@ -346,10 +332,8 @@ BEGIN
       cs.parameters_points,
       cs.pct_ft,
       cs.parent_action_id,
-      cf.parent_type,
-      cf.parent_param
+      cs.parent_foul_type
     FROM clean_stats cs
-    LEFT JOIN complex_flags cf ON cs.id = cf.main_id
   ),
   -- Stint duration per PHYSICAL segment (no type_lineup - captures full floor
   -- time). Never keyed on credit: a lineup's time is the time it was on the floor.
@@ -381,8 +365,7 @@ BEGIN
       COUNT(CASE WHEN cd.type = 'shot' THEN 1 END)
         + COUNT(DISTINCT CASE
             WHEN cd.type = 'freeThrow'
-              AND cd.parent_type = 'foul'
-              AND cd.parent_param = 'personal'
+              AND cd.parent_foul_type = 'personal'
             THEN cd.parent_action_id
           END)                 AS ts_poss_count,
       COUNT(CASE WHEN cd.type = 'rebound' AND cd.parameters_type = 'offensive' THEN 1 END) AS oreb_count,
@@ -390,7 +373,7 @@ BEGIN
         WHEN cd.type = 'shot' AND cd.parameters_made IN ('missed', 'blocked') THEN 1
         WHEN cd.type = 'freeThrow' AND cd.parameters_made = 'missed'
           AND cd.pct_ft = 1::numeric
-          AND cd.parent_type = 'foul' AND cd.parent_param = 'personal' THEN 1
+          AND cd.parent_foul_type = 'personal' THEN 1
       END)                     AS oreb_opportunities,
       COUNT(CASE WHEN cd.type = 'turnover' THEN 1 END) AS tov_count,
       COUNT(CASE WHEN cd.type = 'freeThrow' THEN 1 END) AS total_ft_attempts,

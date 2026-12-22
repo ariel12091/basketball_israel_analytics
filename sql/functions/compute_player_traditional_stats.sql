@@ -47,19 +47,11 @@ BEGIN
               d.final_end_poss,
               d.final_end_id,
               d.parent_action_id,
+              d.parent_foul_type,
               d.pct_ft,
               sy.game_year
              FROM basketball_test.df_pts_poss_lineups_longer_mv d
                JOIN sched_year sy ON sy.game_id = d.game_id
-          ), complex_flags AS (
-           SELECT DISTINCT ON (awy.id, awy.game_id) awy.id AS main_id,
-              awy.game_id,
-              t2.type AS parent_type,
-              t2.parameters_type AS parent_param
-             FROM actions_with_year awy
-               JOIN basketball_test.df_pts_poss_lineups_longer_mv t2 ON t2.id = awy.parent_action_id AND t2.game_id = awy.game_id AND t2.type = 'foul'::text
-            WHERE awy.parent_action_id IS NOT NULL
-            ORDER BY awy.id, awy.game_id
           ), actions_enriched AS (
            SELECT awy.id,
               awy.game_id,
@@ -81,10 +73,8 @@ BEGIN
               awy.parent_action_id,
               awy.pct_ft,
               awy.game_year,
-              cf.parent_type,
-              cf.parent_param
+              awy.parent_foul_type
              FROM actions_with_year awy
-               LEFT JOIN complex_flags cf ON cf.main_id = awy.id AND cf.game_id = awy.game_id
           ), box_totals AS (
            SELECT awy.game_year,
               awy.team_id,
@@ -169,7 +159,7 @@ BEGIN
                       ELSE NULL::integer
                   END) + count(DISTINCT
                   CASE
-                      WHEN awy.type = 'freeThrow'::text AND awy.type_lineup = 'offense'::text AND awy.parent_type = 'foul'::text AND awy.parent_param = 'personal'::text THEN awy.parent_action_id
+                      WHEN awy.type = 'freeThrow'::text AND awy.type_lineup = 'offense'::text AND awy.parent_foul_type = 'personal'::text THEN awy.parent_action_id
                       ELSE NULL::integer
                   END) AS ts_poss_count
              FROM actions_enriched awy
@@ -184,7 +174,7 @@ BEGIN
                       ELSE NULL::integer
                   END) + count(DISTINCT
                   CASE
-                      WHEN awy.type = 'freeThrow'::text AND awy.type_lineup = 'offense'::text AND awy.parent_type = 'foul'::text AND awy.parent_param = 'personal'::text THEN awy.parent_action_id
+                      WHEN awy.type = 'freeThrow'::text AND awy.type_lineup = 'offense'::text AND awy.parent_foul_type = 'personal'::text THEN awy.parent_action_id
                       ELSE NULL::integer
                   END) AS team_ts_poss_count,
               sum(

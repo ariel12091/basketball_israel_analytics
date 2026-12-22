@@ -86,15 +86,9 @@ WITH params AS (
   SELECT d.id,d.game_id,d.team_id,gf.game_year,d.team_score,d.type,
     d.parameters_type,d.parameters_made,d.parameters_points,d.pct_ft,
     d.parent_action_id,d.type_lineup,d.final_end_poss,d.lineup_hash,d.segment_id,
-    d.event_elapsed_seconds,parent.type parent_type,parent.parameters_type parent_param
+    d.event_elapsed_seconds,d.parent_foul_type
   FROM basketball_test.df_pts_poss_lineups_longer_mv d
   JOIN games_filtered gf ON gf.game_id=d.game_id AND gf.team_id=d.team_id
-  LEFT JOIN LATERAL (
-    SELECT p0.type,p0.parameters_type
-    FROM basketball_test.df_pts_poss_lineups_longer_mv p0
-    WHERE p0.game_id=d.game_id AND p0.id=d.parent_action_id AND p0.type='foul'
-    LIMIT 1
-  ) parent ON true
   WHERE (p_max_margin IS NULL OR abs(CASE WHEN d.type_lineup='offense'
       THEN (d.own_team_score-coalesce(d.team_score,0))-d.opp_team_score
       ELSE d.own_team_score-(d.opp_team_score-coalesce(d.team_score,0)) END)<=p_max_margin
@@ -120,11 +114,11 @@ WITH params AS (
     sum(f.team_score)::int total_points,
     count(*) filter(where f.final_end_poss)::int total_poss,
     (count(*) filter(where f.type='shot') + count(distinct f.parent_action_id) filter(
-      where f.type='freeThrow' and f.parent_type='foul' and f.parent_param='personal'))::int ts_poss_count,
+      where f.type='freeThrow' and f.parent_foul_type='personal'))::int ts_poss_count,
     count(*) filter(where f.type='rebound' and f.parameters_type='offensive')::int oreb_count,
     count(*) filter(where (f.type='shot' and f.parameters_made in('missed','blocked')) or
       (f.type='freeThrow' and f.parameters_made='missed' and f.pct_ft=1::numeric
-       and f.parent_type='foul' and f.parent_param='personal'))::int oreb_opportunities,
+       and f.parent_foul_type='personal'))::int oreb_opportunities,
     count(*) filter(where f.type='turnover')::int tov_count,
     count(*) filter(where f.type='freeThrow')::int total_ft_attempts,
     count(*) filter(where f.type='shot')::int total_fga,

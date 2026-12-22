@@ -58,6 +58,7 @@ BEGIN
             d.parameters_points,
             d.pct_ft,
             d.parent_action_id,
+            d.parent_foul_type,
             d.type_lineup,
                 CASE
                     WHEN d.final_end_poss IS TRUE THEN 1
@@ -65,15 +66,6 @@ BEGIN
                 END AS final_end_flag
            FROM basketball_test.df_pts_poss_lineups_longer_mv d
            JOIN sched s ON s.game_id = d.game_id
-        ), complex_flags AS (
-         SELECT DISTINCT ON (d.id) d.id AS main_id,
-            t2.type AS parent_type,
-            t2.parameters_type AS parent_param
-           FROM basketball_test.df_pts_poss_lineups_longer_mv d
-             JOIN basketball_test.df_pts_poss_lineups_longer_mv t2 ON t2.id = d.parent_action_id AND t2.game_id = d.game_id AND t2.type = 'foul'::text
-             JOIN sched s ON s.game_id = d.game_id
-          WHERE d.parent_action_id IS NOT NULL
-          ORDER BY d.id
         ), combined_data AS (
          SELECT b0.player_id,
             b0.team_id,
@@ -88,12 +80,10 @@ BEGIN
             cs.parameters_points,
             cs.pct_ft,
             cs.parent_action_id,
-            cf.parent_type,
-            cf.parent_param
+            cs.parent_foul_type
            FROM base0 b0
              JOIN clean_stats cs ON b0.lineup_hash = cs.lineup_hash
              JOIN sched s ON cs.game_id = s.game_id AND s.game_year = b0.game_year
-             LEFT JOIN complex_flags cf ON cs.id = cf.main_id
         ), agg AS (
          SELECT cd.player_id,
             cd.team_id,
@@ -103,11 +93,11 @@ BEGIN
             sum(cd.team_score) AS total_points,
             sum(cd.final_end_flag) AS total_poss,
             count(CASE WHEN cd.type = 'shot'::text THEN 1 END) +
-              count(DISTINCT CASE WHEN cd.type = 'freeThrow'::text AND cd.parent_type = 'foul'::text AND cd.parent_param = 'personal'::text THEN cd.parent_action_id END) AS ts_poss_count,
+              count(DISTINCT CASE WHEN cd.type = 'freeThrow'::text AND cd.parent_foul_type = 'personal'::text THEN cd.parent_action_id END) AS ts_poss_count,
             count(CASE WHEN cd.type = 'rebound'::text AND cd.parameters_type = 'offensive'::text THEN 1 END) AS oreb_count,
             count(CASE
                     WHEN cd.type = 'shot'::text AND cd.parameters_made = ANY(ARRAY['missed'::text, 'blocked'::text]) THEN 1
-                    WHEN cd.type = 'freeThrow'::text AND cd.parameters_made = 'missed'::text AND cd.pct_ft = 1::numeric AND cd.parent_type = 'foul'::text AND cd.parent_param = 'personal'::text THEN 1
+                    WHEN cd.type = 'freeThrow'::text AND cd.parameters_made = 'missed'::text AND cd.pct_ft = 1::numeric AND cd.parent_foul_type = 'personal'::text THEN 1
                 END) AS oreb_opportunities,
             count(CASE WHEN cd.type = 'turnover'::text THEN 1 END) AS tov_count,
             count(CASE WHEN cd.type = 'steal'::text THEN 1 END) AS steal_count,
