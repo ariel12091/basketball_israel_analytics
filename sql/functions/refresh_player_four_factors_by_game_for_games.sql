@@ -22,22 +22,11 @@ BEGIN
     layup_made, layup_att, dunk_made, dunk_att, c3_made, c3_att, c3_known_att,
     onoff_minutes
   )
-  WITH base0 AS (
-    -- Pairings are kept per season: a lineup that recurs in a later season must
-    -- not give a player rows in the earlier one (players 1640 and 2035, 2025-26).
-    SELECT DISTINCT
-      ll.player_id,
-      ll.team_id,
-      ll.lineup_hash,
-      ls.game_year,
-      COALESCE(ll.is_on_verdict, 0::numeric)::integer AS is_on_key
-    FROM basketball_test.lineups_lookup ll
-    JOIN basketball_test.schedule ls ON ls.game_id = ll.game_id
-  ),
-  clean_stats AS (
+  WITH clean_stats AS (
     SELECT
       d.id,
       d.game_id,
+      sy.game_year,
       d.team_id,
       d.lineup_hash,
       d.team_score,
@@ -61,12 +50,37 @@ BEGIN
       d.segment_seconds,
       CASE WHEN d.final_end_poss IS TRUE THEN 1 ELSE 0 END AS final_end_flag
     FROM basketball_test.df_pts_poss_lineups_longer_mv d
+    -- The season once per play, read by every step below (each joined the
+    -- schedule again for it).
+    JOIN basketball_test.schedule sy ON sy.game_id = d.game_id
     WHERE game_ids IS NULL OR d.game_id = ANY(game_ids)
+  ),
+  target_team_years AS (
+    -- The team-seasons the refreshed games belong to: only their pairings can
+    -- meet these games' plays (2026-12-22; it built every season's, 180k rows,
+    -- for each call).
+    SELECT DISTINCT cs.team_id, cs.game_year
+    FROM clean_stats cs
+  ),
+  base0 AS (
+    -- Pairings are kept per season: a lineup that recurs in a later season must
+    -- not give a player rows in the earlier one (players 1640 and 2035, 2025-26).
+    SELECT DISTINCT
+      ll.player_id,
+      ll.team_id,
+      ll.lineup_hash,
+      ls.game_year,
+      COALESCE(ll.is_on_verdict, 0::numeric)::integer AS is_on_key
+    FROM basketball_test.lineups_lookup ll
+    JOIN basketball_test.schedule ls ON ls.game_id = ll.game_id
+    JOIN target_team_years ty
+      ON ty.team_id = ll.team_id
+     AND ty.game_year = ls.game_year
   ),
   lineup_stats AS (
     SELECT
       cs.game_id,
-      s.game_year,
+      cs.game_year,
       cs.team_id,
       cs.lineup_hash,
       cs.type_lineup,
@@ -84,9 +98,8 @@ BEGIN
       SUM(CASE WHEN cs.type = 'shot' AND cs.parameters_points = 3 AND z.is_corner3 IS TRUE THEN 1 ELSE 0 END) AS c3_att,
       SUM(CASE WHEN cs.type = 'shot' AND cs.parameters_points = 3 AND z.is_corner3 IS NOT NULL THEN 1 ELSE 0 END) AS c3_known_att
     FROM clean_stats cs
-    JOIN basketball_test.schedule s ON s.game_id = cs.game_id
     LEFT JOIN basketball_test.shot_zones z ON z.game_id = cs.game_id AND z.id = cs.id
-    GROUP BY cs.game_id, s.game_year, cs.team_id, cs.lineup_hash, cs.type_lineup, cs.own_starters, cs.opp_starters
+    GROUP BY cs.game_id, cs.game_year, cs.team_id, cs.lineup_hash, cs.type_lineup, cs.own_starters, cs.opp_starters
   ),
   onoff_lineup_segments AS (
     SELECT
@@ -175,7 +188,7 @@ BEGIN
       b0.player_id,
       b0.team_id,
       b0.is_on_key,
-      s.game_year,
+      cs.game_year,
       cs.game_id,
       cs.type_lineup,
       cs.credit_own_starters AS num_starters,
@@ -195,15 +208,17 @@ BEGIN
       cs.end_game_seconds_remaining,
       cs.segment_seconds
     FROM base0 b0
-    JOIN clean_stats cs ON b0.lineup_hash = cs.credit_lineup_hash AND b0.team_id = cs.team_id
-    JOIN basketball_test.schedule s ON cs.game_id = s.game_id AND s.game_year = b0.game_year
+    JOIN clean_stats cs
+      ON b0.lineup_hash = cs.credit_lineup_hash
+     AND b0.team_id = cs.team_id
+     AND b0.game_year = cs.game_year
   ),
   floor_data AS (
     SELECT
       b0.player_id,
       b0.team_id,
       b0.is_on_key,
-      s.game_year,
+      cs.game_year,
       cs.game_id,
       cs.own_starters AS num_starters,
       cs.own_starters,
@@ -211,8 +226,10 @@ BEGIN
       cs.segment_id,
       cs.segment_seconds
     FROM base0 b0
-    JOIN clean_stats cs ON b0.lineup_hash = cs.lineup_hash AND b0.team_id = cs.team_id
-    JOIN basketball_test.schedule s ON cs.game_id = s.game_id AND s.game_year = b0.game_year
+    JOIN clean_stats cs
+      ON b0.lineup_hash = cs.lineup_hash
+     AND b0.team_id = cs.team_id
+     AND b0.game_year = cs.game_year
   ),
   segment_times AS (
     SELECT
@@ -295,90 +312,69 @@ BEGIN
              cd.type_lineup, cd.num_starters, cd.own_starters, cd.opp_starters,
              cd.segment_id
   ),
+  ff_parts AS (
+    -- Event slices and floor-time slices stacked, never joined (2026-12-22).
+    -- A slice's minutes land on its offense row; a slice with floor time but no
+    -- offense event still gets an offense row, with zero counts and its
+    -- minutes (as sub_lineups_by_day and lineup_four_factors_by_game do).
+    -- Before, minutes were joined on with = and the missing offense rows found
+    -- by NOT EXISTS, both on the full slice key: a slice whose starters are
+    -- unknown (NULL) matched nothing, so its minutes came as a row of their
+    -- own. null_slice keeps that.
+    SELECT
+      ss.player_id, ss.team_id, ss.game_id, ss.game_year, ss.is_on_key,
+      ss.type_lineup, ss.num_starters, ss.own_starters, ss.opp_starters,
+      0 AS null_slice,
+      TRUE AS is_event,
+      ss.total_points, ss.total_poss, ss.ts_poss_count, ss.oreb_count,
+      ss.oreb_opportunities, ss.tov_count, ss.steal_count, ss.deflection_count,
+      ss.total_ft_attempts, ss.total_fga, ss.total_fgm, ss.total_fg3_made,
+      ss.player_ts_poss_count, ss.player_tov_count,
+      NULL::numeric AS minutes
+    FROM segment_stats ss
+    UNION ALL
+    SELECT
+      pm.player_id, pm.team_id, pm.game_id, pm.game_year, pm.is_on_key,
+      'offense'::text, pm.num_starters, pm.own_starters, pm.opp_starters,
+      CASE WHEN pm.num_starters IS NULL OR pm.own_starters IS NULL
+             OR pm.opp_starters IS NULL THEN 1 ELSE 0 END,
+      FALSE,
+      NULL, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      pm.minutes
+    FROM player_minutes pm
+  ),
   ff AS (
   SELECT
-    ss.player_id,
-    ss.team_id,
-    ss.game_id,
-    ss.game_year,
-    ss.is_on_key,
-    ss.type_lineup,
-    ss.num_starters,
-    ss.own_starters,
-    ss.opp_starters,
-    SUM(ss.total_points)::numeric       AS total_points,
-    SUM(ss.total_poss)::bigint          AS total_poss,
-    SUM(ss.ts_poss_count)::bigint       AS ts_poss_count,
-    SUM(ss.oreb_count)::bigint          AS oreb_count,
-    SUM(ss.oreb_opportunities)::bigint  AS oreb_opportunities,
-    SUM(ss.tov_count)::bigint           AS tov_count,
-    SUM(ss.steal_count)::bigint         AS steal_count,
-    SUM(ss.deflection_count)::bigint    AS deflection_count,
-    SUM(ss.total_ft_attempts)::bigint   AS total_ft_attempts,
-    SUM(ss.total_fga)::bigint           AS total_fga,
-    SUM(ss.total_fgm)::bigint           AS total_fgm,
-    SUM(ss.total_fg3_made)::bigint      AS total_fg3_made,
-    SUM(ss.player_ts_poss_count)::bigint AS player_ts_poss_count,
-    SUM(ss.player_tov_count)::bigint     AS player_tov_count,
-    MAX(pm.minutes) FILTER (WHERE ss.type_lineup = 'offense') AS minutes
-  FROM segment_stats ss
-  LEFT JOIN player_minutes pm
-    ON pm.player_id = ss.player_id
-   AND pm.team_id = ss.team_id
-   AND pm.game_id = ss.game_id
-   AND pm.game_year = ss.game_year
-   AND pm.is_on_key = ss.is_on_key
-   AND pm.num_starters = ss.num_starters
-   AND pm.own_starters = ss.own_starters
-   AND pm.opp_starters = ss.opp_starters
-  GROUP BY ss.player_id, ss.team_id, ss.game_id, ss.game_year, ss.is_on_key,
-           ss.type_lineup, ss.num_starters, ss.own_starters, ss.opp_starters
-  UNION ALL
-  -- Slices with floor time but no offense-perspective row in segment_stats.
-  -- segment_stats drives the rows above and is grouped by type_lineup, so a
-  -- slice in which the player's lineup recorded no offensive possession had no
-  -- offense row for MAX(pm.minutes) FILTER (...) to land on, and its minutes
-  -- were dropped entirely. Emitted here as offense rows with zero counts and
-  -- their real minutes -- the same treatment sub_lineups_by_day and
-  -- lineup_four_factors_by_game get. They cannot collide with idx_pff_pk:
-  -- by construction no offense row exists for the slice.
-  SELECT
-    pm.player_id,
-    pm.team_id,
-    pm.game_id,
-    pm.game_year,
-    pm.is_on_key,
-    'offense'::text AS type_lineup,
-    pm.num_starters,
-    pm.own_starters,
-    pm.opp_starters,
-    0::numeric AS total_points,
-    0::bigint  AS total_poss,
-    0::bigint  AS ts_poss_count,
-    0::bigint  AS oreb_count,
-    0::bigint  AS oreb_opportunities,
-    0::bigint  AS tov_count,
-    0::bigint  AS steal_count,
-    0::bigint  AS deflection_count,
-    0::bigint  AS total_ft_attempts,
-    0::bigint  AS total_fga,
-    0::bigint  AS total_fgm,
-    0::bigint  AS total_fg3_made,
-    0::bigint  AS player_ts_poss_count,
-    0::bigint  AS player_tov_count,
-    pm.minutes
-  FROM player_minutes pm
-  WHERE NOT EXISTS (
-      SELECT 1 FROM segment_stats s2
-       WHERE s2.player_id = pm.player_id
-         AND s2.team_id = pm.team_id
-         AND s2.game_id = pm.game_id
-         AND s2.game_year = pm.game_year
-         AND s2.is_on_key = pm.is_on_key
-         AND s2.num_starters = pm.num_starters
-         AND s2.own_starters = pm.own_starters
-         AND s2.opp_starters = pm.opp_starters
-         AND s2.type_lineup = 'offense')
+    fp.player_id,
+    fp.team_id,
+    fp.game_id,
+    fp.game_year,
+    fp.is_on_key,
+    fp.type_lineup,
+    fp.num_starters,
+    fp.own_starters,
+    fp.opp_starters,
+    -- NULL when the slice's events carry no points, 0 when it has no events.
+    CASE WHEN bool_or(fp.is_event) THEN SUM(fp.total_points)
+         ELSE 0 END::numeric            AS total_points,
+    SUM(fp.total_poss)::bigint          AS total_poss,
+    SUM(fp.ts_poss_count)::bigint       AS ts_poss_count,
+    SUM(fp.oreb_count)::bigint          AS oreb_count,
+    SUM(fp.oreb_opportunities)::bigint  AS oreb_opportunities,
+    SUM(fp.tov_count)::bigint           AS tov_count,
+    SUM(fp.steal_count)::bigint         AS steal_count,
+    SUM(fp.deflection_count)::bigint    AS deflection_count,
+    SUM(fp.total_ft_attempts)::bigint   AS total_ft_attempts,
+    SUM(fp.total_fga)::bigint           AS total_fga,
+    SUM(fp.total_fgm)::bigint           AS total_fgm,
+    SUM(fp.total_fg3_made)::bigint      AS total_fg3_made,
+    SUM(fp.player_ts_poss_count)::bigint AS player_ts_poss_count,
+    SUM(fp.player_tov_count)::bigint     AS player_tov_count,
+    MAX(fp.minutes)                     AS minutes
+  FROM ff_parts fp
+  GROUP BY fp.player_id, fp.team_id, fp.game_id, fp.game_year, fp.is_on_key,
+           fp.type_lineup, fp.num_starters, fp.own_starters, fp.opp_starters,
+           fp.null_slice
   )
   SELECT
     ff.player_id,
