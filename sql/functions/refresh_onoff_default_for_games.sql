@@ -49,44 +49,66 @@ BEGIN
             COALESCE(lineups_lookup.is_on_verdict, 0::numeric)::integer AS is_on_key
            FROM basketball_test.lineups_lookup
            JOIN sched ls ON ls.game_id = lineups_lookup.game_id
-        ), base AS (
+        ), event_totals AS (
+         -- Each lineup's events are added up once, per season and side, before
+         -- its players join: joining every event to every player paired with its
+         -- lineup made about 4.4M rows a season (2026-12-22). A lineup belongs to
+         -- one team, so the join below uses the full key (lineup, team, season).
+         SELECT d.credit_lineup_hash AS lineup_hash,
+            d.team_id,
+            s.game_year,
+            d.type_lineup,
+            sum(d.team_score) AS total_pts,
+            sum(CASE WHEN d.final_end_poss IS TRUE THEN 1 ELSE 0 END) AS total_poss,
+            sum(CASE WHEN d.type = 'shot' AND d.parameters_points = 2 AND d.parameters_made = 'made' THEN 1 ELSE 0 END) AS fg2_made,
+            sum(CASE WHEN d.type = 'shot' AND d.parameters_points = 2 THEN 1 ELSE 0 END) AS fg2_att,
+            sum(CASE WHEN d.type = 'shot' AND d.parameters_points = 3 AND d.parameters_made = 'made' THEN 1 ELSE 0 END) AS fg3_made,
+            sum(CASE WHEN d.type = 'shot' AND d.parameters_points = 3 THEN 1 ELSE 0 END) AS fg3_att,
+            sum(CASE WHEN d.type = 'shot' AND d.parameters_points = 2 AND d.parameters_type = 'lay-up' AND d.parameters_made = 'made' THEN 1 ELSE 0 END) AS layup_made,
+            sum(CASE WHEN d.type = 'shot' AND d.parameters_points = 2 AND d.parameters_type = 'lay-up' THEN 1 ELSE 0 END) AS layup_att,
+            sum(CASE WHEN d.type = 'shot' AND d.parameters_points = 2 AND d.parameters_type IN ('dunk', 'allyhoop') AND d.parameters_made = 'made' THEN 1 ELSE 0 END) AS dunk_made,
+            sum(CASE WHEN d.type = 'shot' AND d.parameters_points = 2 AND d.parameters_type IN ('dunk', 'allyhoop') THEN 1 ELSE 0 END) AS dunk_att,
+            sum(CASE WHEN d.type = 'shot' AND d.parameters_points = 3 AND z.is_corner3 IS TRUE AND d.parameters_made = 'made' THEN 1 ELSE 0 END) AS c3_made,
+            sum(CASE WHEN d.type = 'shot' AND d.parameters_points = 3 AND z.is_corner3 IS TRUE THEN 1 ELSE 0 END) AS c3_att,
+            sum(CASE WHEN d.type = 'shot' AND d.parameters_points = 3 AND z.is_corner3 IS NOT NULL THEN 1 ELSE 0 END) AS c3_known_att
+           FROM basketball_test.df_pts_poss_lineups_longer_mv d
+             JOIN sched s ON s.game_id = d.game_id
+             LEFT JOIN basketball_test.shot_zones z ON z.game_id = d.game_id AND z.id = d.id
+          GROUP BY d.credit_lineup_hash, d.team_id, s.game_year, d.type_lineup
+        ), pair_totals AS (
          SELECT b0.player_id,
             b0.team_id,
             b0.is_on_key,
-            b0.lineup_hash,
-            d.game_id,
-            d.type_lineup,
-            d.team_score,
-                CASE
-                    WHEN d.final_end_poss IS TRUE THEN 1
-                    ELSE 0
-                END AS final_end_flag,
-            s.game_year,
-            CASE WHEN d.type = 'shot' AND d.parameters_points = 2 AND d.parameters_made = 'made' THEN 1 ELSE 0 END AS fg2_made_flag,
-            CASE WHEN d.type = 'shot' AND d.parameters_points = 2 THEN 1 ELSE 0 END AS fg2_att_flag,
-            CASE WHEN d.type = 'shot' AND d.parameters_points = 3 AND d.parameters_made = 'made' THEN 1 ELSE 0 END AS fg3_made_flag,
-            CASE WHEN d.type = 'shot' AND d.parameters_points = 3 THEN 1 ELSE 0 END AS fg3_att_flag,
-            CASE WHEN d.type = 'shot' AND d.parameters_points = 2 AND d.parameters_type = 'lay-up' AND d.parameters_made = 'made' THEN 1 ELSE 0 END AS layup_made_flag,
-            CASE WHEN d.type = 'shot' AND d.parameters_points = 2 AND d.parameters_type = 'lay-up' THEN 1 ELSE 0 END AS layup_att_flag,
-            CASE WHEN d.type = 'shot' AND d.parameters_points = 2 AND d.parameters_type IN ('dunk', 'allyhoop') AND d.parameters_made = 'made' THEN 1 ELSE 0 END AS dunk_made_flag,
-            CASE WHEN d.type = 'shot' AND d.parameters_points = 2 AND d.parameters_type IN ('dunk', 'allyhoop') THEN 1 ELSE 0 END AS dunk_att_flag,
-            CASE WHEN d.type = 'shot' AND d.parameters_points = 3 AND z.is_corner3 IS TRUE AND d.parameters_made = 'made' THEN 1 ELSE 0 END AS c3_made_flag,
-            CASE WHEN d.type = 'shot' AND d.parameters_points = 3 AND z.is_corner3 IS TRUE THEN 1 ELSE 0 END AS c3_att_flag,
-            CASE WHEN d.type = 'shot' AND d.parameters_points = 3 AND z.is_corner3 IS NOT NULL THEN 1 ELSE 0 END AS c3_known_att_flag
+            et.type_lineup,
+            b0.game_year,
+            et.total_pts,
+            et.total_poss,
+            et.fg2_made,
+            et.fg2_att,
+            et.fg3_made,
+            et.fg3_att,
+            et.layup_made,
+            et.layup_att,
+            et.dunk_made,
+            et.dunk_att,
+            et.c3_made,
+            et.c3_att,
+            et.c3_known_att
            FROM base0 b0
-             JOIN basketball_test.df_pts_poss_lineups_longer_mv d ON d.credit_lineup_hash = b0.lineup_hash
-             JOIN sched s ON s.game_id = d.game_id AND s.game_year = b0.game_year
-             LEFT JOIN basketball_test.shot_zones z ON z.game_id = d.game_id AND z.id = d.id
+             JOIN event_totals et
+               ON et.lineup_hash = b0.lineup_hash
+              AND et.team_id = b0.team_id
+              AND et.game_year = b0.game_year
         ), agg AS (
          SELECT base.player_id,
             base.team_id,
             base.is_on_key,
             base.type_lineup,
             base.game_year,
-            sum(base.team_score) AS total_pts,
-            sum(base.final_end_flag) AS total_poss,
-            round(sum(base.team_score) / NULLIF(sum(base.final_end_flag), 0)::numeric * 100::numeric, 1) AS ppp_calc
-           FROM base
+            sum(base.total_pts) AS total_pts,
+            sum(base.total_poss)::bigint AS total_poss,
+            round(sum(base.total_pts) / NULLIF(sum(base.total_poss), 0)::numeric * 100::numeric, 1) AS ppp_calc
+           FROM pair_totals base
           GROUP BY base.player_id, base.team_id, base.is_on_key, base.type_lineup, base.game_year
         ), shot_agg AS (
          SELECT base.player_id,
@@ -94,18 +116,18 @@ BEGIN
             base.is_on_key,
             base.type_lineup,
             base.game_year,
-            sum(base.fg2_made_flag) AS fg2_made,
-            sum(base.fg2_att_flag) AS fg2_att,
-            sum(base.fg3_made_flag) AS fg3_made,
-            sum(base.fg3_att_flag) AS fg3_att,
-            sum(base.layup_made_flag) AS layup_made,
-            sum(base.layup_att_flag) AS layup_att,
-            sum(base.dunk_made_flag) AS dunk_made,
-            sum(base.dunk_att_flag) AS dunk_att,
-            sum(base.c3_made_flag) AS c3_made,
-            sum(base.c3_att_flag) AS c3_att,
-            sum(base.c3_known_att_flag) AS c3_known_att
-           FROM base
+            sum(base.fg2_made)::bigint AS fg2_made,
+            sum(base.fg2_att)::bigint AS fg2_att,
+            sum(base.fg3_made)::bigint AS fg3_made,
+            sum(base.fg3_att)::bigint AS fg3_att,
+            sum(base.layup_made)::bigint AS layup_made,
+            sum(base.layup_att)::bigint AS layup_att,
+            sum(base.dunk_made)::bigint AS dunk_made,
+            sum(base.dunk_att)::bigint AS dunk_att,
+            sum(base.c3_made)::bigint AS c3_made,
+            sum(base.c3_att)::bigint AS c3_att,
+            sum(base.c3_known_att)::bigint AS c3_known_att
+           FROM pair_totals base
           GROUP BY base.player_id, base.team_id, base.is_on_key, base.type_lineup, base.game_year
         ), lineup_segments AS (
          -- One row per segment before its players join: a segment's length does
@@ -122,32 +144,30 @@ BEGIN
           WHERE d.segment_id IS NOT NULL
             AND d.segment_seconds IS NOT NULL
           GROUP BY d.team_id, s.game_year, d.game_id, d.lineup_hash, d.segment_id
-        ), player_segments AS (
+        ), lineup_seconds AS (
+         -- Likewise each lineup's floor time is added up before its players join.
+         SELECT ls.team_id,
+            ls.game_year,
+            ls.lineup_hash,
+            SUM(ls.seg_seconds) AS seconds
+           FROM lineup_segments ls
+          GROUP BY ls.team_id, ls.game_year, ls.lineup_hash
+        ), player_minutes AS (
          SELECT b0.player_id,
             b0.team_id,
-            b0.is_on_key,
-            ls.game_year,
-            ls.game_id,
-            ls.lineup_hash,
-            ls.segment_id,
-            ls.seg_seconds
-           FROM base0 b0
-             JOIN lineup_segments ls
-               ON ls.lineup_hash = b0.lineup_hash
-              AND ls.team_id = b0.team_id
-              AND ls.game_year = b0.game_year
-        ), player_minutes AS (
-         SELECT player_segments.player_id,
-            player_segments.team_id,
-            player_segments.game_year,
+            b0.game_year,
             ROUND(
-              COALESCE(SUM(player_segments.seg_seconds) FILTER (
-                WHERE player_segments.is_on_key = 1
+              COALESCE(SUM(lsec.seconds) FILTER (
+                WHERE b0.is_on_key = 1
               ), 0) / 60.0,
               1
             )::numeric AS minutes
-           FROM player_segments
-          GROUP BY player_segments.player_id, player_segments.team_id, player_segments.game_year
+           FROM base0 b0
+             JOIN lineup_seconds lsec
+               ON lsec.lineup_hash = b0.lineup_hash
+              AND lsec.team_id = b0.team_id
+              AND lsec.game_year = b0.game_year
+          GROUP BY b0.player_id, b0.team_id, b0.game_year
         ), ppp_ranked AS (
          SELECT a.player_id,
             a.team_id,
