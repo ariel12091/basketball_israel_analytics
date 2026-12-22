@@ -70,7 +70,8 @@ estimate (rules 2-5), not to steer the planner.
 make the symptom smaller and leave the wrong estimate in place; the next query
 built on it inherits it. Use them only as a measured fact that explains a
 spill, never as the fix. Masks still in place, to remove once their queries are
-fixed: `enable_nestloop = off` on `fetch_lineups_four_factors`, and the ETL's `work_mem = '256MB'`
+fixed: `enable_nestloop = off` on `fetch_lineups_four_factors` and
+`refresh_segment_clock_fields_for_games`, and the ETL's `work_mem = '256MB'`
 (`etl_full.R`).
 
 ### 8. `MATERIALIZED` is a fence, not a fix
@@ -108,5 +109,14 @@ leaves it 2-3x its size (CLAUDE.md, PostgreSQL pitfalls).
 ## Open items found by these rules (2026-12-22)
 
 - `player_display_names_v`: rule 5.
-- Israeli `refresh_df_pts_poss_lineups_longer_for_games`: rule 2 (a running
-  score step joined back on game and play, the twin of 073). Not yet timed.
+- `refresh_segment_clock_fields_for_games`: rule 7. It sets
+  `enable_nestloop = off` because whole-table rebuilds went wrong without it
+  (its comment); one game takes 0.33 s with it and 0.20 s without (game 482,
+  2026-12-22). Removing it needs a timed full rebuild.
+
+Measured and left as is: the Israeli `refresh_df_pts_poss_lineups_longer_for_games`
+joins its running score back on game and play (the twin of 073), but it reads
+the cold tables `possessions` and `pws`, which hold only the night's new games
+(about 1,000 rows), so the join costs milliseconds. Its free-throw credit fill
+takes 18 ms for a game. The 3-9 s the ETL logs for it also include a count of
+the whole table and a database that starts the night with a cold cache.
