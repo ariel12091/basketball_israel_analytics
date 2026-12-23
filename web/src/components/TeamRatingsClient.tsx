@@ -345,7 +345,6 @@ export default function TeamRatingsClient({
                   view as keyof typeof layout.intro.teamRatings
                 ]
               }
-              shots={viewKey.shots}
             />
             <TableLegend shots={viewKey.shots} rank={viewKey.rank} />
             {view === "summary" && (

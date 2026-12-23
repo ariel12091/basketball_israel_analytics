@@ -2462,9 +2462,22 @@ html[data-nav-hidden] .ibpl-topbar { top: -57px; }
      wrapped onto a line of its own and tripled the row's height. */
   .ibpl-drawer-layout table.dataTable tbody td[data-pivot-trigger] { position: relative; padding-right: 16px; }
   .ibpl-drawer-layout table.dataTable tbody td[data-pivot-trigger]::after { position: absolute; top: 50%; right: 5px; margin: 0; transform: translateY(-50%); }
-  /* The shot-mix key moves into the "?" explainer, so the colour key fits
-     on the row of tags. */
-  .table-top .table-legend .tl-shot { display: none; }
+  /* 8 px between the pieces of the row above the table, and the touch
+     areas of "?" and CSV 36 px wide (still 44 tall) so they do not
+     overlap. */
+  body .table-top { column-gap: 8px; }
+  body .table-top .tl-tags { gap: 4px; }
+  body :is(.table-top, .chips-row-tools) .view-intro-btn::after,
+  body :is(.table-top, .chips-row-tools) .table-tools .shiny-download-link::after,
+  body :is(.table-top, .chips-row-tools) .table-tools div.dt-buttons > .dt-button::after { inset: -8px -4px; }
+  /* On/Off: "?" and CSV end the chips' line; the Four Factors ranges
+     button goes after the steppers instead of between. */
+  .ibpl-drawer-layout .chips-row-tools { order: 1; }
+  .ibpl-drawer-layout .chips-row-controls > .chips-ranges-toggle { order: 4; }
+  /* Less air around the chips: 8 px above and below them, 8 px to the
+     steppers. */
+  .ibpl-drawer-layout .chips-row { margin-top: 4px; }
+  .ibpl-drawer-layout .chips-row .filter-chips { padding-top: 4px; padding-bottom: 4px; }
   /* Header labels on one line with their (i) beside them: wrapped, the
      narrow columns stacked three lines and the (i) under them (94 px). The
      table scrolls sideways a little further instead. On/Off's usage
@@ -2479,10 +2492,16 @@ html[data-nav-hidden] .ibpl-topbar { top: -57px; }
   .ibpl-drawer-layout table.dataTable thead th:is([data-column="ON Poss"], [data-column="OFF Poss"]) > .dt-sort { min-width: 54px; }
   body.ibpl-touch-tips .ibpl-drawer-layout table.dataTable thead th:is([data-column="ON Poss"], [data-column="OFF Poss"]) > .ibpl-m-th-info { position: absolute; top: 50%; right: 3px; margin: 0; transform: translateY(-50%); }
 }
-.view-intro-shot-key { display: none; }
-@media (max-width: 767.98px) {
-  .view-intro-shot-key { display: flex; margin: 0 0 10px; font-size: .66rem; line-height: 1.15; color: var(--ibpl-text-dim); }
-}
+/* The chips row's icon buttons (On/Off's "?" and CSV): at the right end
+   of the chips' line, apart from the chips (user 2026-12-23). */
+.chips-row-tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.chips-row-tools .view-intro { margin: 0; padding: 0; border: 0; background: transparent; }
+.chips-row-tools .table-tools { display: inline-flex; align-items: center; }
+/* Android Chrome enlarges text inside very wide blocks (text autosizing):
+   on the user's phone the 1,900 px On/Off table drew its names ~22%
+   larger than the rest of the page, so they wrapped onto two lines
+   (2026-12-23). The page is laid out for the phone's width already. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
 /* ---- Accessibility fixes (modern-web-guidance audit, 2026-11-16) --------
    Fixed bars never cover the focused element (WCAG 2.4.11): the browser

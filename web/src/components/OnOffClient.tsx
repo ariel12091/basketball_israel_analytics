@@ -482,6 +482,31 @@ export default function OnOffClient({
             extra={statFilters}
             active={activeChipCount(chips) > 0 || allStats.length > 0}
             onClearAll={reset}
+            tools={
+              <>
+                <ViewIntro
+                  blocks={frag.views[view] as Block[]}
+                  summary={
+                    layout.intro.onoff[view as keyof typeof layout.intro.onoff]
+                  }
+                />
+                {!euro && (
+                  <div className="table-tools">
+                    {/* downloadButton("download_csv"): Shiny registers no
+                        handler for it; here it exports the visible table. */}
+                    <button
+                      type="button"
+                      className="btn btn-default shiny-download-link"
+                      aria-label="Download CSV"
+                      title="Download CSV"
+                      onClick={() => exporter.current?.(`onoff_${view}`)}
+                    >
+                      <i className="bi bi-download" aria-hidden="true"></i> CSV
+                    </button>
+                  </div>
+                )}
+              </>
+            }
             controls={
               <>
                 <PossStepper
@@ -528,33 +553,11 @@ export default function OnOffClient({
             }
           />
           <div className="table-top">
-            <ViewIntro
-              blocks={frag.views[view] as Block[]}
-              summary={
-                layout.intro.onoff[view as keyof typeof layout.intro.onoff]
-              }
-              shots={viewKey.shots}
-            />
             <TableLegend
               shots={viewKey.shots}
               rank={viewKey.rank && (view !== "four_factors" || rangesOn)}
             />
             {view === "summary" && <TableTags league={league} />}
-            {!euro && (
-              <div className="table-tools">
-                {/* downloadButton("download_csv"): Shiny registers no
-                    handler for it; here it exports the visible table. */}
-                <button
-                  type="button"
-                  className="btn btn-default shiny-download-link"
-                  aria-label="Download CSV"
-                  title="Download CSV"
-                  onClick={() => exporter.current?.(`onoff_${view}`)}
-                >
-                  <i className="bi bi-download" aria-hidden="true"></i> CSV
-                </button>
-              </div>
-            )}
           </div>
           <OutputArea
             id={euro ? "euro_dt" : "onoff_dt"}
