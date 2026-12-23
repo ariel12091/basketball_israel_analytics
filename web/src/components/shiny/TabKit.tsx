@@ -1562,6 +1562,7 @@ export function ChipsRow({
   active,
   onClearAll,
   controls,
+  tools,
   activeCount = 0,
 }: {
   p: string;
@@ -1571,6 +1572,9 @@ export function ChipsRow({
   active: boolean;
   onClearAll: () => void;
   controls?: ReactNode;
+  /** Icon buttons (the view's "?", CSV) at the right end of the chips'
+   * line, apart from the chips (user 2026-12-23). */
+  tools?: ReactNode;
   /** Drawer layout: the number shown on the Filters button. */
   activeCount?: number;
 }) {
@@ -1610,6 +1614,7 @@ export function ChipsRow({
           </div>
         </div>
       </div>
+      {tools && <div className="chips-row-tools">{tools}</div>}
       {controls && <div className="chips-row-controls">{controls}</div>}
       {drawer &&
         filters?.(
