@@ -2462,12 +2462,9 @@ html[data-nav-hidden] .ibpl-topbar { top: -57px; }
      wrapped onto a line of its own and tripled the row's height. */
   .ibpl-drawer-layout table.dataTable tbody td[data-pivot-trigger] { position: relative; padding-right: 16px; }
   .ibpl-drawer-layout table.dataTable tbody td[data-pivot-trigger]::after { position: absolute; top: 50%; right: 5px; margin: 0; transform: translateY(-50%); }
-  /* The shot-mix key moves into the "?" explainer, and the colour key
-     fits on the row of tags: 8 px between the row's pieces, and the touch
+  /* 8 px between the pieces of the row above the table, and the touch
      areas of "?" and CSV 36 px wide (still 44 tall) so they do not
-     overlap (user 2026-12-23: on its own line the key left a band of
-     blank space above the table). */
-  .table-top .table-legend .tl-shot { display: none; }
+     overlap. */
   body .table-top { column-gap: 8px; }
   body .table-top .tl-tags { gap: 4px; }
   body .table-top .view-intro-btn::after,
@@ -2490,11 +2487,6 @@ html[data-nav-hidden] .ibpl-topbar { top: -57px; }
   body.ibpl-collapsed-nav .ibpl-drawer-layout table.dataTable thead th:is([data-column="ON Poss"], [data-column="OFF Poss"]) { min-width: 0 !important; padding-left: 6px !important; padding-right: 26px !important; }
   .ibpl-drawer-layout table.dataTable thead th:is([data-column="ON Poss"], [data-column="OFF Poss"]) > .dt-sort { min-width: 54px; }
   body.ibpl-touch-tips .ibpl-drawer-layout table.dataTable thead th:is([data-column="ON Poss"], [data-column="OFF Poss"]) > .ibpl-m-th-info { position: absolute; top: 50%; right: 3px; margin: 0; transform: translateY(-50%); }
-}
-.view-intro-key { display: none; }
-@media (max-width: 767.98px) {
-  .view-intro-key { display: flex; margin: 0 0 10px; }
-  .view-intro-key { font-size: .66rem; line-height: 1.15; color: var(--ibpl-text-dim); }
 }
 /* Android Chrome enlarges text inside very wide blocks (text autosizing):
    on the user's phone the 1,900 px On/Off table drew its names ~22%

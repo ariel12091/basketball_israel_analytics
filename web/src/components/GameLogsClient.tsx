@@ -296,7 +296,6 @@ export default function GameLogsClient({
               <ViewIntro
                 blocks={viewBlocks}
                 summary={layout.intro.gameLogs[view]}
-                legend={viewKey}
               />
               <TableLegend shots={viewKey.shots} rank={viewKey.rank} />
               <ToolsSlot />

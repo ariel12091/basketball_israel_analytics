@@ -128,14 +128,10 @@ export function TableTags({
 export function ViewIntro({
   blocks,
   summary,
-  legend,
 }: {
   blocks: Block[];
   /** The short question (user 2026-10-28: nobody reads the long one). */
   summary?: string;
-  /** The view's key. Phones show its shot-mix part here; the colour key
-   * stays above the table (user 2026-12-23). */
-  legend?: { shots?: boolean; rank?: boolean };
 }) {
   const { openGlossary } = useFrame();
   const [open, setOpen] = useState(false);
@@ -175,11 +171,6 @@ export function ViewIntro({
                 </li>
               ))}
             </ul>
-            {legend?.shots && (
-              <div className="view-intro-key">
-                <ShotKey />
-              </div>
-            )}
             {example && (
               <div className="view-intro-example">
                 <div className="view-intro-example-text">

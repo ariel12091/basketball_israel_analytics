@@ -298,7 +298,6 @@ export default function PlayerStatsClient({
             <ViewIntro
               blocks={introBlocks}
               summary={layout.intro.playerStats}
-              legend={viewKey}
             />
             <TableLegend shots={viewKey.shots} rank={viewKey.rank} />
             <ToolsSlot />

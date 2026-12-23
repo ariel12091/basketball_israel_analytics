@@ -533,10 +533,6 @@ export default function OnOffClient({
               summary={
                 layout.intro.onoff[view as keyof typeof layout.intro.onoff]
               }
-              legend={{
-                shots: viewKey.shots,
-                rank: viewKey.rank && (view !== "four_factors" || rangesOn),
-              }}
             />
             <TableLegend
               shots={viewKey.shots}
