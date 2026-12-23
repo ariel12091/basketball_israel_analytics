@@ -2462,10 +2462,17 @@ html[data-nav-hidden] .ibpl-topbar { top: -57px; }
      wrapped onto a line of its own and tripled the row's height. */
   .ibpl-drawer-layout table.dataTable tbody td[data-pivot-trigger] { position: relative; padding-right: 16px; }
   .ibpl-drawer-layout table.dataTable tbody td[data-pivot-trigger]::after { position: absolute; top: 50%; right: 5px; margin: 0; transform: translateY(-50%); }
-  /* The colour key moves into the "?" explainer (user 2026-12-23: on its
-     own line it left a band of blank space above the table). Only where
-     the view has a "?" to hold it. */
-  .table-top:has(.view-intro) .table-legend { display: none; }
+  /* The shot-mix key moves into the "?" explainer, and the colour key
+     fits on the row of tags: 8 px between the row's pieces, and the touch
+     areas of "?" and CSV 36 px wide (still 44 tall) so they do not
+     overlap (user 2026-12-23: on its own line the key left a band of
+     blank space above the table). */
+  .table-top .table-legend .tl-shot { display: none; }
+  body .table-top { column-gap: 8px; }
+  body .table-top .tl-tags { gap: 4px; }
+  body .table-top .view-intro-btn::after,
+  body .table-top .table-tools .shiny-download-link::after,
+  body .table-top .table-tools div.dt-buttons > .dt-button::after { inset: -8px -4px; }
   /* Less air around the chips: 8 px above and below them, 8 px to the
      steppers. */
   .ibpl-drawer-layout .chips-row { margin-top: 4px; }
@@ -2487,7 +2494,7 @@ html[data-nav-hidden] .ibpl-topbar { top: -57px; }
 .view-intro-key { display: none; }
 @media (max-width: 767.98px) {
   .view-intro-key { display: flex; margin: 0 0 10px; }
-  .view-intro-key .table-legend { justify-content: flex-start; margin: 0; }
+  .view-intro-key { font-size: .66rem; line-height: 1.15; color: var(--ibpl-text-dim); }
 }
 /* Android Chrome enlarges text inside very wide blocks (text autosizing):
    on the user's phone the 1,900 px On/Off table drew its names ~22%

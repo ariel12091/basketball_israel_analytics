@@ -133,8 +133,8 @@ export function ViewIntro({
   blocks: Block[];
   /** The short question (user 2026-10-28: nobody reads the long one). */
   summary?: string;
-  /** The view's colour key: phones show it here instead of above the
-   * table (user 2026-12-23: the key took a line of its own). */
+  /** The view's key. Phones show its shot-mix part here; the colour key
+   * stays above the table (user 2026-12-23). */
   legend?: { shots?: boolean; rank?: boolean };
 }) {
   const { openGlossary } = useFrame();
@@ -175,9 +175,9 @@ export function ViewIntro({
                 </li>
               ))}
             </ul>
-            {legend && (
+            {legend?.shots && (
               <div className="view-intro-key">
-                <TableLegend {...legend} />
+                <ShotKey />
               </div>
             )}
             {example && (
