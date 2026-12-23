@@ -2471,6 +2471,13 @@ html[data-nav-hidden] .ibpl-topbar { top: -57px; }
      columns lose Shiny's 58 px cap, which forced the wrap. */
   .ibpl-drawer-layout table.dataTable thead tr:last-child th { white-space: nowrap; }
   body.ibpl-collapsed-nav .ibpl-drawer-layout table.dataTable thead th.onoff-usage-col { width: auto; max-width: none; }
+  /* Except On/Off's two Poss labels, which take two lines ("On-court" /
+     "Poss", never split at the hyphen) with the (i) at the cell's right
+     edge: one line made them 108 px wide (user 2026-12-23). */
+  .ibpl-drawer-layout table.dataTable thead tr:last-child th:is([data-column="ON Poss"], [data-column="OFF Poss"]) { white-space: normal; }
+  body.ibpl-collapsed-nav .ibpl-drawer-layout table.dataTable thead th:is([data-column="ON Poss"], [data-column="OFF Poss"]) { min-width: 0 !important; padding-left: 6px !important; padding-right: 26px !important; }
+  .ibpl-drawer-layout table.dataTable thead th:is([data-column="ON Poss"], [data-column="OFF Poss"]) > .dt-sort { min-width: 54px; }
+  body.ibpl-touch-tips .ibpl-drawer-layout table.dataTable thead th:is([data-column="ON Poss"], [data-column="OFF Poss"]) > .ibpl-m-th-info { position: absolute; top: 50%; right: 3px; margin: 0; transform: translateY(-50%); }
 }
 .view-intro-shot-key { display: none; }
 @media (max-width: 767.98px) {
