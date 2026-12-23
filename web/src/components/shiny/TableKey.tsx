@@ -72,9 +72,7 @@ export default function TableLegend({
   );
 }
 
-/** A miniature shot cell: 2P% | 3P% over the shot-mix bar. In the legend
- * from 768 px; on phones it moves into the "?" explainer, so the colour
- * key fits on the row of tags (user 2026-12-23). */
+/** A miniature shot cell: 2P% | 3P% over the shot-mix bar. */
 function ShotKey() {
   const t = text.legend;
   return (
@@ -130,13 +128,14 @@ export function TableTags({
 export function ViewIntro({
   blocks,
   summary,
-  shots = false,
+  legend,
 }: {
   blocks: Block[];
   /** The short question (user 2026-10-28: nobody reads the long one). */
   summary?: string;
-  /** The table has shot cells: phones show their key here. */
-  shots?: boolean;
+  /** The view's colour key: phones show it here instead of above the
+   * table (user 2026-12-23: the key took a line of its own). */
+  legend?: { shots?: boolean; rank?: boolean };
 }) {
   const { openGlossary } = useFrame();
   const [open, setOpen] = useState(false);
@@ -176,9 +175,9 @@ export function ViewIntro({
                 </li>
               ))}
             </ul>
-            {shots && (
-              <div className="view-intro-shot-key">
-                <ShotKey />
+            {legend && (
+              <div className="view-intro-key">
+                <TableLegend {...legend} />
               </div>
             )}
             {example && (
