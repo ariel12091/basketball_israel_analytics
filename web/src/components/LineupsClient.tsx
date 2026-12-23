@@ -511,6 +511,7 @@ export default function LineupsClient({
             <ViewIntro
               blocks={frag.views[view] as Block[]}
               summary={layout.intro.lineups[view]}
+              shots={viewKey.shots}
             />
             <TableLegend shots={viewKey.shots} rank={viewKey.rank} />
           </div>

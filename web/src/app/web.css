@@ -2457,6 +2457,31 @@ html[data-nav-hidden] .ibpl-topbar { top: -57px; }
   body .ibpl-drawer-layout .lineup-bar { grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; padding: 8px 10px; }
   body .ibpl-drawer-layout .lineup-bar > :nth-child(n + 3) { grid-column: 1 / -1; }
   .ibpl-drawer-layout .lineup-bar .control-label { margin-bottom: 4px; font-size: 0.75rem; }
+  /* Less height per row and header (user 2026-12-23). The menu caret after
+     a team or player name sits at the cell's right edge: drawn inline it
+     wrapped onto a line of its own and tripled the row's height. */
+  .ibpl-drawer-layout table.dataTable tbody td[data-pivot-trigger] { position: relative; padding-right: 16px; }
+  .ibpl-drawer-layout table.dataTable tbody td[data-pivot-trigger]::after { position: absolute; top: 50%; right: 5px; margin: 0; transform: translateY(-50%); }
+  /* The shot-mix key moves into the "?" explainer, so the colour key fits
+     on the row of tags. */
+  .table-top .table-legend .tl-shot { display: none; }
+  /* Header labels on one line with their (i) beside them: wrapped, the
+     narrow columns stacked three lines and the (i) under them (94 px). The
+     table scrolls sideways a little further instead. On/Off's usage
+     columns lose Shiny's 58 px cap, which forced the wrap. */
+  .ibpl-drawer-layout table.dataTable thead tr:last-child th { white-space: nowrap; }
+  body.ibpl-collapsed-nav .ibpl-drawer-layout table.dataTable thead th.onoff-usage-col { width: auto; max-width: none; }
+  /* Except On/Off's two Poss labels, which take two lines ("On-court" /
+     "Poss", never split at the hyphen) with the (i) at the cell's right
+     edge: one line made them 108 px wide (user 2026-12-23). */
+  .ibpl-drawer-layout table.dataTable thead tr:last-child th:is([data-column="ON Poss"], [data-column="OFF Poss"]) { white-space: normal; }
+  body.ibpl-collapsed-nav .ibpl-drawer-layout table.dataTable thead th:is([data-column="ON Poss"], [data-column="OFF Poss"]) { min-width: 0 !important; padding-left: 6px !important; padding-right: 26px !important; }
+  .ibpl-drawer-layout table.dataTable thead th:is([data-column="ON Poss"], [data-column="OFF Poss"]) > .dt-sort { min-width: 54px; }
+  body.ibpl-touch-tips .ibpl-drawer-layout table.dataTable thead th:is([data-column="ON Poss"], [data-column="OFF Poss"]) > .ibpl-m-th-info { position: absolute; top: 50%; right: 3px; margin: 0; transform: translateY(-50%); }
+}
+.view-intro-shot-key { display: none; }
+@media (max-width: 767.98px) {
+  .view-intro-shot-key { display: flex; margin: 0 0 10px; font-size: .66rem; line-height: 1.15; color: var(--ibpl-text-dim); }
 }
 
 /* ---- Accessibility fixes (modern-web-guidance audit, 2026-11-16) --------
