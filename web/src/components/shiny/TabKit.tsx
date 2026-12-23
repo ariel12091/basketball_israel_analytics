@@ -12,7 +12,6 @@
 // - ViewContent: the static explainer/example/legend blocks (shiny/Blocks).
 import {
   createContext,
-  isValidElement,
   useCallback,
   useContext,
   useEffect,
@@ -1100,13 +1099,9 @@ export function Chip({
   );
 }
 
-const SCOPE_CHIP = "type-default";
-/** How many of contextChips() are filters: the chip naming what the default
- * includes is not one, so it never lights the Filters button. */
+/** How many of contextChips() are filters: every one is. */
 export function activeChipCount(chips: ReactNode[]): number {
-  return chips.filter(
-    (c) => !(isValidElement(c) && String(c.key).startsWith(SCOPE_CHIP)),
-  ).length;
+  return chips.length;
 }
 
 /** build_filter_chips() for the game context, in its order. `datesAlways`:
@@ -1166,9 +1161,9 @@ export function contextChips({
         />,
       );
   } else {
-    // Israeli Game type: one chip per type. With none set, the chips name
-    // every type the season has played (the default includes the pre-season
-    // Winner Cup too) and do not count as filters; x on one leaves it out.
+    // Israeli Game type: one chip per chosen type; x on one leaves it out.
+    // With none set there is no chip (user 2026-12-23: the season starts at
+    // its first regular-season game, so the default needs no warning).
     // Keeping every type the season has played is no filter at all.
     const season = seasonTypeChoices(seasonTypes);
     const keep = (rest: string[]) =>
@@ -1178,23 +1173,13 @@ export function contextChips({
             ? null
             : rest.join(","),
       });
-    const shown = types.length
-      ? types.map((t) => ({ value: t, label: GAME_TYPES[t] ?? t }))
-      : season;
-    for (const c of shown)
+    for (const t of types)
       chips.push(
         <Chip
-          key={types.length ? `type-${c.value}` : `${SCOPE_CHIP}-${c.value}`}
+          key={`type-${t}`}
           focus={`${p}_${typeKey}`}
-          label={c.label}
-          onClear={
-            types.length || shown.length > 1
-              ? () =>
-                  keep(
-                    shown.map((x) => x.value).filter((v) => v !== c.value),
-                  )
-              : undefined
-          }
+          label={GAME_TYPES[t] ?? t}
+          onClear={() => keep(types.filter((v) => v !== t))}
         />,
       );
   }
