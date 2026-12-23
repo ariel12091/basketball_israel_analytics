@@ -122,8 +122,12 @@ names_by_sub AS (
 ),
 
 sched AS (
-  SELECT DISTINCT game_id, game_year
-  FROM basketball_test.schedule
+  SELECT DISTINCT s.game_id, s.game_year
+  FROM basketball_test.schedule s
+  -- The season starts at its first regular-season game: the pre-season
+  -- Winner Cup is left out (season_starts).
+  JOIN basketball_test.season_starts ss
+    ON ss.game_year = s.game_year AND s.game_date >= ss.start_date
 ),
 
 -- The target teams' plays in the target seasons, read once.
@@ -277,6 +281,8 @@ lineup_full AS (
     ls.seconds,
     ls.off_poss, ls.off_pts, ls.off_fg2_made, ls.off_fg2_att, ls.off_fg3_made, ls.off_fg3_att,
     ls.def_poss, ls.def_pts, ls.def_fg2_made, ls.def_fg2_att, ls.def_fg3_made, ls.def_fg3_att,
+    -- The lineup appeared in a game of the season (from season_starts).
+    ls.lineup_hash IS NOT NULL AS played,
     w.w_players,
     w.w_values
   FROM target_lineups tl
@@ -309,6 +315,7 @@ member AS (
     lf.seconds,
     lf.off_poss, lf.off_pts, lf.off_fg2_made, lf.off_fg2_att, lf.off_fg3_made, lf.off_fg3_att,
     lf.def_poss, lf.def_pts, lf.def_fg2_made, lf.def_fg2_att, lf.def_fg3_made, lf.def_fg3_att,
+    lf.played,
     (SELECT SUM(x.v) FROM UNNEST(lf.w_players, lf.w_values) AS x(p, v) WHERE x.p = ANY(s.player_ids)) AS starters_w
   FROM lineup_full lf
   JOIN basketball_test.sub_lineups s
@@ -324,6 +331,7 @@ member AS (
     lf.seconds,
     lf.off_poss, lf.off_pts, lf.off_fg2_made, lf.off_fg2_att, lf.off_fg3_made, lf.off_fg3_att,
     lf.def_poss, lf.def_pts, lf.def_fg2_made, lf.def_fg2_att, lf.def_fg3_made, lf.def_fg3_att,
+    lf.played,
     (SELECT SUM(x.v) FROM UNNEST(lf.w_players, lf.w_values) AS x(p, v) WHERE x.p = ANY(lf.player_ids))
   FROM lineup_full lf
   WHERE cardinality(lf.player_ids) = 5
@@ -339,7 +347,8 @@ sub_totals AS (
     SUM(def_poss) AS def_poss, SUM(def_pts) AS def_pts,
     SUM(def_fg2_made) AS def_fg2_made, SUM(def_fg2_att) AS def_fg2_att,
     SUM(def_fg3_made) AS def_fg3_made, SUM(def_fg3_att) AS def_fg3_att,
-    SUM(starters_w) AS starters_poss_num
+    SUM(starters_w) AS starters_poss_num,
+    bool_or(played) AS played
   FROM member
   GROUP BY team_id, sub_lineup_hash, game_year
 ),
@@ -376,10 +385,29 @@ final_rows AS (
     ON n.team_id = d.team_id
    AND n.sub_lineup_hash = d.sub_lineup_hash
    AND n.game_year = d.game_year
-  LEFT JOIN sub_totals t
+  -- A group that took no part in the season (one that played only in the
+  -- pre-season, before season_starts) has no row.
+  JOIN sub_totals t
     ON t.team_id = d.team_id
    AND t.sub_lineup_hash = d.sub_lineup_hash
    AND t.game_year = d.game_year
+   AND t.played
+),
+
+-- ...and loses the row it had, so the season shortcut lists the groups the
+-- filtered path lists (R10). Only the touched teams' seasons, as above.
+deleted AS (
+  DELETE FROM basketball_test.sub_lineups_stats s
+  USING target_teams tt
+  WHERE s.team_id = tt.team_id
+    AND s.game_year = tt.game_year
+    AND NOT EXISTS (
+      SELECT 1 FROM sub_totals t
+      WHERE t.team_id = s.team_id
+        AND t.sub_lineup_hash = s.sub_lineup_hash
+        AND t.game_year = s.game_year
+        AND t.played)
+  RETURNING 1
 ),
 
 upserted AS (

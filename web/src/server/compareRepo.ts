@@ -2,7 +2,7 @@ import "server-only";
 import type { Row } from "../rules/gameLogs";
 import { withSnapshot, Deadline, type Query } from "./db";
 import { parseLineups } from "./lineupParams";
-import { dbArgs, needsFilteredPath, seasonBounds } from "./contextParams";
+import { dbArgs, needsFilteredPath, defaultDates } from "./contextParams";
 import { ParamError } from "./api";
 import { readVersion } from "./gameLogsRepo";
 import { VersionedCache } from "./versionedCache";
@@ -134,7 +134,7 @@ const playerTypes = [
 ];
 export function presetVariant(p: Params): string | null {
   const c = p.c,
-    b = seasonBounds("il", c.season),
+    b = defaultDates("il", c.season),
     a = dbArgs(c);
   if (
     c.start !== b.start ||

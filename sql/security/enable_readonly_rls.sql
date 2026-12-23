@@ -65,7 +65,10 @@ DECLARE
     'win_prob_value',
     'wpa_state_value',
     'player_wpa_plays',
-    'player_wpa'
+    'player_wpa',
+    -- 2026-12-23 the season starts at its first regular-season game
+    -- (sql/functions/season_starts.sql); the lineup readers call it.
+    'season_start_date'
   ];
   -- EuroLeague app API. The refresh_* functions are publication machinery and
   -- are deliberately absent: they mutate the schema and must never be callable

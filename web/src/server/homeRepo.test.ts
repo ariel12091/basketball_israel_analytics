@@ -75,7 +75,7 @@ it("recovers an SQL failure with a savepoint before using legacy readers", async
     null,
     null,
     false,
-    "2025-09-01",
+    "2025-10-12",
     "2026-07-01",
     40,
     2026,

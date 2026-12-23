@@ -147,7 +147,10 @@ export function parseContext(s: URLSearchParams, league: League): Context {
 /** onoff_fallback_needed(): TRUE when the season view cannot answer. Team and
  * minimum-possession changes never leave the fast path. */
 export function needsFilteredPath(c: Context): boolean {
-  const b = seasonBounds(c.league, c.season);
+  // The season tables answer the default window (an Israeli season from its
+  // first regular-season game); any other window, pre-season included, is
+  // counted from the games.
+  const b = defaultDates(c.league, c.season);
   return (
     c.start !== b.start ||
     c.end !== b.end ||

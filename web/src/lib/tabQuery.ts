@@ -2,6 +2,7 @@
 // client components, so both build the same API request from the same URL.
 import type { League } from "@/rules/gameLogs";
 import ui from "@/data/shinyUi.json";
+import seasonStarts from "@/data/seasonStarts.json";
 
 export const CONTEXT_KEYS = [
   "view",
@@ -58,9 +59,9 @@ const BOUNDS = ui.seasonDateBounds as Record<
   string,
   { start: string; end: string }
 >;
-/** The full season: every game of it (season_date_bounds_for_year() /
- * euro_season_date_bounds()). The date picker's range, and the window the
- * season tables answer (R10); not what a page shows by default. */
+/** The full season: every game of it, pre-season included
+ * (season_date_bounds_for_year() / euro_season_date_bounds()). The date
+ * picker's range; not what a page shows by default (defaultDates()). */
 export function seasonBounds(league: League, season: string | number) {
   const y = Number(season);
   if (league === "il")
@@ -70,14 +71,21 @@ export function seasonBounds(league: League, season: string | number) {
   return { start: `${y}-09-01`, end: `${y + 1}-07-01` };
 }
 
-/** The dates a page and the API use when none are given: the whole season,
- * in every league, so a default page answers from the season tables (R10).
- * Israeli pages opened on 1 October from 2026-11-17 to keep the pre-season
- * Winner Cup out; that put every default request on the slow filtered path,
- * so the whole season is back (user 2026-11-20) and the Game type chips name the
- * game types it includes (seasonTypeChoices()). */
+/** The dates a page and the API use when none are given, and the window the
+ * season tables answer (R10). An Israeli season starts at its first
+ * regular-season game, so the pre-season Winner Cup stays out of the default
+ * pages; every game after that counts (user 2026-12-23). The database owns the
+ * date (basketball_test.season_starts) and the season tables are built from
+ * it; the nightly catalogue sync copies it to seasonStarts.json. The
+ * pre-season stays reachable through the dates (seasonBounds()) or the Game
+ * type chips, on the filtered path. EuroLeague has no pre-season. */
 export function defaultDates(league: League, season: string | number) {
-  return seasonBounds(league, season);
+  const b = seasonBounds(league, season);
+  const start =
+    league === "il"
+      ? (seasonStarts as Record<string, string>)[String(season)]
+      : undefined;
+  return start ? { start, end: b.end } : b;
 }
 
 /** The API parameters for the game context: complete starter bounds only,

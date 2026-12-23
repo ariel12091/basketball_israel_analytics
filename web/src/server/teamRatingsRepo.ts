@@ -2,7 +2,12 @@ import "server-only";
 import { withSnapshot, Deadline, type Query } from "./db";
 import { parseLineups } from "./lineupParams";
 import { ParamError } from "./api";
-import { dbArgs, needsFilteredPath, seasonBounds } from "./contextParams";
+import {
+  dbArgs,
+  needsFilteredPath,
+  seasonBounds,
+  defaultDates,
+} from "./contextParams";
 import { readVersion } from "./gameLogsRepo";
 import { VersionedCache } from "./versionedCache";
 import { decorateTeams } from "./teamNames";
@@ -235,12 +240,17 @@ async function read(q: Query, p: Params) {
   const c = p.c,
     euro = c.league !== "il",
     schema = euro ? "euroleague" : "basketball_test",
-    bounds = seasonBounds(c.league, c.season);
+    bounds = defaultDates(c.league, c.season);
   // tr_fallback_needed() also treats the original static UI date range as
-  // baseline (older restored links can still carry those literal dates).
+  // baseline (older restored links can still carry those literal dates). In
+  // the default season those dates are the pre-season-inclusive window a
+  // user can pick, so they keep their meaning there.
   const staticBounds = seasonBounds("il", Number(ui.defaultGameYear));
   const filterContext =
-    !euro && c.start === staticBounds.start && c.end === staticBounds.end
+    !euro &&
+    Number(c.season) !== Number(ui.defaultGameYear) &&
+    c.start === staticBounds.start &&
+    c.end === staticBounds.end
       ? { ...c, start: bounds.start, end: bounds.end }
       : c;
   const filtered =
