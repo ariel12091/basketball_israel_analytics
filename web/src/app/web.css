@@ -399,7 +399,9 @@ body .chips-row .chips-drawer-toggle { display: inline-flex; }
 body.ibpl-collapsed-nav .onoff-usage-col { min-width: 0 !important; width: 52px; max-width: 58px; padding-left: 4px !important; padding-right: 4px !important; }
 /* MoreInfo inside table cells (On/Off Net cell, shot cells). */
 .onoff-net-tip .ibpl-more { font-weight: inherit; }
-.onoff-luck-tag.ibpl-more { display: block; margin: 2px auto 0; padding: 0 6px; border: 1px solid rgba(232, 164, 53, .7); border-radius: 8px; color: var(--ibpl-accent); font-size: 0.625rem; font-weight: 600; line-height: 1.5; text-decoration: none; white-space: nowrap; }
+/* Tags are plain amber text with the dotted "explains on tap" underline, not
+   pills (user 2026-12-23). */
+.onoff-luck-tag.ibpl-more { display: block; margin: 2px auto 0; padding: 0; border: 0; border-radius: 0; background: none; color: var(--ibpl-accent); font-size: 0.625rem; font-weight: 600; line-height: 1.5; text-decoration: underline dotted; text-decoration-thickness: 1px; text-underline-offset: 3px; white-space: nowrap; }
 .shot-cell-more.ibpl-more { display: block; width: 100%; text-decoration: none; }
 .shot-cell-more.ibpl-more .shot-acc-label { text-decoration: underline dashed; text-decoration-color: var(--ibpl-text-dim); text-underline-offset: 3px; }
 .onoff-tip-pop { min-width: 220px; }
@@ -421,12 +423,13 @@ th.sub-head:has(.th-sort-target) { position: relative; }
 .table-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 6px 16px; margin: 4px 0 6px; }
 .table-top .table-hint { flex: 1 1 280px; margin: 0; }
 .table-legend { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: flex-end; gap: 6px 14px; margin-left: auto; font-size: .66rem; line-height: 1.15; color: var(--ibpl-text-dim); }
-.tl-tags { display: flex; gap: 6px; }
+.tl-tags { display: flex; gap: 10px; }
 .tl-item { display: inline-flex; flex-direction: column; align-items: stretch; gap: 2px; }
 .tl-scale { display: inline-flex; border-radius: 2px; overflow: hidden; }
 .tl-scale i { width: 14px; height: 10px; }
 .tl-ends { display: flex; justify-content: space-between; gap: 8px; }
-.tl-shot { align-items: center; padding: 3px 6px; border: 1px solid var(--ibpl-border); border-radius: 4px; }
+/* The shot-mix key without a box (user 2026-12-23). */
+.tl-shot { align-items: center; }
 .tl-acc { color: var(--ibpl-text-body); font-weight: 600; }
 .tl-bar { position: relative; display: flex; width: 64px; height: 14px; border-radius: 3px; overflow: hidden; }
 .tl-bar-label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #f3eee6; font-size: .6rem; font-weight: 700; text-shadow: 0 0 3px rgba(0, 0, 0, .8); white-space: nowrap; }
@@ -478,9 +481,7 @@ body .table-tools .shiny-download-link.btn { height: 28px; padding: 0 10px !impo
 @media (max-width: 767.98px) {
   .table-top { gap: 6px; }
   .table-top .table-legend { gap: 6px; }
-  .table-top .tl-tags { gap: 4px; }
-  .table-top .tl-shot { padding-left: 4px; padding-right: 4px; }
-  body .table-top .tl-tag { padding: 0 4px; }
+  .table-top .tl-tags { gap: 8px; }
 }
 /* CSV is a round download arrow like the "?" (its name says "Download CSV"). */
 body .table-tools div.dt-buttons > .buttons-csv,
@@ -500,7 +501,7 @@ body .table-tools .shiny-download-link.btn { width: 28px; padding: 0 !important;
    draw it light and a little thicker there. */
 .ibpl-dt-scroll tbody .ibpl-more { text-decoration-color: rgba(255, 255, 255, .8); text-decoration-thickness: 1.5px; }
 .ibpl-dt-scroll tbody .ibpl-more:hover, .ibpl-dt-scroll tbody .ibpl-more[data-state="open"] { text-decoration-color: var(--ibpl-accent); }
-.ibpl-dt-scroll tbody .onoff-luck-tag.ibpl-more { text-decoration: none; }
+.ibpl-dt-scroll tbody .onoff-luck-tag.ibpl-more { text-decoration: underline dotted; text-decoration-color: currentColor; text-decoration-thickness: 1px; }
 /* A row's in-place details (DataTable detail): pinned to the visible width of
    the scrolled table so it reads without scrolling sideways. */
 table.dataTable tr.ibpl-row-detail > td { padding: 0 !important; background: var(--ibpl-bg-sunken) !important; border-top: 2px solid var(--ibpl-accent) !important; border-bottom: 2px solid var(--ibpl-accent) !important; text-align: left; }
@@ -2466,7 +2467,7 @@ html[data-nav-hidden] .ibpl-topbar { top: -57px; }
      areas of "?" and CSV 36 px wide (still 44 tall) so they do not
      overlap. */
   body .table-top { column-gap: 8px; }
-  body .table-top .tl-tags { gap: 4px; }
+  body .table-top .tl-tags { gap: 8px; }
   body :is(.table-top, .chips-row-tools) .view-intro-btn::after,
   body :is(.table-top, .chips-row-tools) .table-tools .shiny-download-link::after,
   body :is(.table-top, .chips-row-tools) .table-tools div.dt-buttons > .dt-button::after { inset: -8px -4px; }
