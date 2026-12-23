@@ -2714,3 +2714,19 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
 @media (prefers-reduced-motion: reduce) {
   .ibpl-outline, .ibpl-outline-block, .ibpl-ball, .ibpl-ball svg, .ibpl-ball-shadow { animation: none; }
 }
+
+/* On/Off on phones (user 2026-12-23): the possession minimums sit in the
+   Filters sheet, and the team shows as its logo only (the name stays for
+   screen readers and in the row's menu), so Net is on screen beside the
+   player. */
+.drawer-steppers { display: flex; flex-wrap: wrap; gap: 12px 16px; }
+@media (max-width: 767.98px) {
+  :is(#onoff_dt, #euro_dt) td[data-column="Team"] .ibpl-name-with-img > span:last-child,
+  :is(#onoff_dt, #euro_dt) thead tr:last-child th:first-child > * {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+  }
+  :is(#onoff_dt, #euro_dt) thead tr:last-child th:first-child { font-size: 0; }
+  :is(#onoff_dt, #euro_dt) table.dataTable tbody td[data-column="Team"] { width: 1%; padding-left: 4px !important; padding-right: 16px !important; }
+  :is(#onoff_dt, #euro_dt) table.dataTable tbody td[data-column="Team"]::after { right: 2px; }
+}

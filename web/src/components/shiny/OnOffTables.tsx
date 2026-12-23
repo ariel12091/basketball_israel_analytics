@@ -344,6 +344,41 @@ type Ctx = {
   showImpact: boolean;
   showRanges: boolean;
 };
+const USAGE_IDS = ["minutes", "ON Poss", "OFF Poss"];
+/** Phones (user 2026-12-23): the group the table is sorted by comes straight
+ * after the names, so the order explains itself; Usage follows it. */
+export function usageAfterFirstGroup(
+  columns: Column[],
+  groups: Group[],
+): { columns: Column[]; groups: Group[] } {
+  const at = columns.findIndex((c) => c.id === USAGE_IDS[0]);
+  if (at < 0 || groups[1]?.label !== "Usage" || !groups[2])
+    return { columns, groups };
+  const usageCols = columns.slice(at, at + USAGE_IDS.length);
+  const next = columns.slice(
+    at + USAGE_IDS.length,
+    at + USAGE_IDS.length + groups[2].span,
+  );
+  const rest = columns.slice(at + USAGE_IDS.length + groups[2].span);
+  const sep = (c: Column): Column =>
+    (c.cls ?? "").includes(SEP)
+      ? c
+      : { ...c, cls: `${SEP} ${c.cls ?? ""}`.trim() };
+  return {
+    columns: [
+      ...columns.slice(0, at),
+      ...next.map((c, i) => (i === 0 ? sep(c) : c)),
+      ...usageCols,
+      ...rest,
+    ],
+    groups: [
+      groups[0],
+      { ...groups[2], cls: groups[2].cls ?? SEP },
+      groups[1],
+      ...groups.slice(3),
+    ],
+  };
+}
 const plain =
   (
     id: string,
@@ -753,6 +788,7 @@ export default function OnOffTable({
   showImpact,
   showRanges = true,
   exportRef,
+  phone = false,
 }: {
   league: League;
   season: string;
@@ -761,6 +797,8 @@ export default function OnOffTable({
   showImpact: boolean;
   showRanges?: boolean;
   exportRef?: { current: ((name: string) => void) | null };
+  /** Phone width: the sorted group before Usage (usageAfterFirstGroup). */
+  phone?: boolean;
 }) {
   const [pivot, setPivot] = useState<Pivot | null>(null);
   const ctx = useMemo<Ctx>(
@@ -796,12 +834,19 @@ export default function OnOffTable({
       controls: true,
     },
   }[view];
+  const placed = useMemo(
+    () =>
+      phone
+        ? usageAfterFirstGroup(columns, spec.groups)
+        : { columns, groups: spec.groups },
+    [phone, columns, spec.groups],
+  );
   return (
     <>
       <DataTable
-        columns={columns}
+        columns={placed.columns}
         rows={rows}
-        groups={spec.groups}
+        groups={placed.groups}
         defaultOrder={spec.order}
         pageLength={spec.pageLength}
         controls={spec.controls}
