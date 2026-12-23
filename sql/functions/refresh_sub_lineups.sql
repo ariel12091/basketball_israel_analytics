@@ -127,6 +127,10 @@ sched AS (
     s.game_id,
     s.game_year
   FROM basketball_test.schedule s
+  -- The season starts at its first regular-season game: the pre-season
+  -- Winner Cup is left out (season_starts).
+  JOIN basketball_test.season_starts ss
+    ON ss.game_year = s.game_year AND s.game_date >= ss.start_date
 ),
 
 -- only aggregate the fact once per (lineup_hash, type_lineup, game_year)

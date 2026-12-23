@@ -186,6 +186,33 @@ if (identical(current, generated)) {
   message(generated_path, ": rewritten.")
 }
 
+# ---- 2b. Season starts for the web ------------------------------------------
+# The web's default window and its season-table check start each Israeli
+# season at season_starts (sql/functions/season_starts.sql). Its pages are
+# built without a database round trip, so they read this copy; the nightly
+# test-season-starts-db.R fails when it differs from the view.
+
+season_starts <- dbGetQuery(con, sprintf(
+  'SELECT game_year, start_date::text AS start_date FROM "%s"."season_starts" ORDER BY game_year',
+  schema))
+if (!nrow(season_starts)) stop("season_starts is empty; refusing to write an empty copy")
+starts_path <- "web/src/data/seasonStarts.json"
+starts_json <- paste0(jsonlite::toJSON(
+  stats::setNames(as.list(season_starts$start_date), season_starts$game_year),
+  auto_unbox = TRUE, pretty = TRUE), "
+")
+current_starts <- if (file.exists(starts_path)) paste(readLines(starts_path, warn = FALSE), collapse = "
+") else ""
+if (identical(paste0(current_starts, "
+"), starts_json)) {
+  message(starts_path, ": already up to date.")
+} else {
+  out <- file(starts_path, open = "wb")
+  writeLines(starts_json, out, sep = "")
+  close(out)
+  message(starts_path, ": rewritten.")
+}
+
 # ---- 3. Game types the catalogue cannot name --------------------------------
 
 uncatalogued <- dbGetQuery(con, sprintf('

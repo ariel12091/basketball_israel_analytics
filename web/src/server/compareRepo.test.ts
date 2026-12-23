@@ -7,7 +7,7 @@ import {
   readCompareFacts,
 } from "./compareRepo";
 import data from "../data/compareUi.json";
-import { needsFilteredPath, seasonBounds } from "./contextParams";
+import { defaultDates, needsFilteredPath, seasonBounds } from "./contextParams";
 import type { Query } from "./db";
 
 const cases = JSON.parse(
@@ -27,11 +27,25 @@ const shinyQuery = (query: Record<string, string>) => {
   const b = seasonBounds("il", Number(query.season));
   return new URLSearchParams({ start: b.start, end: b.end, ...query });
 };
+// A preset is the web's default window, which since 2026-12-23 starts at the
+// first regular-season game (Shiny's 1 September includes the pre-season, so
+// the web counts it from the games).
+const webQuery = (query: Record<string, string>) => {
+  const b = defaultDates("il", Number(query.season));
+  return new URLSearchParams({ start: b.start, end: b.end, ...query });
+};
+const goldenQuery = (g: {
+  variant: string | null;
+  query: Record<string, string>;
+}) =>
+  g.variant !== null && parseCompare(shinyQuery(g.query)).kind === "ratings"
+    ? webQuery(g.query)
+    : shinyQuery(g.query);
 for (const [name, g] of Object.entries(cases)) {
   const presetOnly =
-    g.variant !== null && parseCompare(shinyQuery(g.query)).kind === "ratings";
+    g.variant !== null && parseCompare(goldenQuery(g)).kind === "ratings";
   it(`Compare R ${presetOnly ? "preset classification" : "SQL signature"} ${name}`, async () => {
-    const p = parseCompare(shinyQuery(g.query));
+    const p = parseCompare(goldenQuery(g));
     if (p.kind === "ratings") {
       expect(presetVariant(p)).toBe(g.variant);
       if (g.variant !== null) return;
@@ -74,7 +88,7 @@ for (const [name, g] of Object.entries(cases)) {
   });
   if (presetOnly)
     it(`Compare preset reader executes ${name}`, async () => {
-      const p = parseCompare(shinyQuery(g.query));
+      const p = parseCompare(goldenQuery(g));
       const calls: { sql: string; params: unknown[] }[] = [];
       const rows = [{ team_id: 2, net_rtg: 7 }];
       const q: Query = async <R>(sql: string, params: unknown[]) => {
@@ -98,7 +112,7 @@ for (const [name, g] of Object.entries(cases)) {
 }
 
 it("Compare missing preset rolls back before executing the dynamic reader", async () => {
-  const p = parseCompare(shinyQuery({ season: "2026", kind: "ratings" }));
+  const p = parseCompare(webQuery({ season: "2026", kind: "ratings" }));
   const calls: { sql: string; params: unknown[] }[] = [];
   const rows = [{ team_id: 2 }];
   const q: Query = async <R>(sql: string, params: unknown[]) => {

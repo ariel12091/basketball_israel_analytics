@@ -38,6 +38,7 @@ jobs:
           packages: |
             any::DBI
             any::RPostgres
+            any::jsonlite
 
       - name: Sync catalogues
         id: sync
@@ -58,13 +59,13 @@ jobs:
       - name: Commit the generated copy if it changed
         if: ${{ !cancelled() }}
         run: |
-          if git diff --quiet -- app/R/catalogues_generated.R; then
+          if git diff --quiet -- app/R/catalogues_generated.R web/src/data/seasonStarts.json; then
             echo "Generated catalogue copy unchanged."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add app/R/catalogues_generated.R
-          git commit -m "Regenerate catalogue copy from season_teams and game_types"
+          git add app/R/catalogues_generated.R web/src/data/seasonStarts.json
+          git commit -m "Regenerate catalogue copies from season_teams, game_types and season_starts"
           git pull --rebase
           git push

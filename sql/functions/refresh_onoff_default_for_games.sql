@@ -33,12 +33,21 @@ BEGIN
          FROM basketball_test.schedule s
          WHERE game_ids IS NULL OR s.game_id = ANY(game_ids)
        ),
-       sched AS (
+       season_games AS (
          SELECT DISTINCT schedule.game_id,
             schedule.game_date,
             schedule.game_year
            FROM basketball_test.schedule
            JOIN affected_years ay ON ay.game_year = schedule.game_year
+        ), sched AS (
+         -- The season starts at its first regular-season game: the pre-season
+         -- Winner Cup is left out of events and floor time (season_starts).
+         -- Pairings stay on every game of the season, as in every dated
+         -- reader (player_four_factors_by_game pairs the season).
+         SELECT sg.*
+           FROM season_games sg
+           JOIN basketball_test.season_starts ss
+             ON ss.game_year = sg.game_year AND sg.game_date >= ss.start_date
         ), base0 AS (
          -- Pairings are kept per season: a lineup that recurs in a later season must
          -- not give a player rows in the earlier one (players 1640 and 2035, 2025-26).
@@ -48,7 +57,7 @@ BEGIN
             ls.game_year,
             COALESCE(lineups_lookup.is_on_verdict, 0::numeric)::integer AS is_on_key
            FROM basketball_test.lineups_lookup
-           JOIN sched ls ON ls.game_id = lineups_lookup.game_id
+           JOIN season_games ls ON ls.game_id = lineups_lookup.game_id
         ), event_totals AS (
          -- Each lineup's events are added up once, per season and side, before
          -- its players join: joining every event to every player paired with its
@@ -197,7 +206,9 @@ BEGIN
             ) AS lastname,
             max(trim(regexp_replace(full_rosters.team_name, '\s+', ' ', 'g'))) AS team_name
            FROM basketball_test.full_rosters
-             JOIN basketball_test.schedule ON full_rosters.game_id = schedule.game_id
+             -- A player on a roster in the season (from season_starts): one
+             -- listed only for pre-season games has no row.
+             JOIN sched schedule ON full_rosters.game_id = schedule.game_id
           GROUP BY full_rosters.player_id, full_rosters.team_id, schedule.game_year
         ), with_names AS (
          SELECT a.player_id,
@@ -464,11 +475,20 @@ BEGIN
             fr.def_off_c3_made, fr.def_off_c3_att, fr.def_off_c3_known_att,
             fr.offense_on_ppp - fr.defense_on_ppp AS on_net_rtg,
             fr.offense_off_ppp - fr.defense_off_ppp AS off_net_rtg,
-            CASE WHEN (fr.offense_on_ppp - fr.defense_on_ppp) IS NOT NULL THEN
-              percent_rank() OVER (PARTITION BY fr.game_year, ((fr.offense_on_ppp - fr.defense_on_ppp) IS NOT NULL) ORDER BY (fr.offense_on_ppp - fr.defense_on_ppp))
+            -- Ranked among the players with both an ON and an OFF rating, the
+            -- population onoff_compute ranks (it drops a player with one side);
+            -- a one-sided player has no percentile (D19, 2026-12-23).
+            CASE WHEN (fr.offense_on_ppp - fr.defense_on_ppp) IS NOT NULL
+                  AND (fr.offense_off_ppp - fr.defense_off_ppp) IS NOT NULL THEN
+              percent_rank() OVER (PARTITION BY fr.game_year,
+                ((fr.offense_on_ppp - fr.defense_on_ppp) IS NOT NULL AND (fr.offense_off_ppp - fr.defense_off_ppp) IS NOT NULL)
+                ORDER BY (fr.offense_on_ppp - fr.defense_on_ppp))
             END AS pr_on_net,
-            CASE WHEN (fr.offense_off_ppp - fr.defense_off_ppp) IS NOT NULL THEN
-              percent_rank() OVER (PARTITION BY fr.game_year, ((fr.offense_off_ppp - fr.defense_off_ppp) IS NOT NULL) ORDER BY (fr.offense_off_ppp - fr.defense_off_ppp))
+            CASE WHEN (fr.offense_on_ppp - fr.defense_on_ppp) IS NOT NULL
+                  AND (fr.offense_off_ppp - fr.defense_off_ppp) IS NOT NULL THEN
+              percent_rank() OVER (PARTITION BY fr.game_year,
+                ((fr.offense_on_ppp - fr.defense_on_ppp) IS NOT NULL AND (fr.offense_off_ppp - fr.defense_off_ppp) IS NOT NULL)
+                ORDER BY (fr.offense_off_ppp - fr.defense_off_ppp))
             END AS pr_off_net
            FROM final_rows fr
            LEFT JOIN player_minutes pm

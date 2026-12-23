@@ -74,7 +74,8 @@ test_that("the team views behind Tab 3's default state equal their dynamic reade
   for (gy in db_test_seasons()) for (pair in list(c("team_ppp_ratings_mv", "get_team_ratings_dynamic"),
                                               c("team_four_factors_mv", "get_team_four_factors_dynamic"))) {
     view <- dbq(sprintf("SELECT * FROM basketball_test.%s WHERE game_year::int = %d", pair[1], gy))
-    reader <- dbq(sprintf("SELECT * FROM basketball_test.%s(%d)", pair[2], gy))
+    # The season window: from the season start (season_start_date()).
+    reader <- dbq(sprintf("SELECT * FROM basketball_test.%s(%d, p_start_date := basketball_test.season_start_date(%d))", pair[2], gy, gy))
     expect_gt(nrow(view), 0, label = paste(pair[1], gy, "rows"))
     expect_identical(same_table(view, reader), "same", label = paste(pair[1], gy))
   }

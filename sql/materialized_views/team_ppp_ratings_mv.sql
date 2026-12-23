@@ -26,6 +26,9 @@ AS WITH base AS (
             sum(c.fta) AS fta
            FROM team_rating_counts_by_game c
              JOIN schedule s USING (game_id)
+             -- The season starts at its first regular-season game: the
+             -- pre-season Winner Cup is left out (season_starts).
+             JOIN season_starts ss ON ss.game_year = s.game_year AND s.game_date >= ss.start_date
           GROUP BY s.game_year, c.team_id, c.type_lineup
         ), win_loss AS (
          SELECT fs.game_year,
@@ -33,6 +36,7 @@ AS WITH base AS (
             COUNT(*) FILTER (WHERE fs.has_won = TRUE) AS wins,
             COUNT(*) FILTER (WHERE fs.has_won = FALSE) AS losses
            FROM final_schedule_mv fs
+             JOIN season_starts ss ON ss.game_year = fs.game_year AND fs.game_date >= ss.start_date
           GROUP BY fs.game_year, fs.team_id
         ), pivoted AS (
          SELECT base.game_year,

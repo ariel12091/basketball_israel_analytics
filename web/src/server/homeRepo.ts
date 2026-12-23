@@ -3,7 +3,7 @@ import { withSnapshot, Deadline, type Query } from "./db";
 import { readVersion } from "./gameLogsRepo";
 import { VersionedCache } from "./versionedCache";
 import { ParamError } from "./api";
-import { seasonBounds } from "./contextParams";
+import { defaultDates } from "./contextParams";
 import { homeTeams } from "../lib/homeQuery";
 import type { Row } from "../rules/gameLogs";
 import { HOME_LINEUP_FLOOR, type HomeFrames } from "../rules/home";
@@ -116,7 +116,7 @@ export async function readHome(q: Query, p: ReturnType<typeof parseHome>) {
   // Both paths: the team's five-man lineups down to the card's lowest bar
   // (homeLineupMinPoss); the combined query's own lineups stop at 100.
   {
-    const bounds = seasonBounds("il", p.season);
+    const bounds = defaultDates("il", p.season);
     frames.lineups =
       (await safe("lineups", home.sql.hub_lineups_df, [
         5,

@@ -52,14 +52,18 @@ expect_no_gap <- function(g, label, tol = 1e-9) {
   expect_identical(bad, character(0), label = paste(label, "columns that differ"))
 }
 # Current season nightly, every season weekly (helper-db-connect.R). The
-# dates bracket the whole season, as the On/Off reader is called by Shiny.
+# season tables answer the season window: from the season start (an Israeli
+# season's first regular-season game, season_start_date()) to 1 July, so
+# every reader they are compared with is called on that window.
 SEASONS <- stats::setNames(lapply(db_test_seasons(), function(gy)
-  c(sprintf("%d-09-01", gy - 1L), sprintf("%d-07-01", gy))), db_test_seasons())
+  c(dbq(sprintf("SELECT basketball_test.season_start_date(%d)::text AS d", gy))$d,
+    sprintf("%d-07-01", gy))), db_test_seasons())
+window <- function(gy) sprintf("'%s'::date, '%s'::date", SEASONS[[gy]][1], SEASONS[[gy]][2])
 
 test_that("Player Stats: the season view equals the per-game reader", {
   for (gy in names(SEASONS)) {
     g <- gaps(dbq(sprintf("SELECT * FROM basketball_test.player_traditional_stats_mv WHERE game_year = %s", gy)),
-              dbq(sprintf("SELECT * FROM basketball_test.get_player_traditional_from_games(%s)", gy)))
+              dbq(sprintf("SELECT * FROM basketball_test.get_player_traditional_from_games(%s, %s)", gy, window(gy))))
     expect_gt(g$matched, 100, label = paste(gy, "players"))
     expect_equal(c(g$only_a, g$only_b), c(0, 0), label = paste(gy, "players on one side only"))
     expect_gte(length(g$gap), 24, label = paste(gy, "shared columns"))
@@ -99,7 +103,7 @@ test_that("On/Off Four Factors: the season view equals both stored readers", {
     # no possessions is NULL in the view and 0 in the readers.
     none <- function(d) { for (k in grep("_poss$", names(d), value = TRUE)) d[[k]][is.na(d[[k]])] <- 0; d }
     for (fn in c("four_factors_compute", "four_factors_dashboard_compute")) {
-      g <- gaps(none(view), none(dbq(sprintf("SELECT * FROM basketball_test.%s(%s)", fn, gy))))
+      g <- gaps(none(view), none(dbq(sprintf("SELECT * FROM basketball_test.%s(%s, %s)", fn, gy, window(gy)))))
       expect_equal(c(g$only_a, g$only_b), c(0, 0), label = paste(gy, fn, "players on one side only"))
       expect_gte(length(g$gap), 37, label = paste(gy, fn, "shared columns"))
       expect_no_gap(g, paste(gy, fn))
@@ -131,9 +135,12 @@ test_that("On/Off Summary: the season view equals the reader for every player wi
     expect_identical(names(exact)[exact > 1e-9], character(0), label = paste(gy, "value columns that differ"))
     expect_lte(g$gap[["minutes"]], 0.1, label = paste(gy, "minutes gap"))
     expect_lte(max(g$gap[is_pr]), 0.03, label = paste(gy, "largest percentile gap"))
+    # Ranked among players with both an ON and an OFF rating, as the reader
+    # ranks (D19, 2026-12-23): a one-sided player has no percentile.
+    both <- !is.na(view[["On Net RTG"]]) & !is.na(view[["Off Net RTG"]])
     for (side in c("On", "Off")) {
-      pr <- view[[paste0("pr_", tolower(side), "_net")]]; val <- view[[paste(side, "Net RTG")]]
-      expect_identical(is.na(pr), is.na(val), label = paste(gy, side, "Net RTG percentile present exactly where the rating is"))
+      pr <- view[[paste0("pr_", tolower(side), "_net")]]
+      expect_identical(!is.na(pr), both, label = paste(gy, side, "Net RTG percentile present exactly where both ratings are"))
       # Just under 1 only when players tie for the best rating.
       expect_gt(max(pr, na.rm = TRUE), 0.98, label = paste(gy, "best", side, "Net RTG percentile"))
     }

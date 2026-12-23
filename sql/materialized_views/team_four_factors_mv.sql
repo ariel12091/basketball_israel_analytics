@@ -22,6 +22,11 @@ WITH team_agg AS (
     SUM(lf.total_fgm)          AS total_fgm,
     SUM(lf.total_fg3_made)     AS total_fg3_made
   FROM basketball_test.lineup_four_factors_by_game lf
+  -- The season starts at its first regular-season game: the pre-season
+  -- Winner Cup is left out (season_starts).
+  JOIN basketball_test.schedule s ON s.game_id = lf.game_id
+  JOIN basketball_test.season_starts ss
+    ON ss.game_year = s.game_year AND s.game_date >= ss.start_date
   GROUP BY lf.team_id, lf.game_year, lf.type_lineup
 ),
 pivoted AS (

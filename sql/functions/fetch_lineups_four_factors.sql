@@ -126,10 +126,8 @@ BEGIN
                         OR p_num_starters_def_min IS NOT NULL OR p_num_starters_def_max IS NOT NULL);
 
   IF p_game_year IS NOT NULL THEN
-    v_season_start := COALESCE(
-      (SELECT min(sch.game_date)::date FROM basketball_test.schedule sch
-        WHERE sch.game_year = p_game_year),
-      make_date(p_game_year - 1, 9, 1));
+    -- sub_lineups_stats holds the season from its first regular-season game.
+    v_season_start := basketball_test.season_start_date(p_game_year);
     v_season_end   := make_date(p_game_year, 7, 1);
   ELSE
     v_season_start := NULL;
@@ -141,6 +139,11 @@ BEGIN
     AND p_start_date IS NOT NULL
     AND p_end_date IS NOT NULL
     AND p_start_date <= v_season_start
+    -- ...and holds no pre-season game, which the season table leaves out.
+    AND NOT EXISTS (SELECT 1 FROM basketball_test.schedule sch
+                     WHERE sch.game_year = p_game_year
+                       AND sch.game_date >= p_start_date
+                       AND sch.game_date < v_season_start)
     AND p_end_date >= v_season_end;
 
   -- Parse CSVs
@@ -514,6 +517,10 @@ BEGIN
              SUM(lf.total_fg3_made)     AS total_fg3_made,
              SUM(ROUND(lf.minutes * 60, 5)) AS total_seconds
       FROM basketball_test.lineup_four_factors_by_game lf
+      -- The season: games from its start (season_starts), as sub_lineups_stats.
+      JOIN basketball_test.schedule sc ON sc.game_id = lf.game_id
+      JOIN basketball_test.season_starts ss
+        ON ss.game_year = sc.game_year AND sc.game_date >= ss.start_date
       WHERE (p_game_year IS NULL OR lf.game_year = p_game_year)
         AND (p_team_ids IS NULL OR lf.team_id = ANY(p_team_ids))
         AND (COALESCE(p_num_starters_off_min, p_num_starters_off) IS NULL OR lf.num_starters >= COALESCE(p_num_starters_off_min, p_num_starters_off))

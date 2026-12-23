@@ -32,11 +32,21 @@ BEGIN
          FROM basketball_test.schedule s
          WHERE game_ids IS NULL OR s.game_id = ANY(game_ids)
        ),
-       sched AS (
+       season_games AS (
          SELECT DISTINCT s.game_id,
+            s.game_date,
             s.game_year
            FROM basketball_test.schedule s
            JOIN affected_years ay ON ay.game_year = s.game_year
+        ), sched AS (
+         -- The season starts at its first regular-season game: the pre-season
+         -- Winner Cup is left out of events and floor time (season_starts).
+         -- Pairings and roster names stay on every game of the season, as in
+         -- every dated reader (player_four_factors_by_game pairs the season).
+         SELECT sg.game_id, sg.game_year
+           FROM season_games sg
+           JOIN basketball_test.season_starts ss
+             ON ss.game_year = sg.game_year AND sg.game_date >= ss.start_date
         ), base0 AS (
          -- Pairings are kept per season: a lineup that recurs in a later season must
          -- not give a player rows in the earlier one (players 1640 and 2035, 2025-26).
@@ -46,7 +56,7 @@ BEGIN
             ls.game_year,
             COALESCE(ll.is_on_verdict, 0::numeric)::integer AS is_on_key
            FROM basketball_test.lineups_lookup ll
-           JOIN sched ls ON ls.game_id = ll.game_id
+           JOIN season_games ls ON ls.game_id = ll.game_id
         ), clean_stats AS (
          SELECT d.id,
             d.game_id,
@@ -232,7 +242,7 @@ BEGIN
             ) AS lastname,
             max(trim(regexp_replace(fr.team_name, '\s+', ' ', 'g'))) AS team_name
            FROM basketball_test.full_rosters fr
-           JOIN sched s ON s.game_id = fr.game_id
+           JOIN season_games s ON s.game_id = fr.game_id
           GROUP BY fr.player_id, fr.team_id, s.game_year
         ), final_names AS (
          SELECT fr.player_id,

@@ -86,6 +86,7 @@ BEGIN
     SELECT 'starters_hi'::text AS preset_variant, r.*
     FROM basketball_test.get_team_ratings_dynamic(
       ay.game_year,
+      p_start_date := basketball_test.season_start_date(ay.game_year),
       p_num_starters_off_min := 3,
       p_num_starters_off_max := 5
     ) r
@@ -95,6 +96,7 @@ BEGIN
     SELECT 'starters_lo'::text AS preset_variant, r.*
     FROM basketball_test.get_team_ratings_dynamic(
       ay.game_year,
+      p_start_date := basketball_test.season_start_date(ay.game_year),
       p_num_starters_off_min := 0,
       p_num_starters_off_max := 2
     ) r
@@ -104,6 +106,7 @@ BEGIN
     SELECT 'clutch'::text AS preset_variant, r.*
     FROM basketball_test.get_team_ratings_dynamic(
       ay.game_year,
+      p_start_date := basketball_test.season_start_date(ay.game_year),
       p_max_margin := 5,
       p_max_time_remaining := 300
     ) r
@@ -113,6 +116,7 @@ BEGIN
     SELECT 'last10'::text AS preset_variant, r.*
     FROM basketball_test.get_team_ratings_dynamic(
       ay.game_year,
+      p_start_date := basketball_test.season_start_date(ay.game_year),
       p_last_n_games := 10
     ) r
 
@@ -121,6 +125,7 @@ BEGIN
     SELECT 'top4'::text AS preset_variant, r.*
     FROM basketball_test.get_team_ratings_dynamic(
       ay.game_year,
+      p_start_date := basketball_test.season_start_date(ay.game_year),
       p_opp_rank_side := 'top',
       p_opp_rank_n := 4,
       p_opp_rank_metric := 'net'
@@ -131,6 +136,7 @@ BEGIN
     SELECT 'bottom4'::text AS preset_variant, r.*
     FROM basketball_test.get_team_ratings_dynamic(
       ay.game_year,
+      p_start_date := basketball_test.season_start_date(ay.game_year),
       p_opp_rank_side := 'bottom',
       p_opp_rank_n := 4,
       p_opp_rank_metric := 'net'

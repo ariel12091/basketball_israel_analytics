@@ -22,8 +22,13 @@ BEGIN
            -- (2026-12-22). Per-game counts add up: a free-throw trip and a
            -- possession belong to one game, and minutes are rounded once,
            -- from the season's seconds.
+           -- The season starts at its first regular-season game: the
+           -- pre-season Winner Cup is left out (season_starts).
            SELECT f.*
              FROM basketball_test.player_traditional_by_game f
+             JOIN basketball_test.schedule s ON s.game_id = f.game_id
+             JOIN basketball_test.season_starts ss
+               ON ss.game_year = s.game_year AND s.game_date >= ss.start_date
             WHERE p_game_years IS NULL OR f.game_year = ANY (p_game_years)
           ), box_totals AS (
            SELECT f.game_year,
