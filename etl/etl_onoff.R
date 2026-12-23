@@ -869,7 +869,7 @@ clean_actions <- function(pbp) {
         parameters_made == "made" & type == "freeThrow", 1L,
         dplyr::coalesce(parameters_points, NA_integer_)
       ),
-      team_score = dplyr::if_else(parameters_made == "made", parameters_points, NA_integer_),
+      team_score = dplyr::if_else(parameters_made %in% "made", dplyr::coalesce(parameters_points, 0L), 0L),
       id = as.integer(id),
       parent_action_id = dplyr::if_else(parent_action_id == 0L, id, parent_action_id),
       team_id = as.integer(team_id),
