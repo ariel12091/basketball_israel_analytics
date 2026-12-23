@@ -72,18 +72,27 @@ export default function TableLegend({
   );
 }
 
-/** A miniature shot cell: 2P% | 3P% over the shot-mix bar. */
+/** A miniature shot cell with its parts labelled (user 2026-12-24): sample
+ * numbers captioned 2P% and 3P%, over the shot-mix bar marked 2s and 3s. */
 function ShotKey() {
   const t = text.legend;
   return (
-    <span className="tl-item tl-shot">
-      <span className="tl-acc">
-        {t.two} <span aria-hidden="true">|</span> {t.three}
-      </span>
-      <span className="tl-bar">
-        <i className="tl-2pt" aria-hidden="true" />
-        <i className="tl-3pt" aria-hidden="true" />
-        <span className="tl-bar-label">{t.mix}</span>
+    <span
+      className="tl-item tl-shot"
+      role="img"
+      aria-label={`${t.two} | ${t.three} over the ${t.mix}: ${t.twos} and ${t.threes}`}
+    >
+      <span className="tl-shot-grid" aria-hidden="true">
+        <span className="tl-cap">{t.two}</span>
+        <span />
+        <span className="tl-cap">{t.three}</span>
+        <span className="tl-val">{t.twoExample}</span>
+        <span className="tl-sep">|</span>
+        <span className="tl-val">{t.threeExample}</span>
+        <span className="tl-bar">
+          <i className="tl-2pt">{t.twos}</i>
+          <i className="tl-3pt">{t.threes}</i>
+        </span>
       </span>
     </span>
   );
@@ -109,7 +118,9 @@ export function TableTags({
             key={`${k}${luck ?? ""}`}
             label={luck == null ? text.tags[k].label : luckTag(luck)}
             ariaLabel={
-              luck == null ? undefined : `${luckTag(luck)}: ${text.tags[k].label}`
+              luck == null
+                ? undefined
+                : `${luckTag(luck)}: ${text.tags[k].label}`
             }
             className="onoff-luck-tag tl-tag"
           >
