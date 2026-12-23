@@ -533,6 +533,7 @@ export default function OnOffClient({
               summary={
                 layout.intro.onoff[view as keyof typeof layout.intro.onoff]
               }
+              shots={viewKey.shots}
             />
             <TableLegend
               shots={viewKey.shots}

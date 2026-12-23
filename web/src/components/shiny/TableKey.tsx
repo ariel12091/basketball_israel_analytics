@@ -40,18 +40,7 @@ export default function TableLegend({
           <span>{t.better}</span>
         </span>
       </span>
-      {shots && (
-        <span className="tl-item tl-shot">
-          <span className="tl-acc">
-            {t.two} <span aria-hidden="true">|</span> {t.three}
-          </span>
-          <span className="tl-bar">
-            <i className="tl-2pt" aria-hidden="true" />
-            <i className="tl-3pt" aria-hidden="true" />
-            <span className="tl-bar-label">{t.mix}</span>
-          </span>
-        </span>
-      )}
+      {shots && <ShotKey />}
       {rank && (
         // A miniature of the cells' rank bar: the whole league from the 0th
         // to the 100th percentile, with the on- and off-court dots on it.
@@ -80,6 +69,25 @@ export default function TableLegend({
         </span>
       )}
     </div>
+  );
+}
+
+/** A miniature shot cell: 2P% | 3P% over the shot-mix bar. In the legend
+ * from 768 px; on phones it moves into the "?" explainer, so the colour
+ * key fits on the row of tags (user 2026-12-23). */
+function ShotKey() {
+  const t = text.legend;
+  return (
+    <span className="tl-item tl-shot">
+      <span className="tl-acc">
+        {t.two} <span aria-hidden="true">|</span> {t.three}
+      </span>
+      <span className="tl-bar">
+        <i className="tl-2pt" aria-hidden="true" />
+        <i className="tl-3pt" aria-hidden="true" />
+        <span className="tl-bar-label">{t.mix}</span>
+      </span>
+    </span>
   );
 }
 
@@ -122,10 +130,13 @@ export function TableTags({
 export function ViewIntro({
   blocks,
   summary,
+  shots = false,
 }: {
   blocks: Block[];
   /** The short question (user 2026-10-28: nobody reads the long one). */
   summary?: string;
+  /** The table has shot cells: phones show their key here. */
+  shots?: boolean;
 }) {
   const { openGlossary } = useFrame();
   const [open, setOpen] = useState(false);
@@ -165,6 +176,11 @@ export function ViewIntro({
                 </li>
               ))}
             </ul>
+            {shots && (
+              <div className="view-intro-shot-key">
+                <ShotKey />
+              </div>
+            )}
             {example && (
               <div className="view-intro-example">
                 <div className="view-intro-example-text">
