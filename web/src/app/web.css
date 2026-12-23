@@ -2731,19 +2731,3 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
   :is(#onoff_dt, #euro_dt) table.dataTable tbody td[data-column="Team"] { width: 1%; padding-left: 4px !important; padding-right: 16px !important; }
   :is(#onoff_dt, #euro_dt) table.dataTable tbody td[data-column="Team"]::after { right: 2px; }
 }
-
-/* The key above the table as one line of plain text (user 2026-12-23, from
-   the mock-up): "worse [scale] better", the row tags, then 2P% | 3P% and the
-   shot-mix bar, no boxes or pills; it wraps when it does not fit. */
-.table-top { align-items: center; column-gap: 12px; }
-.table-top .table-legend { display: contents; }
-.table-top .table-legend > .tl-item { order: 0; color: var(--ibpl-text-dim); font-size: 11px; }
-.table-top .tl-tags { order: 1; gap: 10px; align-items: center; }
-.table-top .table-legend > .tl-shot, .table-top .table-legend > .tl-rank { order: 2; }
-.table-top .table-legend > .tl-item:not(.tl-rank) { flex-direction: row; align-items: center; gap: 4px; }
-.table-top .tl-item .tl-ends:not(.tl-pct) { display: contents; }
-.table-top .tl-item .tl-ends:not(.tl-pct) > span:first-child { order: -1; }
-.table-top .tl-scale i { width: 10px; height: 8px; }
-.table-top .tl-shot .tl-acc { color: var(--ibpl-text-dim); font-weight: 400; }
-.table-top .tl-shot .tl-bar { width: 52px; height: 12px; }
-body .table-top .tl-tag.onoff-luck-tag.ibpl-more { color: var(--ibpl-text-dim); font-size: 11px; font-weight: 400; line-height: 1.15; text-decoration-color: var(--ibpl-border); }
