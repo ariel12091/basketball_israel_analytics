@@ -104,10 +104,11 @@ spill (12 MB and 37 MB); the third would need a stored `season|team|player`
 key too (not measured), and the lineup table would need the seven layup, dunk
 and corner-3 counts and an events marker. Too much table for the gain while
 the ETL's `work_mem` covers it. Computing OFF as team total minus ON would
-drop the last aggregate but changes the number (D44). Found on the way, not
-fixed: the refresh sums points with a bare `sum(team_score)`, so a side with
-possessions but no points gets NULL PPP instead of 0.0 and drops out of the
-rank population (player 1184, team 12, Def ON, 2026-27).
+drop the last aggregate but changes the number (D44). Found on the way: the
+refresh summed points with a bare `sum(team_score)`, so a side with
+possessions but no points got NULL PPP instead of 0.0 and dropped out of the
+rank population (player 1184, team 12, Def ON, 2026-27); fixed at the source
+on 2026-12-23, see rule 12.
 `fetch_lineups_four_factors` lost its mask on 2026-12-22, once two estimates
 were fixed: its schedule step ranked the season's games and joined the ranks
 back to the schedule on (game, team) (rule 2), so the planner expected one
@@ -154,6 +155,28 @@ Overview workflow before heavy diagnostics (`gh workflow run
 supabase-overview.yml`) and say what will run first. A backfill updates only the
 rows whose value changes (`IS DISTINCT FROM`); updating every row of a big table
 leaves it 2-3x its size (CLAUDE.md, PostgreSQL pitfalls).
+
+Dry runs stay small too: prove output on one season per rolled-back
+transaction, at the default `work_mem`. On 2026-12-23 one transaction that ran
+every downstream refresh for every season twice, with `work_mem` 256 MB, held
+the 0.9 GB server for 15 minutes until both poolers refused connections and
+Postgres restarted (`scripts/apply_team_score_zero.R` now runs one season).
+
+### 12. A count is 0, never NULL
+
+NULL means unknown. A stored count that is NULL for "nothing happened" turns
+every `sum()` over a group with nothing but such rows into NULL, so a rate built
+on it disappears instead of being 0, and the row drops out of rank
+populations. Each reader then has to remember `COALESCE`, and the ones that
+forget are wrong only on small groups, where nobody looks. Store 0 at the
+source and make the column `NOT NULL`. The Israeli play table stored
+`team_score` NULL on every play that did not score (85% of rows) while
+EuroLeague's `points` is `NOT NULL`; about 110 uses coalesced it and 13 bare
+sums did not, leaving NULL points on 50,441 lineup-games, 432,667 player
+Four Factors rows and 12 On/Off players out of the ranks. Fixed at the source
+on 2026-12-23 (`scripts/apply_team_score_zero.R`): 0 and `NOT NULL`. Keep NULL
+for what is really unknown, such as the 2025 State Cup games with no
+play-by-play.
 
 ## Open items found by these rules (2026-12-22)
 

@@ -71,7 +71,7 @@ SELECT quarter,
             pws.game_id,
             pws.end_game_seconds_remaining,
             pws.pct_ft,
-            pws.team_score,
+            COALESCE(pws.team_score, 0) AS team_score,
             pws.final_end_poss,
             pws.segment_id,
             pws.final_end_id,
@@ -107,7 +107,7 @@ SELECT quarter,
             pws.game_id,
             pws.end_game_seconds_remaining,
             pws.pct_ft,
-            pws.team_score,
+            COALESCE(pws.team_score, 0) AS team_score,
             pws.final_end_poss,
             pws.segment_id,
             pws.final_end_id,
@@ -262,6 +262,11 @@ WHERE d.game_id = oa.game_id
 
 -- Populate credit attribution. See refresh_ft_credit_fields_for_games.
 SELECT basketball_test.refresh_ft_credit_fields_for_games(NULL::int4[]);
+
+-- A play that scored nothing scored 0 points: a count is never NULL.
+ALTER TABLE basketball_test.df_pts_poss_lineups_longer_mv
+  ALTER COLUMN team_score SET DEFAULT 0,
+  ALTER COLUMN team_score SET NOT NULL;
 
 -- Table indexes:
 CREATE INDEX dfppl_game_id_idx ON basketball_test.df_pts_poss_lineups_longer_mv USING btree (game_id);

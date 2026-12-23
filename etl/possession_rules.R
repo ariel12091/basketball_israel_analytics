@@ -31,7 +31,7 @@ compute_possessions <- function(actions_tbl) {
     ) |>
     mutate(
       pct_ft = round(parameters_free_throw_number / NULLIF(.effective_ft_awarded, 0), 2),
-      team_score = case_when(parameters_made == "made" ~ parameters_points, TRUE ~ NULL)
+      team_score = case_when(parameters_made == "made" ~ parameters_points, TRUE ~ 0L)
     ) |>
     mutate(q_bucket = as.integer(quarter)) %>%
     group_by(game_id) |>
