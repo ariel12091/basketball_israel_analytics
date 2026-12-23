@@ -140,7 +140,7 @@ test("Compare ignores an old side after the date filters change", async ({
   await intercept(page, async (route) => {
     const p = new URL(route.request().url()).searchParams;
     if (p.get("kind") === "refs") return answer(route, []);
-    if (p.get("start") === "2025-09-01" && p.get("home_away") === "away")
+    if (p.get("start") === "2025-10-12" && p.get("home_away") === "away")
       await old;
     return answer(route, [
       row(p.get("start") === "2025-11-01" ? "Current team" : "Old team", 5),
@@ -474,7 +474,7 @@ test("Players self comparison uses separate date windows", async ({
   ).toHaveCount(2);
   await expect(page.locator(".ibpl-pvp-badge").first()).toHaveText("+10.0");
   expect(requests.some((p) => p.get("start") === "2025-11-01")).toBe(true);
-  expect(requests.some((p) => p.get("start") === "2025-09-01")).toBe(true);
+  expect(requests.some((p) => p.get("start") === "2025-10-12")).toBe(true);
   if (info.project.name === "phone")
     await page
       .getByRole("button", { name: "Show filters", exact: true })
@@ -485,7 +485,8 @@ test("Players self comparison uses separate date windows", async ({
     .getByRole("textbox", { name: "Date range start", exact: true });
   await expect(dates).toHaveCount(2);
   await expect(dates.nth(0)).toHaveValue("2025-11-01");
-  await expect(dates.nth(1)).toHaveValue("2025-09-01");
+  // Side B opens on the season start (first regular-season game).
+  await expect(dates.nth(1)).toHaveValue("2025-10-12");
 });
 
 test("Team player drilldown changes rates, marks missing sides and clears on context edits", async ({
