@@ -73,14 +73,14 @@ export default function TableLegend({
 }
 
 /** A miniature shot cell with its parts labelled (user 2026-12-24): sample
- * numbers captioned 2P% and 3P%, over the shot-mix bar marked 2s and 3s. */
+ * numbers captioned 2P% and 3P%, over the bar marked "shot mix". */
 function ShotKey() {
   const t = text.legend;
   return (
     <span
       className="tl-item tl-shot"
       role="img"
-      aria-label={`${t.two} | ${t.three} over the ${t.mix}: ${t.twos} and ${t.threes}`}
+      aria-label={`${t.two} | ${t.three} over the ${t.mix}`}
     >
       <span className="tl-shot-grid" aria-hidden="true">
         <span className="tl-cap">{t.two}</span>
@@ -90,8 +90,9 @@ function ShotKey() {
         <span className="tl-sep">|</span>
         <span className="tl-val">{t.threeExample}</span>
         <span className="tl-bar">
-          <i className="tl-2pt">{t.twos}</i>
-          <i className="tl-3pt">{t.threes}</i>
+          <i className="tl-2pt" />
+          <i className="tl-3pt" />
+          <span className="tl-bar-label">{t.mix}</span>
         </span>
       </span>
     </span>
