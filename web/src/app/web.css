@@ -2732,14 +2732,6 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
   :is(#onoff_dt, #euro_dt) table.dataTable tbody td[data-column="Team"]::after { right: 2px; }
 }
 
-/* The shot-mix key as a labelled miniature cell (user 2026-12-24), set apart
-   from the colour scale by a hairline. */
-.tl-shot-grid { display: inline-grid; grid-template-columns: auto auto auto; column-gap: 3px; row-gap: 1px; align-items: end; font-size: 10px; line-height: 1.1; }
-.tl-shot-grid .tl-cap { color: var(--ibpl-text-muted); font-size: 8px; text-align: center; letter-spacing: .02em; }
-.tl-shot-grid .tl-val { color: var(--ibpl-text-body); font-weight: 600; text-align: center; }
-.tl-shot-grid .tl-sep { color: var(--ibpl-text-muted); }
-.tl-shot-grid .tl-bar { grid-column: 1 / 4; width: auto; height: 14px; font-size: 8.5px; font-weight: 700; color: #f3eee6; text-shadow: 0 0 3px rgba(0, 0, 0, .8); }
-.tl-shot-grid .tl-bar i { display: flex; align-items: center; justify-content: center; font-style: normal; }
-.tl-shot-grid .tl-2pt { flex: 58; }
-.tl-shot-grid .tl-3pt { flex: 42; background: rgba(232, 164, 53, .75); }
+/* The shot-mix key set apart from the colour scale by a hairline (user
+   2026-12-24). */
 .table-legend .tl-shot { margin-left: 6px; padding-left: 14px; border-left: 1px solid var(--ibpl-border); border-radius: 0; }
