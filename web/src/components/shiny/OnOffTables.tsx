@@ -40,12 +40,21 @@ export function TagWhy({
 }: {
   league: League;
   kind: TagKind;
-  luck?: number;
+  /** A number: that side's note. "both": the Unlucky and Lucky notes, so
+   * the legend's two luck tags open the same explanation (user 2026-12-24). */
+  luck?: number | "both";
 }) {
   const t = tagText(league, kind);
   return (
     <div className="onoff-tip-why">
-      {luck != null && <p>{luckNote(luck)}</p>}
+      {luck === "both" ? (
+        <>
+          <p>{luckNote(-1)}</p>
+          <p>{luckNote(1)}</p>
+        </>
+      ) : (
+        luck != null && <p>{luckNote(luck)}</p>
+      )}
       <p>{t.text}</p>
       {t.example && <p className="onoff-tip-example">{t.example}</p>}
     </div>
