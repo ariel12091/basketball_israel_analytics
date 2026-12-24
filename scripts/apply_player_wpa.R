@@ -281,7 +281,7 @@ tryCatch({
   for (lg in names(games)) {
     t0 <- Sys.time(); after <- win_rows(lg, games[[lg]], SCH); b <- before[[lg]]
     if (nrow(after) != nrow(b)) stop(lg, ": row count ", nrow(b), " -> ", nrow(after))
-    keys <- setdiff(names(b), "home_win_probability")
+    keys <- setdiff(names(b), c("home_win_probability", if (expect_change) "fit_id"))
     same <- vapply(keys, function(k) identical(b[[k]], after[[k]]), logical(1))
     if (!all(same)) stop(lg, ": columns differ: ", paste(keys[!same], collapse = ", "))
     d <- max(abs(b$home_win_probability - after$home_win_probability))
