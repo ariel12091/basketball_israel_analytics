@@ -32,10 +32,18 @@ games_of <- function(lg) {
   g
 }
 # Every game's rows, one statement per league.
-win_rows <- function(lg, games) q(
+# WPA_SCHEMA: check a candidate set of the functions, built in another schema,
+# against the live ones (scripts/apply_win_prob_steal.R builds it in wp_dry, so
+# a long dry run locks nothing live). Gate 1 then compares the live rows with
+# the candidate's, and gate 11 every checked game's credits.
+# WPA_EXPECT_CHANGE=1: the candidate is meant to move the numbers (a new fit):
+# gates 1 and 11 report the difference instead of failing; gate 5 is skipped.
+SCH <- Sys.getenv("WPA_SCHEMA", "basketball_test")
+expect_change <- identical(Sys.getenv("WPA_EXPECT_CHANGE", ""), "1")
+win_rows <- function(lg, games, sch = "basketball_test") q(sprintf(
   "SELECT g AS game_id, w.* FROM unnest($2::int4[]) g
-     CROSS JOIN LATERAL basketball_test.game_win_probability($1::text, g) w
-    ORDER BY g, w.possession_no", list(lg, paste0("{", paste(games, collapse = ","), "}")))
+     CROSS JOIN LATERAL %s.game_win_probability($1::text, g) w
+    ORDER BY g, w.possession_no", sch), list(lg, paste0("{", paste(games, collapse = ","), "}")))
 
 # Gates 2-7 (player_wpa_plays), per league, on the current season's games
 # (WPA_SCOPE=full: every season).
@@ -62,7 +70,7 @@ win_rows <- function(lg, games) q(
 # the blocked shot's shooter is the player the provider's own "shot blocked" row
 # (AG) names next to the block, at least 99% of the time.
 full_scope <- identical(Sys.getenv("WPA_SCOPE", ""), "full")
-plays_of <- function(lg, g) q("SELECT * FROM basketball_test.player_wpa_plays($1::text, $2::int4)", list(lg, g))
+plays_of <- function(lg, g, sch = SCH) q(sprintf("SELECT * FROM %s.player_wpa_plays($1::text, $2::int4)", sch), list(lg, g))
 season_games <- function(lg) {
   if (lg == "il") q(sprintf("SELECT f.game_id, f.team_id AS home_id, f.has_won AS home_won FROM basketball_test.final_schedule_mv f
                              WHERE f.is_home %s ORDER BY f.game_id",
@@ -80,8 +88,8 @@ walk_at_possessions <- function(lg, g, cr, home_id) {
                     LEFT JOIN (SELECT * FROM euroleague.wpa_actions_v WHERE game_id = $1) w ON w.id = r.source_event_order
                    WHERE r.game_id = $1 AND r.type_lineup = 'offense' AND r.final_end_poss
                    ORDER BY r.source_event_order, r.team_id", list(g))
-  w <- q("SELECT possession_no, period, home_win_probability AS p FROM basketball_test.game_win_probability($1, $2)
-           WHERE NOT is_final AND seconds_left > 0 ORDER BY possession_no", list(lg, g))
+  w <- q(paste0("SELECT possession_no, period, home_win_probability AS p FROM ", SCH, ".game_win_probability($1, $2)
+           WHERE NOT is_final AND seconds_left > 0 ORDER BY possession_no"), list(lg, g))
   h <- cr[cr$team_id == home_id, ]
   # Walk order: by parent (or own id), then id. A possession can end on an
   # action with no credit of its own (an assist, a turnover after an offensive
@@ -141,8 +149,14 @@ special_fts <- function(lg, g) {
 check_games <- function(lg, gs, label) {
   stray <- 0; ft_n <- 0; ft_neg <- 0
   bad_sum <- 0; bad_pair <- 0; agree <- list(); t0 <- Sys.time(); ast <- c(assists = 0, made = 0, bad = 0)
+  n11 <- 0; d11 <- 0
   for (i in seq_len(nrow(gs))) {
     g <- gs$game_id[i]; cr <- plays_of(lg, g); if (!nrow(cr)) next
+    if (SCH != "basketball_test") {   # gate 11: the candidate's credits against the live ones
+      lv <- plays_of(lg, g, "basketball_test"); k <- setdiff(names(lv), "wpa")
+      d <- if (nrow(lv) != nrow(cr) || !identical(lv[k], cr[k])) Inf else max(c(0, abs(lv$wpa - cr$wpa)))
+      n11 <- n11 + (d > 1e-12); d11 <- max(d11, if (is.finite(d)) d else 0)
+    }
     target <- ifelse(c(TRUE, FALSE), as.numeric(gs$home_won[i]), 1 - as.numeric(gs$home_won[i])) - 0.5
     tot <- c(sum(cr$wpa[cr$team_id == gs$home_id[i]]), sum(cr$wpa[cr$team_id != gs$home_id[i]]))
     if (any(abs(tot - target) > 1e-9)) { bad_sum <- bad_sum + 1
@@ -163,7 +177,8 @@ check_games <- function(lg, gs, label) {
 ",
               lg, ast[["assists"]], ast[["made"]], 100 * ast[["assists"]] / max(1, ast[["made"]]), ast[["bad"]]))
   cat(sprintf("gate 10 %-4s: %d credits to a player not on that team, %d made special-foul free throws, %d cost the shooter\n", lg, stray, ft_n, ft_neg))
-  list(stray = stray, ft_n = ft_n, ft_neg = ft_neg, bad_sum = bad_sum, bad_pair = bad_pair, off_share = mean(off), games = gs, ast = ast)
+  if (SCH != "basketball_test") cat(sprintf("gate 11 %-4s: %d of %d games' credits differ from the live ones (largest wpa difference %.2e where rows match)\n", lg, n11, nrow(gs), d11))
+  list(n11 = n11, stray = stray, ft_n = ft_n, ft_neg = ft_neg, bad_sum = bad_sum, bad_pair = bad_pair, off_share = mean(off), games = gs, ast = ast)
 }
 wpa_gates <- function(leagues = strsplit(Sys.getenv("WPA_LEAGUES", "il,euro"), ",")[[1]]) {
   for (lg in leagues) {
@@ -187,6 +202,7 @@ wpa_gates <- function(leagues = strsplit(Sys.getenv("WPA_LEAGUES", "il,euro"), "
     }
     r <- check_games(lg, gs, "gates 2-4")
     if (r$bad_pair) stop(lg, ": a play's two sides do not cancel")
+    if (!expect_change && r$n11 > 0) stop(lg, ": ", r$n11, " games' credits differ from the live functions")
     if (r$off_share > 0.05) stop(lg, ": the walk disagrees with game_win_probability() at over 5% of possession starts")
     # Zero-sum misses are allowed only where the play-by-play misses the official score.
     if (r$bad_sum > 14) stop(lg, ": ", r$bad_sum, " games do not sum to their result")
@@ -206,8 +222,8 @@ wpa_gates <- function(leagues = strsplit(Sys.getenv("WPA_LEAGUES", "il,euro"), "
     slow <- if (lg == "il") gs$game_id[which.max(n)] else gs$game_id[1]
     # Server time (EXPLAIN ANALYZE), not the round trip from this machine.
     exec_ms <- function(sql) { e <- q(sql)[[1]]; as.numeric(sub(".*Execution Time: ([0-9.]+) ms.*", "\\1", e[grepl("Execution Time", e)])) }
-    tm <- median(vapply(1:3, function(i) exec_ms(sprintf("EXPLAIN ANALYZE SELECT * FROM basketball_test.player_wpa('%s', %d)", lg, as.integer(slow))), numeric(1))) / 1000
-    base <- median(vapply(1:3, function(i) exec_ms(sprintf("EXPLAIN ANALYZE SELECT * FROM basketball_test.game_win_probability('%s', %d)", lg, as.integer(slow))), numeric(1))) / 1000
+    tm <- median(vapply(1:3, function(i) exec_ms(sprintf("EXPLAIN ANALYZE SELECT * FROM %s.player_wpa('%s', %d)", SCH, lg, as.integer(slow))), numeric(1))) / 1000
+    base <- median(vapply(1:3, function(i) exec_ms(sprintf("EXPLAIN ANALYZE SELECT * FROM %s.game_win_probability('%s', %d)", SCH, lg, as.integer(slow))), numeric(1))) / 1000
     cat(sprintf("gate 7 %-4s: game %d player_wpa %.0f ms, game_win_probability %.0f ms\n", lg, slow, 1000 * tm, 1000 * base))
     # The states query is the floor both share (EuroLeague ~450 ms): budget what WPA adds.
     # 350 ms since the assist split (2026-12-11: EuroLeague game 782 added 276 ms
@@ -215,6 +231,7 @@ wpa_gates <- function(leagues = strsplit(Sys.getenv("WPA_LEAGUES", "il,euro"), "
     if (tm - base > 0.35) stop(lg, ": player_wpa adds ", round(1000 * (tm - base)), " ms over game_win_probability")
   }
   # Gate 5: the spike's game 466
+  if (expect_change) { cat("gate 5 skipped: the candidate changes the numbers\n"); return(invisible()) }
   cr <- plays_of("il", 466L)
   pl <- cr[!is.na(cr$player_id) & !grepl("^opponent ", cr$kind), ]
   # The spike left assists with the scorer: give each passer's third back.
@@ -262,12 +279,14 @@ tryCatch({
 
   # Gate 1: game_win_probability() unchanged
   for (lg in names(games)) {
-    t0 <- Sys.time(); after <- win_rows(lg, games[[lg]]); b <- before[[lg]]
+    t0 <- Sys.time(); after <- win_rows(lg, games[[lg]], SCH); b <- before[[lg]]
     if (nrow(after) != nrow(b)) stop(lg, ": row count ", nrow(b), " -> ", nrow(after))
     keys <- setdiff(names(b), "home_win_probability")
     same <- vapply(keys, function(k) identical(b[[k]], after[[k]]), logical(1))
     if (!all(same)) stop(lg, ": columns differ: ", paste(keys[!same], collapse = ", "))
     d <- max(abs(b$home_win_probability - after$home_win_probability))
+    if (expect_change) { cat(sprintf("gate 1 %-4s: largest probability change %.4f, mean %.4f (expected)\n", lg, d,
+                                     mean(abs(b$home_win_probability - after$home_win_probability)))); next }
     if (d > 1e-12) stop(lg, ": probabilities differ by ", d)
     cat(sprintf("gate 1 %-4s ok: %d rows identical (largest probability difference %.1e), %.0fs\n", lg, nrow(b), d, secs(t0)))
   }

@@ -13,6 +13,9 @@
 # ball term, so tip-off reads 50% and the chance moves with the game only. Only
 # sigma, c and b are fitted. Pre-game strength did help out of sample (log loss
 # 0.438 vs 0.469 on a full season) but its opening odds looked arbitrary.
+# Steal (2026-12-24, user): a possession that starts right after a stolen
+# turnover (win_prob_states.after_steal) adds steal_value x ball to the margin;
+# steal_value is fitted with sigma, c and b, one value for both leagues.
 #
 # Usage (from the repo root):
 #   Rscript scripts/fit_win_probability.R           read-only, prints the fit
@@ -43,7 +46,7 @@ ps <- rbindlist(lapply(names(league_label), function(lg) {
        else as.data.table(dbGetQuery(con, "SELECT * FROM basketball_test.win_prob_states($1, NULL)", params = list(lg)))
   s[is_final == FALSE, .(season = trimws(paste(league_label[[lg]], season)), game_id, euro = lg == "euro", quarter = period,
                          t = as.numeric(seconds_left), m = as.numeric(home_score - away_score),
-                         s = ifelse(possession_no == 1L, 0, ifelse(home_has_ball, 1, -1)), neutral, home_won,
+                         s = ifelse(possession_no == 1L, 0, ifelse(home_has_ball, 1, -1)), stl = after_steal, neutral, home_won,
                          cnH = as.numeric(home_prior_net), cpH = as.numeric(home_prior_poss),
                          cnA = as.numeric(away_prior_net), cpA = as.numeric(away_prior_poss),
                          rated = pmin(home_prior_games, away_prior_games) >= RATING_MIN_GAMES)]
@@ -52,15 +55,15 @@ ps <- rbindlist(lapply(names(league_label), function(lg) {
 wp <- function(p, d) {
   dr <- ifelse(d$rated, 100 * (d$cnH / (d$cpH + p[["K"]]) - d$cnA / (d$cpA + p[["K"]])), 0)
   mu <- ifelse(d$neutral, 0, ifelse(d$euro, p[["he"]], p[["h"]])) + p[["k"]] * dr
-  z <- (d$m + p[["b"]] * d$s + mu * d$t / 2400) / (p[["sigma"]] * sqrt((d$t + p[["c"]]) / 2400))
+  z <- (d$m + p[["b"]] * d$s + p[["sv"]] * d$s * d$stl + mu * d$t / 2400) / (p[["sigma"]] * sqrt((d$t + p[["c"]]) / 2400))
   pmin(pmax(pnorm(z), 1e-6), 1 - 1e-6)
 }
 fit <- function(d) {
-  start <- c(sigma = 16, c = 30, b = 0.5)
+  start <- c(sigma = 16, c = 30, b = 0.5, sv = 0.2)
   full <- function(par) c(par, h = 0, k = 0, he = 0, K = RATING_SHRINK_POSS)
   f <- function(par) { q <- wp(full(par), d); -sum(ifelse(d$home_won, log(q), log(1 - q))) }
-  o <- optim(start, f, method = "L-BFGS-B", lower = c(5, 1, -3), upper = c(40, 600, 3),
-             control = list(parscale = c(10, 30, 0.5)))
+  o <- optim(start, f, method = "L-BFGS-B", lower = c(5, 1, -3, -3), upper = c(40, 600, 3, 3),
+             control = list(parscale = c(10, 30, 0.5, 0.5)))
   if (o$convergence != 0) stop("fit did not converge: ", o$message)
   full(o$par)
 }
@@ -95,10 +98,14 @@ if (write_fit) {
   dbExecute(con, "UPDATE basketball_test.win_prob_model SET active = FALSE WHERE active")
   id <- dbGetQuery(con, "
     INSERT INTO basketball_test.win_prob_model (fitted_on, seasons, games, possession_states, sigma, c_seconds,
-      home_advantage, home_advantage_euro, rating_weight, rating_shrink_poss, rating_min_games, ball_value, checks, active)
-    VALUES (current_date, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, TRUE) RETURNING fit_id",
+      home_advantage, home_advantage_euro, rating_weight, rating_shrink_poss, rating_min_games, ball_value, steal_value, checks, active)
+    VALUES (current_date, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, TRUE) RETURNING fit_id",
     params = list(paste(by_season$season, collapse = ", "), games, nrow(ps), p[["sigma"]], p[["c"]], p[["h"]], p[["he"]],
-                  p[["k"]], p[["K"]], RATING_MIN_GAMES, p[["b"]], paste(out, collapse = "\n")))$fit_id
+                  p[["k"]], p[["K"]], RATING_MIN_GAMES, p[["b"]], p[["sv"]], paste(out, collapse = "\n")))$fit_id
   dbCommit(con)
   cat("\nStored as the active fit, fit_id", id, "\n")
 }
+
+# FIT_OUT=<file.rds>: save the fit on every season (to test it before --write).
+if (nzchar(Sys.getenv("FIT_OUT"))) saveRDS(list(p = p, checks = out, seasons = paste(by_season$season, collapse = ", "),
+                                               games = games, states = nrow(ps)), Sys.getenv("FIT_OUT"))
