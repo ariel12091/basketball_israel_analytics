@@ -39,6 +39,9 @@ con <- if (!nzchar(from_dump)) dbConnect(RPostgres::Postgres(), host = Sys.geten
   dbname = Sys.getenv("PG_DB"), user = Sys.getenv("PG_USER"), password = Sys.getenv("PG_PASS"),
   sslmode = Sys.getenv("PG_SSLMODE", "require"), connect_timeout = 15L, bigint = "numeric")
 if (!is.null(con)) on.exit(dbDisconnect(con))
+# Every EuroLeague state takes ~4 minutes to read since the steal flag (2026-12-24),
+# over the ETL role's 2-minute limit.
+if (!is.null(con)) dbExecute(con, "SET statement_timeout = '1200s'")
 
 league_label <- c(il = "IL", euro = "")
 ps <- rbindlist(lapply(names(league_label), function(lg) {
