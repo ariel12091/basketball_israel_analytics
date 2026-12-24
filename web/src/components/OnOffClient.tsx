@@ -7,11 +7,7 @@
 // the stat filters, and renders the table.
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { League, Row } from "@/rules/gameLogs";
-import {
-  autoBars,
-  autoShare,
-  type View,
-} from "@/rules/onoff";
+import { autoBars, autoShare, type View } from "@/rules/onoff";
 import { onoffPath } from "@/lib/tabQuery";
 import {
   onoffAutoBase,
@@ -60,6 +56,7 @@ import {
   type StatFilter,
 } from "./shiny/TabKit";
 import { LoadingOutline } from "./shiny/Loading";
+import { usePhone } from "./shiny/useShinyBody";
 
 type Payload = {
   rows: Row[];
@@ -346,6 +343,39 @@ export default function OnOffClient({
   const start = query.start || dflt.start,
     end = query.end || dflt.end;
 
+  // Phones keep the possession minimums in the Filters sheet, so the table
+  // starts near the top (user 2026-12-23); wider screens show them inline.
+  const phone = usePhone();
+  const steppers = (
+    <>
+      <PossStepper
+        id={euro ? "euro_min_all_poss" : "min_all_poss"}
+        label={tt("Min Poss / side", "min_poss_side")}
+        name="Min Poss / side"
+        min={0}
+        max={2000}
+        step={10}
+        value={minAll}
+        onChange={(v) => {
+          if (!auto.isOwn("all", v)) setAutoOn(false);
+          set({ min_all: String(v) });
+        }}
+      />
+      <PossStepper
+        id={euro ? "euro_min_on_poss" : "min_on_poss"}
+        label={tt("Min ON Poss", "min_on_poss")}
+        name="Min ON Poss"
+        min={0}
+        max={3000}
+        step={10}
+        value={minOn}
+        onChange={(v) => {
+          if (!auto.isOwn("on", v)) setAutoOn(false);
+          set({ min_on: String(v) });
+        }}
+      />
+    </>
+  );
   const statFilters = (
     <StatFilters
       p={p}
@@ -373,6 +403,15 @@ export default function OnOffClient({
     />
   );
   const drawerSections: DrawerSection[] = [
+    ...(phone
+      ? [
+          {
+            id: "minimums",
+            title: "Possession minimums",
+            body: <div className="drawer-steppers">{steppers}</div>,
+          },
+        ]
+      : []),
     {
       id: "dates",
       // Team picker, then dates (user 2026-11-16).
@@ -462,8 +501,8 @@ export default function OnOffClient({
         onClearAll: reset,
         footer: (
           <span className="help-block">
-            If rows disappear, reduce the possession minimums above the table or
-            widen the date range.
+            If rows disappear, reduce the possession minimums or widen the date
+            range.
           </span>
         ),
       }}
@@ -508,48 +547,28 @@ export default function OnOffClient({
               </>
             }
             controls={
-              <>
-                <PossStepper
-                  id={euro ? "euro_min_all_poss" : "min_all_poss"}
-                  label={tt("Min Poss / side", "min_poss_side")}
-                  name="Min Poss / side"
-                  min={0}
-                  max={2000}
-                  step={10}
-                  value={minAll}
-                  onChange={(v) => {
-                    if (!auto.isOwn("all", v)) setAutoOn(false);
-                    set({ min_all: String(v) });
-                  }}
-                />
-                <PossStepper
-                  id={euro ? "euro_min_on_poss" : "min_on_poss"}
-                  label={tt("Min ON Poss", "min_on_poss")}
-                  name="Min ON Poss"
-                  min={0}
-                  max={3000}
-                  step={10}
-                  value={minOn}
-                  onChange={(v) => {
-                    if (!auto.isOwn("on", v)) setAutoOn(false);
-                    set({ min_on: String(v) });
-                  }}
-                />
-                {view === "four_factors" && (
-                  <button
-                    type="button"
-                    className="chips-ranges-toggle js-ranges-toggle"
-                    aria-pressed={rangesOn}
-                    title="Adds three things to every Four Factors cell: where the player ranks across the league, his on-court and off-court rate, and the estimated points that gap is worth."
-                    onClick={() => setRangesOn((o) => !o)}
-                  >
-                    <i className="bi bi-bar-chart-line" aria-hidden="true"></i>{" "}
-                    <span className="js-ranges-toggle-label">
-                      {rangesOn ? "Hide on/off detail" : "Show on/off detail"}
-                    </span>
-                  </button>
-                )}
-              </>
+              (!phone || view === "four_factors") && (
+                <>
+                  {!phone && steppers}
+                  {view === "four_factors" && (
+                    <button
+                      type="button"
+                      className="chips-ranges-toggle js-ranges-toggle"
+                      aria-pressed={rangesOn}
+                      title="Adds three things to every Four Factors cell: where the player ranks across the league, his on-court and off-court rate, and the estimated points that gap is worth."
+                      onClick={() => setRangesOn((o) => !o)}
+                    >
+                      <i
+                        className="bi bi-bar-chart-line"
+                        aria-hidden="true"
+                      ></i>{" "}
+                      <span className="js-ranges-toggle-label">
+                        {rangesOn ? "Hide on/off detail" : "Show on/off detail"}
+                      </span>
+                    </button>
+                  )}
+                </>
+              )
             }
           />
           <div className="table-top">
@@ -593,21 +612,20 @@ export default function OnOffClient({
                   </tbody>
                 </table>
               </div>
+            ) : !data || (psFilters.length > 0 && !ps.data) ? (
+              <LoadingOutline label="Loading On/Off…" />
             ) : (
-              !data || (psFilters.length > 0 && !ps.data) ? (
-                <LoadingOutline label="Loading On/Off…" />
-              ) : (
-                <OnOffTable
-                  key={`${draw}-${dataView}`}
-                  league={league}
-                  season={query.season}
-                  view={dataView}
-                  rows={rows}
-                  showImpact={defaults.showImpact}
-                  showRanges={rangesOn}
-                  exportRef={exporter}
-                />
-              )
+              <OnOffTable
+                key={`${draw}-${dataView}`}
+                league={league}
+                season={query.season}
+                view={dataView}
+                rows={rows}
+                showImpact={defaults.showImpact}
+                showRanges={rangesOn}
+                exportRef={exporter}
+                phone={phone}
+              />
             )}
           </OutputArea>
           {(frag.after[view] as Block[]).length > 0 && (

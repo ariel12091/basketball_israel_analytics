@@ -18,6 +18,13 @@ function subscribe(cb: () => void) {
   return () => list.forEach((q) => q.removeEventListener("change", cb));
 }
 
+/** True at phone width (layoutClasses PHONE); the server renders phone first. */
+export function usePhone() {
+  return (
+    useSyncExternalStore(subscribe, snapshot, () => PHONE_FIRST)[0] === "1"
+  );
+}
+
 const FILTERS_KEY = "ibpl_filters_collapsed";
 const filterListeners = new Set<() => void>();
 // Storage can be blocked (private window); the toggle still works for the page.

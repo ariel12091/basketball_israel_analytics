@@ -109,7 +109,9 @@ export function TableTags({
             key={`${k}${luck ?? ""}`}
             label={luck == null ? text.tags[k].label : luckTag(luck)}
             ariaLabel={
-              luck == null ? undefined : `${luckTag(luck)}: ${text.tags[k].label}`
+              luck == null
+                ? undefined
+                : `${luckTag(luck)}: ${text.tags[k].label}`
             }
             className="onoff-luck-tag tl-tag"
           >
