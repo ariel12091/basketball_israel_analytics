@@ -115,7 +115,11 @@ export function TableTags({
             }
             className="onoff-luck-tag tl-tag"
           >
-            <TagWhy league={league} kind={k} luck={luck} />
+            <TagWhy
+              league={league}
+              kind={k}
+              luck={luck == null ? undefined : "both"}
+            />
           </MoreInfo>
         )),
       )}
