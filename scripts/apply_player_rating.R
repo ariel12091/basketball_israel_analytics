@@ -34,8 +34,12 @@ int_array <- function(v) paste0("{", paste(v, collapse = ","), "}")
 
 # The SQL this applies, in order.
 SQL_FILES <- c(
-  "sql/functions/player_rating_plays.sql"
+  "sql/functions/player_rating_plays.sql",
+  "sql/functions/player_rating_credits.sql",
+  "sql/functions/compute_player_stats_actions_by_game.sql",
+  "sql/functions/compute_player_traditional_by_game.sql"
 )
+RATING_COLS <- c("pf", "fd", "blka", "used_poss", "val_raw", "lev_raw", "lev_abs_w", "val_abs")
 
 season_games <- function(lg) {
   sch <- if (lg == "il") "basketball_test.final_schedule_mv" else "euroleague.final_schedule"
@@ -101,6 +105,54 @@ if ("il" %in% leagues) {
   }
   gate("matches_study il", worst < 1e-9, sprintf("games %s: largest per-player difference %.1e",
                                                  paste(FIXED$il$study, collapse = ","), worst))
+}
+
+# ---- Task 2: Israeli per-game counts --------------------------------------
+if ("il" %in% leagues) {
+  sums <- function(d, by) {
+    if (!nrow(d)) return(setNames(data.frame(integer(), integer(), matrix(numeric(), 0, length(RATING_COLS))),
+                                  c("team_id", "player_id", RATING_COLS)))
+    a <- aggregate(d[RATING_COLS], d[by], function(v) sum(as.numeric(v)))
+    names(a)[seq_along(by)] <- c("team_id", "player_id"); a
+  }
+  cmp <- function(a, b) {   # largest difference per column between two keyed tables
+    m <- merge(a, b, by = c("team_id", "player_id"), all = TRUE, suffixes = c(".a", ".b"))
+    m[is.na(m)] <- 0
+    d <- sapply(RATING_COLS, function(k) max(abs(m[[paste0(k, ".a")]] - m[[paste0(k, ".b")]]), 0))
+    if (max(d) >= 1e-9) {
+      k <- names(which.max(d)); i <- which.max(abs(m[[paste0(k, ".a")]] - m[[paste0(k, ".b")]]))
+      cat(sprintf("     differs: %s team %s player %s: %s vs %s\n", k, m$team_id[i], m$player_id[i],
+                  m[[paste0(k, ".a")]][i], m[[paste0(k, ".b")]][i]))
+    }
+    max(d)
+  }
+  window <- function(d) (d$pre_abs_margin <= 5 | d$is_overtime) & (d$regulation_seconds_remaining <= 300 | d$is_overtime)
+  tg <- 0; tc <- 0; lost <- 0; parts_off <- 0
+  gs <- unique(c(season_games("il"), FIXED$il$study, FIXED$il$ot))
+  for (g in gs) {
+    ga <- int_array(g)
+    full <- q("SELECT * FROM basketball_test.compute_player_traditional_by_game($1::int4[], FALSE)", list(ga))
+    clu <- q("SELECT * FROM basketball_test.compute_player_traditional_by_game($1::int4[], TRUE)", list(ga))
+    act <- q("SELECT * FROM basketball_test.compute_player_stats_actions_by_game($1::int4[])", list(ga))
+    act <- act[!is.na(act$action_player_id) & act$action_player_id > 0, ]   # 0 = team actions, not in the per-game table
+    tg <- max(tg, cmp(sums(full, c("team_id", "player_id")), sums(act, c("team_id", "action_player_id"))))
+    tc <- max(tc, cmp(sums(clu, c("team_id", "player_id")), sums(act[window(act), ], c("team_id", "action_player_id"))))
+    walk <- q("SELECT coalesce(sum(val), 0) AS v FROM basketball_test.player_rating_plays('il', $1::int4)", list(g))$v
+    lost <- max(lost, abs(sum(full$val_raw) - walk), abs(sum(act$val_raw) - walk))
+    n <- q("SELECT count(DISTINCT id) FILTER (WHERE type = 'foul') AS pf,
+                   count(DISTINCT id) FILTER (WHERE type = 'foul-drawn') AS fd,
+                   count(DISTINCT id) FILTER (WHERE type = 'shot' AND parameters_made = 'blocked') AS blka
+              FROM basketball_test.df_pts_poss_lineups_longer_mv WHERE game_id = $1::int4 AND player_id > 0", list(g))
+    parts_off <- parts_off + abs(sum(full$pf) - n$pf) + abs(sum(full$fd) - n$fd) + abs(sum(full$blka) - n$blka)
+  }
+  gate("twin_game il", tg < 1e-9, sprintf("%d games: largest per-player difference, per-game vs action rows %.1e", length(gs), tg))
+  gate("twin_clutch il", tc < 1e-9, sprintf("%d games: largest difference inside the standard window %.1e", length(gs), tc))
+  gate("credit_kept il", lost < 1e-9, sprintf("largest per-game difference from the walk's total %.1e", lost))
+  gate("pir_parts_complete il", parts_off == 0, sprintf("%d fouls / fouls drawn / blocked shots not counted once", parts_off))
+  # no_walk_game: a scheduled game with no play-by-play (2025 State Cup) computes without error.
+  nw <- tryCatch(q("SELECT * FROM basketball_test.compute_player_traditional_by_game('{737922}'::int4[], FALSE)"), error = function(e) e)
+  gate("no_walk_game il", !inherits(nw, "error") && all(c(0, nw$val_raw) == 0),
+       if (inherits(nw, "error")) conditionMessage(nw) else sprintf("%d rows", nrow(nw)))
 }
 
 if (length(failed)) { x("ROLLBACK"); stop("FAILED: ", paste(failed, collapse = ", ")) }

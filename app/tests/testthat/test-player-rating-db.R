@@ -56,3 +56,23 @@ for (lg in c("il", "euro")) {
     }
   })
 }
+
+# The per-game table equals its action rows for every rating count, and keeps
+# every credit of the walk (Israeli; EuroLeague below once migrated).
+RATING_COLS <- c("pf", "fd", "blka", "used_poss", "val_raw", "lev_raw", "lev_abs_w", "val_abs")
+test_that("player_traditional_by_game equals its action rows and keeps every credit (il)", {
+  for (g in rating_games("il")) {
+    t <- q(sprintf("SELECT team_id, player_id, %s FROM basketball_test.player_traditional_by_game WHERE game_id = $1",
+                   paste(sprintf("sum(%s)::float8 AS %s", RATING_COLS, RATING_COLS), collapse = ", ")) |>
+             sub(pattern = "WHERE game_id = \\$1", replacement = "WHERE game_id = $1 GROUP BY team_id, player_id"), list(g))
+    a <- q(sprintf("SELECT team_id, action_player_id AS player_id, %s FROM basketball_test.player_stats_actions_by_game
+                    WHERE game_id = $1 AND action_player_id > 0 GROUP BY team_id, action_player_id",
+                   paste(sprintf("sum(%s)::float8 AS %s", RATING_COLS, RATING_COLS), collapse = ", ")), list(g))
+    m <- merge(t, a, by = c("team_id", "player_id"), all = TRUE, suffixes = c(".t", ".a"))
+    m[is.na(m)] <- 0
+    for (k in RATING_COLS)
+      expect_lt(max(abs(m[[paste0(k, ".t")]] - m[[paste0(k, ".a")]])), 1e-9, label = sprintf("game %s %s", g, k))
+    walk <- q("SELECT coalesce(sum(val), 0) AS v FROM basketball_test.player_rating_plays('il', $1::int4)", list(g))$v
+    expect_lt(abs(sum(t$val_raw) - walk), 1e-9, label = sprintf("game %s credit kept", g))
+  }
+})

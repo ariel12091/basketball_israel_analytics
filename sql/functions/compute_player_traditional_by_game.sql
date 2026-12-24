@@ -1,3 +1,8 @@
+-- The return type gained the player-rating columns (pf ... val_abs) on
+-- 2026-12-25, so both overloads are dropped before they are re-created.
+DROP FUNCTION IF EXISTS basketball_test.compute_player_traditional_by_game(int4[]);
+DROP FUNCTION IF EXISTS basketball_test.compute_player_traditional_by_game(int4[], boolean);
+
 CREATE OR REPLACE FUNCTION basketball_test.compute_player_traditional_by_game(
   p_game_ids int4[],
   p_standard_clutch boolean
@@ -29,7 +34,15 @@ RETURNS TABLE (
   player_ts_poss_count int4,
   team_ts_poss_count int4,
   team_tov int4,
-  team_poss int4
+  team_poss int4,
+  pf int4,
+  fd int4,
+  blka int4,
+  used_poss int4,
+  val_raw double precision,
+  lev_raw double precision,
+  lev_abs_w double precision,
+  val_abs double precision
 )
 LANGUAGE sql
 STABLE
@@ -73,6 +86,17 @@ actions_base AS (
        AND (d.end_game_seconds_remaining <= 300 OR d.quarter > 4)
      )
 ),
+-- the first free throw of each personal or unsportsmanlike trip, over the whole
+-- game (a clutch window keeps a trip's possession only if its first free throw is
+-- inside it, as the action table does)
+trip_first AS (
+  SELECT d.game_id, d.team_id, d.parent_action_id, min(d.id) AS first_id
+  FROM basketball_test.df_pts_poss_lineups_longer_mv d
+  JOIN source_games sg ON sg.game_id = d.game_id AND sg.team_id = d.team_id
+  WHERE d.type = 'freeThrow' AND d.type_lineup = 'offense'
+    AND (d.parent_foul_type = 'personal' OR d.parent_foul_type LIKE 'unsportsmanlike%')
+  GROUP BY d.game_id, d.team_id, d.parent_action_id
+),
 actor_game AS (
   SELECT
     d.game_year, d.game_id, d.team_id, d.player_id,
@@ -97,8 +121,15 @@ actor_game AS (
      + COUNT(DISTINCT CASE
          WHEN d.type = 'freeThrow' AND d.type_lineup = 'offense'
           AND d.parent_foul_type = 'personal'
-         THEN d.parent_action_id END))::int4 AS player_ts_poss_count
+         THEN d.parent_action_id END))::int4 AS player_ts_poss_count,
+    SUM(CASE WHEN d.type = 'foul' AND d.type_lineup = 'defense' THEN 1 ELSE 0 END)::int4 AS pf,
+    SUM(CASE WHEN d.type = 'foul-drawn' AND d.type_lineup = 'offense' THEN 1 ELSE 0 END)::int4 AS fd,
+    SUM(CASE WHEN d.type = 'shot' AND d.parameters_made = 'blocked' AND d.type_lineup = 'offense' THEN 1 ELSE 0 END)::int4 AS blka,
+    SUM(CASE WHEN d.type_lineup = 'offense' AND d.type IN ('shot', 'turnover') THEN 1
+             WHEN tf.first_id IS NOT NULL THEN 1 ELSE 0 END)::int4 AS used_poss
   FROM actions_base d
+  LEFT JOIN trip_first tf
+    ON tf.game_id = d.game_id AND tf.team_id = d.team_id AND tf.first_id = d.id
   WHERE d.player_id IS NOT NULL AND d.player_id > 0
   GROUP BY d.game_year, d.game_id, d.team_id, d.player_id
 ),
@@ -192,6 +223,17 @@ team_usage AS (
   LEFT JOIN team_possession_totals tp
     ON tp.game_year = d.game_year AND tp.game_id = d.game_id AND tp.team_id = d.team_id
   GROUP BY d.game_year, d.game_id, d.team_id
+),
+-- the rating credits on actions this call keeps (the clutch window cuts them)
+rating AS (
+  SELECT cr.game_id, cr.team_id, cr.player_id,
+         SUM(cr.val_raw) AS val_raw, SUM(cr.lev_raw) AS lev_raw,
+         SUM(cr.lev_abs_w) AS lev_abs_w, SUM(cr.val_abs) AS val_abs
+  FROM basketball_test.player_rating_credits(p_game_ids) cr
+  WHERE EXISTS (SELECT 1 FROM actions_base d
+                 WHERE d.game_id = cr.game_id AND d.team_id = cr.team_id
+                   AND d.id = cr.action_id AND d.player_id = cr.player_id)
+  GROUP BY cr.game_id, cr.team_id, cr.player_id
 )
 SELECT
   COALESCE(a.game_year, e.game_year)::int4,
@@ -220,7 +262,15 @@ SELECT
   COALESCE(a.player_ts_poss_count, 0)::int4,
   COALESCE(t.team_ts_poss_count, 0)::int4,
   COALESCE(t.team_tov, 0)::int4,
-  COALESCE(t.team_poss, 0)::int4
+  COALESCE(t.team_poss, 0)::int4,
+  COALESCE(a.pf, 0)::int4,
+  COALESCE(a.fd, 0)::int4,
+  COALESCE(a.blka, 0)::int4,
+  COALESCE(a.used_poss, 0)::int4,
+  COALESCE(rt.val_raw, 0)::double precision,
+  COALESCE(rt.lev_raw, 0)::double precision,
+  COALESCE(rt.lev_abs_w, 0)::double precision,
+  COALESCE(rt.val_abs, 0)::double precision
 FROM actor_game a
 FULL JOIN player_exposure e
   ON e.game_year = a.game_year AND e.game_id = a.game_id
@@ -229,6 +279,10 @@ LEFT JOIN team_usage t
   ON t.game_year = COALESCE(a.game_year, e.game_year)
  AND t.game_id = COALESCE(a.game_id, e.game_id)
  AND t.team_id = COALESCE(a.team_id, e.team_id)
+LEFT JOIN rating rt
+  ON rt.game_id = COALESCE(a.game_id, e.game_id)
+ AND rt.team_id = COALESCE(a.team_id, e.team_id)
+ AND rt.player_id = COALESCE(a.player_id, e.player_id)
 LEFT JOIN roster_season r
   ON r.game_year = COALESCE(a.game_year, e.game_year)
  AND r.team_id = COALESCE(a.team_id, e.team_id)
@@ -269,7 +323,15 @@ RETURNS TABLE (
   player_ts_poss_count int4,
   team_ts_poss_count int4,
   team_tov int4,
-  team_poss int4
+  team_poss int4,
+  pf int4,
+  fd int4,
+  blka int4,
+  used_poss int4,
+  val_raw double precision,
+  lev_raw double precision,
+  lev_abs_w double precision,
+  val_abs double precision
 )
 LANGUAGE sql
 STABLE
