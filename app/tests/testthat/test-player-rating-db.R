@@ -58,7 +58,7 @@ for (lg in c("il", "euro")) {
 }
 
 # The per-game table equals its action rows for every rating count, and keeps
-# every credit of the walk (Israeli; EuroLeague below once migrated).
+# every credit of the walk (Israeli here, EuroLeague below).
 RATING_COLS <- c("pf", "fd", "blka", "used_poss", "val_raw", "lev_raw", "lev_abs_w", "val_abs")
 test_that("player_traditional_by_game equals its action rows and keeps every credit (il)", {
   for (g in rating_games("il")) {
@@ -76,3 +76,84 @@ test_that("player_traditional_by_game equals its action rows and keeps every cre
     expect_lt(abs(sum(t$val_raw) - walk), 1e-9, label = sprintf("game %s credit kept", g))
   }
 })
+
+# EuroLeague: the per-game table equals the action view's rating counts, and
+# keeps every credit of the walk (euroleague/sql/074_player_rating.sql).
+test_that("euroleague player_traditional_by_game equals its action rows and keeps every credit", {
+  sums <- paste(sprintf("sum(%s)::float8 AS %s", RATING_COLS, RATING_COLS), collapse = ", ")
+  for (g in rating_games("euro")) {
+    t <- q(sprintf("SELECT team_id, player_id, %s FROM euroleague.player_traditional_by_game
+                    WHERE game_id = $1 GROUP BY team_id, player_id", sums), list(g))
+    a <- q(sprintf("SELECT team_id, action_player_id AS player_id, %s FROM euroleague.player_stats_action_context
+                    WHERE game_id = $1 AND action_player_id IS NOT NULL GROUP BY team_id, action_player_id", sums), list(g))
+    expect_gt(nrow(t), 0, label = sprintf("game %s rows", g))
+    m <- merge(t, a, by = c("team_id", "player_id"), all = TRUE, suffixes = c(".t", ".a"))
+    m[is.na(m)] <- 0
+    for (k in RATING_COLS)
+      expect_lt(max(abs(m[[paste0(k, ".t")]] - m[[paste0(k, ".a")]])), 1e-9, label = sprintf("game %s %s", g, k))
+    walk <- q("SELECT coalesce(sum(val), 0) AS v FROM basketball_test.player_rating_plays('euro', $1::int4)", list(g))$v
+    expect_lt(abs(sum(t$val_raw) - walk), 1e-9, label = sprintf("game %s credit kept", g))
+  }
+})
+
+# The standard clutch window gives the same ratings on both paths: the stored
+# standard-window table and the custom window at the same bounds (5 points,
+# 300 seconds) read from the action rows. A refit or a refresh that reaches one
+# and not the other breaks this (review of 2026-12-25).
+RC <- c("pir", "value", "lev_value")
+path_gap <- function(a, b) {
+  m <- merge(a[c("team_id", "player_id", RC)], b[c("team_id", "player_id", RC)], by = c("team_id", "player_id"))
+  list(n = nrow(m), only = nrow(a) + nrow(b) - 2 * nrow(m),
+       gap = max(vapply(RC, function(k) max(abs(as.numeric(m[[paste0(k, ".x")]]) - as.numeric(m[[paste0(k, ".y")]])), 0), 0)))
+}
+IL_TYPES <- "$1::int4,$2::date,$3::date,$4::text,$5::text,$6::text,$7::text,$8::text,$9::text,$10::int4,$11::text,$12::int4,$13::text,$14::int4,$15::bool,$16::int4,$17::int4,$18::int4"
+for (gy in db_test_seasons()) {
+  test_that(sprintf("standard and custom clutch paths agree, and ratings are centred (il %d)", gy), {
+    start <- q("SELECT basketball_test.season_start_date($1::int4)::text AS d", list(gy))$d
+    args <- list(gy, start, sprintf("%d-07-01", gy), NA, NA, NA, "all", "all", "all", NA, "net", 5L, "all", 300L, FALSE, NA, NA, NA)
+    std <- q(sprintf("SELECT * FROM basketball_test.get_player_traditional_from_games(%s)", IL_TYPES), args)
+    cus <- q(sprintf("SELECT * FROM basketball_test.get_player_traditional_custom_clutch(%s)", IL_TYPES), args)
+    g <- path_gap(std, cus)
+    expect_gt(g$n, 0)
+    expect_equal(g$only, 0)
+    expect_lt(g$gap, 1e-9)
+    # Centring holds over every player on the floor (the constants' population).
+    cen <- function(tb, mm, mt) q(sprintf("
+      SELECT abs(sum(rf.value)) / sum(abs(rf.value)) AS v, abs(sum(rf.lev_value)) / sum(abs(rf.lev_value)) AS l
+      FROM (SELECT t.team_id, t.player_id, sum(t.val_raw) AS v, sum(t.lev_raw) AS l,
+                   sum(t.used_poss)::int4 AS u, sum(t.poss_on_floor)::int4 AS p
+              FROM basketball_test.%s t
+              JOIN basketball_test.schedule s ON s.game_id = t.game_id
+              JOIN basketball_test.season_starts ss ON ss.game_year = s.game_year AND s.game_date >= ss.start_date
+             WHERE s.game_year = $1 GROUP BY 1, 2) x
+      CROSS JOIN basketball_test.player_rating_constants($1::int4, $2::int4, 'all', $3::int4) c
+      CROSS JOIN LATERAL basketball_test.player_rating_finish(x.v, x.l, x.u, x.p, c.k_val, c.k_lev, c.n, c.u) rf", tb),
+      list(gy, mm, mt))
+    expect_lt(max(unlist(cen("player_traditional_by_game", NA, NA))), 1e-9)
+    expect_lt(max(unlist(cen("default_clutch_player_totals_by_game", 5L, 300L))), 1e-9)
+  })
+}
+EL_BASE <- "$1::text,$2::int4,NULL::date,NULL::date,NULL::text,NULL::text,NULL::text,'all','all',NULL::text,NULL::int4,NULL::text"
+for (gy in db_test_euro_seasons()) for (comp in c("E", "U")) {
+  test_that(sprintf("standard and custom clutch paths agree, and ratings are centred (euro %s %d)", comp, gy), {
+    std <- q(sprintf("SELECT * FROM euroleague.get_player_traditional_standard_clutch(%s,NULL::int4,NULL::int4,NULL::int4)", EL_BASE),
+             list(comp, gy))
+    cus <- q(sprintf("SELECT * FROM euroleague.get_player_traditional_custom_clutch(%s,5,'all',300,FALSE,NULL::int4,NULL::int4,NULL::int4)",
+                     EL_BASE), list(comp, gy))
+    skip_if(nrow(std) == 0, sprintf("no %s %d games loaded", comp, gy))
+    g <- path_gap(std, cus)
+    expect_gt(g$n, 0)
+    expect_lt(g$gap, 1e-9)
+    cen <- function(tb, poss, mm, mt) q(sprintf("
+      SELECT abs(sum(rf.value)) / sum(abs(rf.value)) AS v, abs(sum(rf.lev_value)) / sum(abs(rf.lev_value)) AS l
+      FROM (SELECT t.team_id, t.player_id, sum(t.val_raw) AS v, sum(t.lev_raw) AS l,
+                   sum(t.used_poss)::int4 AS u, sum(t.%s)::int4 AS p
+              FROM euroleague.%s t JOIN euroleague.schedule s ON s.game_id = t.game_id
+             WHERE s.competition = $1 AND s.season = $2 GROUP BY 1, 2) x
+      CROSS JOIN euroleague.player_rating_constants($1::text, $2::int4, $3::int4, 'all', $4::int4) c
+      CROSS JOIN LATERAL basketball_test.player_rating_finish(x.v, x.l, x.u, x.p, c.k_val, c.k_lev, c.n, c.u) rf", poss, tb),
+      list(comp, gy, mm, mt))
+    expect_lt(max(unlist(cen("player_traditional_by_game", "poss_on_floor", NA, NA))), 1e-9)
+    expect_lt(max(unlist(cen("default_clutch_player_totals_by_game", "floor_possessions", 5L, 300L))), 1e-9)
+  })
+}
