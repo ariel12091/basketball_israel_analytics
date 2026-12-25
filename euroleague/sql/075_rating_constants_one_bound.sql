@@ -6,7 +6,9 @@
 -- the season tables nor the action rows were read: player_rating_constants
 -- returned no row and the custom-clutch reader, which cross joins it,
 -- returned no players. The test is now coalesced to false. Same signature,
--- CREATE OR REPLACE: grants and callers are untouched. The Israeli twin is
+-- CREATE OR REPLACE with no grant lines: the grants stay as the security
+-- re-apply set them (074's service_role grant is not repeated: euroleague gives
+-- service_role nothing). The Israeli twin is
 -- sql/functions/player_rating_constants.sql (same edit, same day); both are
 -- pinned in app/tests/testthat/test-player-rating-db.R.
 
@@ -109,5 +111,3 @@ SELECT t.val_raw / nullif(t.poss, 0),
 FROM totals t
 $function$;
 
-REVOKE ALL ON FUNCTION euroleague.player_rating_constants(text, integer, integer, text, integer, boolean, boolean) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION euroleague.player_rating_constants(text, integer, integer, text, integer, boolean, boolean) TO service_role;
