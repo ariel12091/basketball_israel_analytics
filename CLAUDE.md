@@ -399,7 +399,7 @@ style in `app.css`.
 
 **shot_zones:** persistent per-shot corner-3 flags (3PT + coords only), written at end of Phase 2 from actions_clean, backfilled from parquet (`scripts/backfill_shot_zones.R`). NOT a cold table — never truncate.
 
-**shot_late_clock:** basket.co.il's per-shot late-shot-clock flag (`parameters.lastSeconds`, every game since 2026-11-14; earlier games have no row, which means "not known"). Written in each game's load transaction (`etl/shot_late_clock.R`); created and filled for the earlier 2026-27 games by `scripts/apply_shot_late_clock.R`. Hot, NOT a cold table.
+**shot_zones.is_late_clock:** basket.co.il's per-shot late-shot-clock flag (`parameters.lastSeconds`, every game since 2026-11-14; NULL = not known). Written in each game's load transaction (`etl/shot_late_clock.R`), so shot_zones also holds two-point shots and `is_corner3` is NULL for them; readers join it for threes only. Added and filled for the earlier 2026-27 games by `scripts/apply_shot_late_clock.R`.
 
 **Restore (for MV rebuilds):**
 ```bash

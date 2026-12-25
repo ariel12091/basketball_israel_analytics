@@ -4,11 +4,9 @@
 # taken late in the shot clock) on every game since 2026-11-14; earlier games
 # do not carry it (docs/box_score_data_study_2026-11-19.md). actions_clean has
 # no column for it and is emptied after each run, so the flag is kept in
-# basketball_test.shot_late_clock (one row per shot, hot, never cold storage),
-# written inside the game's own load transaction. No flag in the feed = no row:
-# a missing row means "not known", never "not late".
-
-LATE_CLOCK_COLUMNS <- c("game_id", "id", "is_late_clock")
+# basketball_test.shot_zones.is_late_clock, next to the corner-3 flag, written
+# inside the game's own load transaction. NULL = the feed did not carry it
+# ("not known"), never "not late".
 
 late_clock_flag <- function(x) {
   if (is.logical(x)) return(x)
@@ -48,19 +46,30 @@ late_clock_rows <- function(actions) {
   out
 }
 
-# Replace these games' flags with `rows` (a re-loaded game never keeps a stale
-# flag). Returns the number of rows written.
+# Replace these games' late-clock flags with `rows`, leaving is_corner3 alone
+# (a re-loaded game never keeps a stale flag). A shot gets a shot_zones row
+# when it has either flag; one left with neither is removed. Returns the
+# number of flags written.
 write_late_clock_flags <- function(con, schema, game_ids, rows) {
   game_ids <- sort(unique(as.integer(game_ids)))
   if (!length(game_ids)) return(0L)
-  DBI::dbExecute(
-    con,
-    sprintf('DELETE FROM "%s"."shot_late_clock" WHERE game_id = ANY($1::int4[])', schema),
-    params = list(paste0("{", paste(game_ids, collapse = ","), "}"))
-  )
-  rows <- rows[rows$game_id %in% game_ids, LATE_CLOCK_COLUMNS, drop = FALSE]
+  arr <- function(x) paste0("{", paste(x, collapse = ","), "}")
+  tbl <- sprintf('"%s"."shot_zones"', schema)
+  DBI::dbExecute(con, sprintf(
+    "UPDATE %s SET is_late_clock = NULL
+     WHERE game_id = ANY($1::int4[]) AND is_late_clock IS NOT NULL", tbl),
+    params = list(arr(game_ids)))
+  rows <- rows[rows$game_id %in% game_ids, , drop = FALSE]
   if (nrow(rows)) {
-    DBI::dbAppendTable(con, DBI::Id(schema = schema, table = "shot_late_clock"), rows)
+    DBI::dbExecute(con, sprintf(
+      "INSERT INTO %s (game_id, id, is_late_clock)
+       SELECT * FROM unnest($1::int4[], $2::int4[], $3::bool[])
+       ON CONFLICT (game_id, id) DO UPDATE SET is_late_clock = EXCLUDED.is_late_clock", tbl),
+      params = list(arr(rows$game_id), arr(rows$id), arr(tolower(rows$is_late_clock))))
   }
+  DBI::dbExecute(con, sprintf(
+    "DELETE FROM %s WHERE game_id = ANY($1::int4[])
+       AND is_corner3 IS NULL AND is_late_clock IS NULL", tbl),
+    params = list(arr(game_ids)))
   nrow(rows)
 }

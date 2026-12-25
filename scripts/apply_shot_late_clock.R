@@ -1,13 +1,14 @@
-# Create basketball_test.shot_late_clock (sql/migrations/2026-12-25_shot_late_clock.sql)
-# and fill it for the 2026-27 games already loaded, from basket.co.il's archive
+# Add basketball_test.shot_zones.is_late_clock
+# (sql/migrations/2026-12-25_shot_zones_late_clock.sql) and fill it for the 2026-27 games already loaded, from basket.co.il's archive
 # (the source the ETL reads first, etl/pbp_source_fallback.R).
 #
 # Dry run by default: fetch, one transaction, the checks, then ROLLBACK. Set
-# CONFIRM_SHOT_LATE_CLOCK=1 to COMMIT. The migration grants app_readonly its
-# read access itself, so no security re-apply is needed.
+# CONFIRM_SHOT_LATE_CLOCK=1 to COMMIT. An existing table gains a column, so
+# app_readonly's read access is unchanged and no security re-apply is needed.
 #
-# Checks: the table's columns, read access and RLS; the ETL's own write
-# (etl/shot_late_clock.R) inserts, replaces and clears a game; every flagged
+# Checks: the columns; the ETL's own write (etl/shot_late_clock.R) inserts,
+# replaces and clears a game without touching a corner flag; the corner flags
+# are the same before and after the fill; every flagged
 # shot matches a shot in the database, and in each game that carries the flag
 # at least 95% of the database's shots get a row.
 
@@ -75,33 +76,45 @@ message(sprintf("writing %d shots in %d games, late %d (%.1f%%) | database shots
 invisible(dbExecute(con, "BEGIN"))
 ok <- FALSE
 tryCatch({
-  sql <- paste(readLines("sql/migrations/2026-12-25_shot_late_clock.sql", warn = FALSE), collapse = "\n")
+  corners <- function() dbGetQuery(con, "SELECT count(*) AS n, count(*) FILTER (WHERE is_corner3) AS c,
+    sum(hashtext(game_id || ':' || id || ':' || is_corner3::text)::numeric) AS h
+    FROM basketball_test.shot_zones WHERE is_corner3 IS NOT NULL")
+  before <- corners()
+  sql <- paste(readLines("sql/migrations/2026-12-25_shot_zones_late_clock.sql", warn = FALSE), collapse = "\n")
   dbExecute(con, sql, immediate = TRUE)
-  cols <- dbGetQuery(con, "SELECT column_name FROM information_schema.columns
-    WHERE table_schema = 'basketball_test' AND table_name = 'shot_late_clock'
-    ORDER BY ordinal_position")$column_name
-  stopifnot(identical(cols, LATE_CLOCK_COLUMNS))
-  acc <- dbGetQuery(con, "SELECT has_table_privilege('app_readonly', 'basketball_test.shot_late_clock', 'SELECT') AS sel,
-    (SELECT relrowsecurity FROM pg_class WHERE oid = 'basketball_test.shot_late_clock'::regclass) AS rls")
-  stopifnot(isTRUE(acc$sel), isTRUE(acc$rls))
+  cols <- dbGetQuery(con, "SELECT column_name, is_nullable FROM information_schema.columns
+    WHERE table_schema = 'basketball_test' AND table_name = 'shot_zones'
+    ORDER BY ordinal_position")
+  stopifnot(identical(cols$column_name, c("game_id", "id", "is_corner3", "is_late_clock")),
+            all(cols$is_nullable[3:4] == "YES"))
 
-  # The ETL's write, on a game id no real game uses: insert, replace, clear.
+  # The ETL's write, on a game id no real game uses: insert, replace, clear,
+  # while a corner flag on the same game stays.
+  dbExecute(con, "INSERT INTO basketball_test.shot_zones (game_id, id, is_corner3) VALUES (-470, 1, true)")
   fake <- data.frame(game_id = -470L, id = c(1L, 2L), is_late_clock = c(TRUE, FALSE))
+  fake_rows <- function() dbGetQuery(con, "SELECT id, is_corner3, is_late_clock
+    FROM basketball_test.shot_zones WHERE game_id = -470 ORDER BY id")
   stopifnot(write_late_clock_flags(con, "basketball_test", -470L, fake) == 2L)
-  stopifnot(write_late_clock_flags(con, "basketball_test", -470L, fake[1, ]) == 1L)
-  n_fake <- function() dbGetQuery(con, "SELECT count(*) AS n FROM basketball_test.shot_late_clock WHERE game_id = -470")$n
-  stopifnot(n_fake() == 1)
+  f <- fake_rows()
+  stopifnot(nrow(f) == 2, isTRUE(f$is_corner3[1]), is.na(f$is_corner3[2]),
+            identical(f$is_late_clock, c(TRUE, FALSE)))
+  stopifnot(write_late_clock_flags(con, "basketball_test", -470L, fake[2, ]) == 1L)
+  f <- fake_rows()
+  stopifnot(nrow(f) == 2, is.na(f$is_late_clock[1]), isTRUE(f$is_corner3[1]))
   write_late_clock_flags(con, "basketball_test", -470L, fake[0, ])
-  stopifnot(n_fake() == 0)
+  f <- fake_rows()
+  stopifnot(nrow(f) == 1, f$id == 1, isTRUE(f$is_corner3), is.na(f$is_late_clock))
+  dbExecute(con, "DELETE FROM basketball_test.shot_zones WHERE game_id = -470")
 
   # The fill, then its checks.
   stopifnot(min(cover) >= 0.95)
   written <- write_late_clock_flags(con, "basketball_test", flag_games, rows)
   got <- dbGetQuery(con, "SELECT count(*) AS n, count(DISTINCT game_id) AS games,
-    avg(is_late_clock::int) AS late FROM basketball_test.shot_late_clock")
+    avg(is_late_clock::int) AS late FROM basketball_test.shot_zones WHERE is_late_clock IS NOT NULL")
   stopifnot(got$n == nrow(rows), got$games == length(flag_games))
+  stopifnot(identical(corners(), before))
   message(sprintf("filled %d shots in %d games (late %.1f%%)", written, got$games, 100 * got$late))
-  message("checks passed: columns, read access + RLS, ETL write, fill")
+  message("checks passed: columns, ETL write, fill, corner flags unchanged")
   ok <- TRUE
 }, error = function(e) message("FAILED: ", conditionMessage(e)))
 

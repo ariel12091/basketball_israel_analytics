@@ -561,10 +561,10 @@ etl_full <- function(game_ids = NULL, dry_run = FALSE, force_full_sub_lineup_sta
       log_msg(sprintf("  game %d staged: schedule=%d, actions_clean=%d, subs=%d, full_rosters=%d",
                       gid, nrow(game_sched), nrow(actions_df), nrow(subs_df), nrow(roster_df)))
       # Late-shot-clock flags (etl/shot_late_clock.R): actions_clean has no
-      # column for them, so they go to the hot shot_late_clock table here.
+      # column for them, so they go to shot_zones.is_late_clock here.
       late_n <- write_late_clock_flags(pg, SCHEMA, fetchable_sched$game_id,
                                        late_clock_rows(actions_df))
-      log_msg(sprintf("  shot_late_clock staged: %d shots", late_n))
+      log_msg(sprintf("  shot_zones late-clock flags staged: %d shots", late_n))
 
       # possessions
       actions_tbl <- dplyr::tbl(pg, dbplyr::in_schema(SCHEMA, "actions_clean")) |>
