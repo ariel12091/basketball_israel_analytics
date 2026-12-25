@@ -185,3 +185,31 @@ for (gy in db_test_euro_seasons()) for (b in one_bound) {
     expect_equal(unlist(k), unlist(f), tolerance = 1e-12)
   })
 }
+
+# M6 (2026-12-25): the apply-time gates fed the formula zeros by hand. These
+# read real rows. A player-game with no possession on the floor and no credited
+# play rates 0; one with no possession but a credited play (a defensive-only
+# substitute's rebound) rates its credit plus its usage term, not 0.
+for (gy in db_test_seasons()) {
+  test_that(sprintf("real zero-possession rows rate their own credit only (il %d)", gy), {
+    z <- q("
+      SELECT t.val_raw, t.used_poss, rf.value, rf.lev_value
+      FROM basketball_test.player_traditional_by_game t
+      CROSS JOIN basketball_test.player_rating_constants($1::int4) c
+      CROSS JOIN LATERAL basketball_test.player_rating_finish(t.val_raw, t.lev_raw, t.used_poss, t.poss_on_floor,
+                                                              c.k_val, c.k_lev, c.n, c.u) rf
+      WHERE t.game_year = $1 AND t.poss_on_floor = 0", list(gy))
+    skip_if(nrow(z) == 0, sprintf("no zero-possession rows in %d", gy))
+    idle <- z$val_raw == 0 & z$used_poss == 0
+    expect_true(all(z$value[idle] == 0 & z$lev_value[idle] == 0))
+    expect_equal(z$value[!idle], z$val_raw[!idle] + 0.18 * z$used_poss[!idle], tolerance = 1e-9)
+  })
+  test_that(sprintf("a clutch window that holds no play answers without a rating (il %d)", gy), {
+    # 'leading' at a margin of at most 0 cannot happen, and the margin filter
+    # also applies in overtime: no row passes.
+    start <- q("SELECT basketball_test.season_start_date($1::int4)::text AS d", list(gy))$d
+    r <- q(sprintf("SELECT * FROM basketball_test.get_player_traditional_custom_clutch(%s)", IL_TYPES),
+           list(gy, start, sprintf("%d-07-01", gy), NA, NA, NA, "all", "all", "all", NA, "net", 0L, "leading", NA, TRUE, NA, NA, NA))
+    expect_true(all(is.na(r$value)) && all(is.na(r$lev_value)))
+  })
+}

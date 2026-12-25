@@ -24,6 +24,9 @@ con <- dbConnect(Postgres(), host = Sys.getenv("PG_HOST"), port = 5432L,
 on.exit(dbDisconnect(con))
 q <- function(sql, params = NULL) dbGetQuery(con, sql, params = params)
 x <- function(sql) invisible(dbExecute(con, sql, immediate = TRUE))
+etl_mark <- function() q("SELECT count(*) || '/' || coalesce(max(processed_at)::text, '') || '/' ||
+                                 coalesce((SELECT value FROM basketball_test.app_meta WHERE key = 'etl_full_last_success'), '') AS m
+                          FROM basketball_test.etl_processed_games")$m
 secs <- function(t0) as.numeric(difftime(Sys.time(), t0, units = "secs"))
 failed <- character()
 gate <- function(name, ok, detail = "") {
@@ -73,6 +76,10 @@ SEASON_TABLE <- "player_traditional_stats_mv"
 # The __new tables are filled by pg_temp copies of the new functions, so no
 # live function changes before the swap: the nightly ETL never meets new
 # functions on old tables.
+# A nightly ETL that loads games between the build and the swap writes them to
+# the live tables only, so the swap would lose them (review minor M12): the
+# swap locks etl_processed_games and refuses if it, or the ETL's last-success
+# stamp (a game_ids re-run moves only that), changed since the build.
 rehearse <- "--rehearse" %in% args
 cleanup <- "--cleanup" %in% args
 FN_A <- c("player_rating_plays", "player_rating_credits",
@@ -192,6 +199,13 @@ swap <- function() {
   ix <- lapply(stats::setNames(all_tables, all_tables), function(tb) idx_of(tb)$indexname)
   x("BEGIN")
   x("SET LOCAL lock_timeout = '5s'")
+  x("LOCK TABLE basketball_test.etl_processed_games IN SHARE MODE")
+  now_mark <- etl_mark()
+  if (!identical(now_mark, ETL_MARK)) {
+    x("ROLLBACK")
+    stop("an ETL run loaded games after the build began (", ETL_MARK, " -> ", now_mark,
+         "): the __new tables lack them; re-run --apply")
+  }
   for (tb in all_tables) {
     x(sprintf("ALTER TABLE basketball_test.%s RENAME TO %s__old", tb, tb))
     for (i in ix[[tb]]) x(sprintf("ALTER INDEX basketball_test.%s RENAME TO %s__old", i, i))
@@ -221,6 +235,7 @@ if (cleanup) {
 }
 if (rehearse || apply_mode) {
   if (!identical(leagues, "il")) stop("--rehearse and --apply swap the Israeli tables: set RATING_LEAGUES=il")
+  ETL_MARK <- etl_mark()
   t0 <- Sys.time()
   build_new()
   cat(sprintf("built in %.0fs\n", secs(t0)))
