@@ -495,6 +495,10 @@ BEGIN
     LEFT JOIN games_filtered gf ON gf.game_id = lt.game_id AND gf.team_id = lt.team_id
     WHERE (p_game_year IS NULL OR lt.game_year = p_game_year)
       AND (v_use_starters_fast_path OR gf.game_id IS NOT NULL)
+      -- The shortcut reads the table directly: keep it to the season, from its
+      -- start (season_starts), as the Four Factors reader and the filtered path do.
+      AND (NOT v_use_starters_fast_path OR EXISTS (SELECT 1 FROM basketball_test.season_starts ss
+                                                    WHERE ss.game_year = lt.game_year AND lt.g_date >= ss.start_date))
       AND (COALESCE(p_num_starters_off_min, p_num_starters_off) IS NULL OR lt.num_starters >= COALESCE(p_num_starters_off_min, p_num_starters_off))
       AND (COALESCE(p_num_starters_off_max, p_num_starters_off) IS NULL OR lt.num_starters <= COALESCE(p_num_starters_off_max, p_num_starters_off))
       AND (COALESCE(p_num_starters_def_min, p_num_starters_def) IS NULL OR lt.opp_starters >= COALESCE(p_num_starters_def_min, p_num_starters_def))
