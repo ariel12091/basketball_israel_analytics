@@ -27,10 +27,15 @@
 # The player ratings (docs/shared_definitions.md, "True PIR") value each play
 # with the active fit's ball_value and steal_value, so a new fit changes every
 # game's rating counts. After --write the script refreshes them: Israeli one
-# season per transaction (player_traditional_by_game, player_stats_actions_by_game,
-# then the season table), EuroLeague 20 games per transaction
-# (player_rating_actions), then its two small tables and the read views
-# (refresh_app_materialized_views(), as a load does) in one.
+# season per transaction in the ETL's Phase 4 order (player_traditional_by_game,
+# default_clutch_player_totals_by_game, player_stats_actions_by_game, then the
+# season table), EuroLeague 20 games per transaction (player_rating_actions),
+# then its two small tables and the read views (refresh_app_materialized_views(),
+# as a load does) in one. Every row of those tables is deleted and written
+# again, which leaves each about twice its size (CLAUDE.md, "A migration that
+# UPDATEs every row"), so the script ends with VACUUM (FULL, ANALYZE) on each
+# and prints the sizes. VACUUM FULL locks a table while it runs (seconds to a
+# minute each): run a refit at a quiet hour.
 # It then advances the Israeli data version; EuroLeague's moves only with a load
 # (pages there show the new ratings after the next load or the 1 h CDN expiry).
 #   WIN_PROB_STATES=<file.rds>  fit the states apply_win_probability.R saved
@@ -137,6 +142,7 @@ if (refresh_ratings) {
                     params = list(y))$game_id
     ga <- sprintf("'%s'::int4[]", arr(g)); t0 <- Sys.time()
     in_txn(sprintf("SELECT basketball_test.refresh_player_traditional_by_game_for_games(%s)", ga),
+           sprintf("SELECT basketball_test.refresh_default_clutch_player_totals_for_games(%s)", ga),
            sprintf("SELECT basketball_test.refresh_player_stats_actions_for_games(%s)", ga),
            sprintf("SELECT basketball_test.refresh_player_traditional_stats_for_games(%s)", ga))
     cat(sprintf("  Israeli %d: %d games (%.0fs)\n", y, length(g), secs(t0)))
@@ -156,6 +162,20 @@ if (refresh_ratings) {
          "SELECT euroleague.refresh_player_traditional_by_game_for_games(NULL)",
          "SELECT euroleague.refresh_app_materialized_views()")
   cat(sprintf("  EuroLeague tables and read views, as a load refreshes them (%.0fs); its data version moves with the next load\n", secs(t0)))
+  # Give back the space the rewrite left (one statement per table, outside a
+  # transaction, as VACUUM requires).
+  rewritten <- c("basketball_test.player_traditional_by_game", "basketball_test.default_clutch_player_totals_by_game",
+                 "basketball_test.player_stats_actions_by_game", "basketball_test.player_traditional_stats_mv",
+                 "euroleague.player_rating_actions", "euroleague.player_traditional_by_game",
+                 "euroleague.default_clutch_player_totals_by_game")
+  size <- function(tb) dbGetQuery(con, "SELECT pg_size_pretty(pg_total_relation_size($1::regclass)) AS s", params = list(tb))$s
+  x("SET lock_timeout = '10s'")
+  for (tb in rewritten) {
+    before <- size(tb); t0 <- Sys.time()
+    x(sprintf("VACUUM (FULL, ANALYZE) %s", tb))
+    cat(sprintf("  %s: %s -> %s (%.0fs)\n", tb, before, size(tb), secs(t0)))
+  }
+  x("RESET lock_timeout")
 }
 
 # FIT_OUT=<file.rds>: save the fit on every season (to test it before --write).
