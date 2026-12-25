@@ -12,6 +12,7 @@ import {
   PLAYER_COLUMN_VIEWS,
   PLAYER_GROUPS,
   PLAYER_LABELS,
+  PLAYER_TIPS,
   PLAYER_SOFT_HEAT,
   PLAYER_MODES,
   type Identity,
@@ -362,6 +363,9 @@ describe("player column views", () => {
     "ft_pct",
     "ts",
     "usg_pct",
+    "pir",
+    "value",
+    "lev_value",
   ];
   const SHOOTING = [
     "team_name",
@@ -402,7 +406,7 @@ describe("player column views", () => {
   });
   it("All is every column, DFL Israeli only", () => {
     const il = playerViewColumns("All", "Per Game", "il");
-    expect(il).toHaveLength(29);
+    expect(il).toHaveLength(32);
     expect(il).toContain("dfl");
     expect(playerViewColumns("All", "Per Game", "euroleague")).not.toContain(
       "dfl",
@@ -428,6 +432,63 @@ describe("player column views", () => {
     for (const v of PLAYER_COLUMN_VIEWS)
       expect(parsePlayerColumnView(playerColumnViewParam(v))).toBe(v);
   });
+  it("ratings scale like counts", () => {
+    const population = playerPopulation(
+      [
+        row({
+          gp: 2,
+          poss_on_floor: 120,
+          minutes: 60,
+          pir: 20,
+          value: 6,
+          lev_value: 4,
+        }),
+      ],
+      [],
+    );
+    for (const mode of [
+      "Per Game",
+      "Per 60 Possessions",
+      "Per 30 Minutes",
+    ] as const)
+      expect(
+        playerDisplay(population, [], { mode }).rows[0],
+        mode,
+      ).toMatchObject({ pir: 10, value: 3, lev_value: 2 });
+    expect(
+      playerDisplay(population, [], { mode: "Totals" }).rows[0],
+    ).toMatchObject({ pir: 20, value: 6, lev_value: 4 });
+  });
+  it("a TOTAL row sums the ratings", () => {
+    const rows = playerPopulation(
+      [
+        row({ pir: 12, value: 3, lev_value: 1.5 }),
+        row({
+          team_id: 2,
+          player_id: 8,
+          team_name: "B",
+          pir: 5,
+          value: -1,
+          lev_value: 0.5,
+        }),
+      ],
+      lookup,
+    );
+    expect(rows.find((r) => r.team_name === "TOTAL")).toMatchObject({
+      pir: 17,
+      value: 2,
+      lev_value: 2,
+    });
+  });
+  it("names the ratings PIR, True PIR and True PIR (weighted), each with a tooltip", () => {
+    expect([
+      PLAYER_LABELS.pir,
+      PLAYER_LABELS.value,
+      PLAYER_LABELS.lev_value,
+    ]).toEqual(["PIR", "True PIR", "True PIR (weighted)"]);
+    for (const id of ["pir", "value", "lev_value"])
+      expect(PLAYER_TIPS[id]?.length, id).toBeGreaterThan(40);
+  });
   it("soft heat covers counts, not rates", () => {
     expect(PLAYER_SOFT_HEAT.has("pts")).toBe(true);
     expect(PLAYER_SOFT_HEAT.has("ts")).toBe(false);
@@ -444,11 +505,24 @@ describe("PLAYER_GROUPS", () => {
       "Defense",
     ]);
     expect(PLAYER_GROUPS.flatMap((g) => g.stats)).toEqual([
-      "pts", "usg_pct", "ts", "efg",
-      "fg_pct", "two_pct", "tp_pct", "ft_pct", "3pa", "fta",
-      "ast", "tov",
-      "reb", "oreb", "dreb",
-      "stl", "blk", "dfl",
+      "pts",
+      "usg_pct",
+      "ts",
+      "efg",
+      "fg_pct",
+      "two_pct",
+      "tp_pct",
+      "ft_pct",
+      "3pa",
+      "fta",
+      "ast",
+      "tov",
+      "reb",
+      "oreb",
+      "dreb",
+      "stl",
+      "blk",
+      "dfl",
     ]);
     for (const g of PLAYER_GROUPS)
       for (const k of g.stats) {

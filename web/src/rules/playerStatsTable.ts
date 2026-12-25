@@ -53,6 +53,19 @@ export const PLAYER_LABELS: Record<string, string> = {
   efg: "eFG%",
   ts: "TS%",
   usg_pct: "USG%",
+  // The player rating (docs/shared_definitions.md, "Player rating"; names by
+  // the user 2026-12-25): the readers' pir, value and lev_value.
+  pir: "PIR",
+  value: "True PIR",
+  lev_value: "True PIR (weighted)",
+};
+/** Header tooltips for the columns Shiny never had. */
+export const PLAYER_TIPS: Record<string, string> = {
+  pir: "Performance Index Rating, the box-score formula: points, rebounds, assists, steals, blocks and fouls drawn, minus missed shots, turnovers, shots blocked and fouls committed",
+  value:
+    "Points added above an average player in the same possessions: each play counts by how much it changed the expected score",
+  lev_value:
+    "True PIR with each play weighted by how much the game was on the line: close and late counts more, a blowout less",
 };
 const COUNTS = [
   "pts",
@@ -72,6 +85,9 @@ const COUNTS = [
   "3pa",
   "ftm",
   "fta",
+  "pir",
+  "value",
+  "lev_value",
 ];
 /** The table's column views (design 2026-11-17): Main for leaders and
  * rotations, Shooting for the made/attempted detail, All for everything. */
@@ -90,6 +106,9 @@ const VIEW_STATS: Record<Exclude<PlayerColumnView, "All">, string[]> = {
     "ft_pct",
     "ts",
     "usg_pct",
+    "pir",
+    "value",
+    "lev_value",
   ],
   Shooting: [
     "fgm",
