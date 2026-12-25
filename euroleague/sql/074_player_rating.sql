@@ -20,17 +20,25 @@
 -- steals, blocks and defensive rebounds. The credits sit on the play itself, an
 -- assist, steal, block or foul drawn on the child row (wpa_actions_v.pid).
 --
--- New columns go at the end of each table and reader. Applied by
--- scripts/apply_player_rating.R (RATING_LEAGUES=euro), which builds the three
--- tables as <table>__new and swaps them in; the ALTERs below are no-ops there
--- and make this file complete on a fresh database. Rollback bodies:
--- 074_player_rating_before.sql.
+-- The action counts live in a side table, euroleague.player_rating_actions,
+-- which the action-context view joins (user 2026-12-25: same data as columns
+-- on the 1 GB action table, +0.08 s on a full-season custom clutch read, and no
+-- rebuild of that table). The two small per-game tables and the readers gain
+-- the columns at the end. Applied by scripts/apply_player_rating_euro.R.
+-- Rollback bodies: 074_player_rating_before.sql.
 
-ALTER TABLE euroleague.player_stats_actions_by_game
-  ADD COLUMN IF NOT EXISTS pf integer, ADD COLUMN IF NOT EXISTS fd integer,
-  ADD COLUMN IF NOT EXISTS blka integer, ADD COLUMN IF NOT EXISTS used_poss integer,
-  ADD COLUMN IF NOT EXISTS val_raw double precision, ADD COLUMN IF NOT EXISTS lev_raw double precision,
-  ADD COLUMN IF NOT EXISTS lev_abs_w double precision, ADD COLUMN IF NOT EXISTS val_abs double precision;
+-- The rating's counts per action live in a side table, one row per action
+-- with any count, keyed like the action rows; the action-context view joins it.
+CREATE TABLE IF NOT EXISTS euroleague.player_rating_actions (
+  game_id bigint NOT NULL,
+  source_event_order integer NOT NULL,
+  team_id bigint NOT NULL,
+  pf integer NOT NULL, fd integer NOT NULL, blka integer NOT NULL, used_poss integer NOT NULL,
+  val_raw double precision NOT NULL, lev_raw double precision NOT NULL,
+  lev_abs_w double precision NOT NULL, val_abs double precision NOT NULL,
+  PRIMARY KEY (game_id, source_event_order, team_id)
+);
+ALTER TABLE euroleague.player_rating_actions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE euroleague.default_clutch_player_totals_by_game
   ADD COLUMN IF NOT EXISTS pf integer, ADD COLUMN IF NOT EXISTS fd integer,
   ADD COLUMN IF NOT EXISTS blka integer, ADD COLUMN IF NOT EXISTS used_poss integer,
@@ -104,8 +112,60 @@ $function$;
 REVOKE ALL ON FUNCTION euroleague.player_rating_credits(bigint[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION euroleague.player_rating_credits(bigint[]) TO service_role;
 
+-- The rating's counts per action, for the given games: one row per action row
+-- with a count. Called at the end of refresh_player_stats_actions_for_games
+-- (it reads the action rows that function has just written) and on its own by
+-- the backfill, which must not rewrite the action table.
+CREATE OR REPLACE FUNCTION euroleague.refresh_player_rating_actions_for_games(p_game_ids bigint[])
+ RETURNS bigint
+ LANGUAGE plpgsql
+AS $function$
+DECLARE inserted_count bigint := 0;
+BEGIN
+ IF p_game_ids IS NULL OR array_length(p_game_ids, 1) IS NULL THEN RETURN 0; END IF;
+ DELETE FROM euroleague.player_rating_actions WHERE game_id=ANY(p_game_ids);
+ INSERT INTO euroleague.player_rating_actions(
+  game_id,source_event_order,team_id,pf,fd,blka,used_poss,val_raw,lev_raw,lev_abs_w,val_abs)
+ WITH trip_first AS (
+  -- the first free throw of each personal or unsportsmanlike trip
+  SELECT t.game_id, t.team_id, min(t.source_event_order) AS first_o
+  FROM euroleague.action_team_context_actions t
+  WHERE t.game_id = ANY(p_game_ids) AND t.team_id = t.event_team_id
+    AND t.play_type IN ('FTA','FTM') AND t.parent_play_type IN ('CM','CMU','CMU_DI','CMU_FL')
+  GROUP BY t.game_id, t.team_id, t.synthetic_ft_trip_id
+ ), credits AS MATERIALIZED (
+  SELECT cr.game_id, cr.team_id, cr.source_event_order,
+         sum(cr.val_raw) val_raw, sum(cr.lev_raw) lev_raw, sum(cr.lev_abs_w) lev_abs_w, sum(cr.val_abs) val_abs
+  FROM euroleague.player_rating_credits(p_game_ids) cr
+  GROUP BY cr.game_id, cr.team_id, cr.source_event_order
+ ), counted AS (
+  SELECT atc.game_id, atc.source_event_order, atc.team_id,
+   CASE WHEN own.is_own AND atc.play_type IN ('CM','OF','CMT','CMT1','CMT2','CMTI','CMU','CMU_DI','CMU_FL','CMD') THEN 1 ELSE 0 END pf,
+   CASE WHEN own.is_own AND atc.play_type = 'RV' THEN 1 ELSE 0 END fd,
+   CASE WHEN own.is_own AND atc.play_type = 'AG' THEN 1 ELSE 0 END blka,
+   CASE WHEN own.is_own THEN coalesce(atc.fga,0) + coalesce(atc.turnovers,0)
+                             + CASE WHEN tf.first_o IS NOT NULL THEN 1 ELSE 0 END ELSE 0 END used_poss,
+   coalesce(c.val_raw,0) val_raw, coalesce(c.lev_raw,0) lev_raw, coalesce(c.lev_abs_w,0) lev_abs_w, coalesce(c.val_abs,0) val_abs
+  FROM euroleague.action_team_context_actions atc
+  CROSS JOIN LATERAL (SELECT atc.action_player_id IS NOT NULL AND atc.team_id = atc.event_team_id AS is_own) own
+  LEFT JOIN trip_first tf
+    ON own.is_own AND tf.game_id = atc.game_id AND tf.team_id = atc.team_id AND tf.first_o = atc.source_event_order
+  LEFT JOIN credits c
+    ON c.game_id = atc.game_id AND c.team_id = atc.team_id AND c.source_event_order = atc.source_event_order
+  WHERE atc.game_id = ANY(p_game_ids)
+ )
+ SELECT * FROM counted
+ WHERE pf + fd + blka + used_poss > 0 OR val_abs > 0 OR val_raw <> 0;
+ GET DIAGNOSTICS inserted_count = ROW_COUNT;
+ RETURN inserted_count;
+END;
+$function$;
+REVOKE ALL ON FUNCTION euroleague.refresh_player_rating_actions_for_games(bigint[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION euroleague.refresh_player_rating_actions_for_games(bigint[]) TO service_role;
+
 -- ---------------------------------------------------------------------------
--- The action rows: the live body (073 and before) plus the eight columns.
+-- The action rows: the live body (073 and before), then the rating's side table
+-- for the same games.
 CREATE OR REPLACE FUNCTION euroleague.refresh_player_stats_actions_for_games(game_ids bigint[])
  RETURNS bigint
  LANGUAGE plpgsql
@@ -126,21 +186,7 @@ BEGIN
   fg3_made,fg3_att,ft_attempts,ts_possessions,is_overtime,
   regulation_seconds_remaining,pre_margin,pre_abs_margin,pre_status,
   own_starters,opp_starters,fg2_made,fg2_att,orebounds,oreb_opportunities,steals,
-  credit_own_lineup,credit_own_starters,credit_opp_starters,
-  pf,fd,blka,used_poss,val_raw,lev_raw,lev_abs_w,val_abs)
- WITH trip_first AS (
-  -- the first free throw of each personal or unsportsmanlike trip
-  SELECT t.game_id, t.team_id, min(t.source_event_order) AS first_o
-  FROM euroleague.action_team_context_actions t
-  WHERE t.game_id = ANY(target_ids) AND t.team_id = t.event_team_id
-    AND t.play_type IN ('FTA','FTM') AND t.parent_play_type IN ('CM','CMU','CMU_DI','CMU_FL')
-  GROUP BY t.game_id, t.team_id, t.synthetic_ft_trip_id
- ), credits AS MATERIALIZED (
-  SELECT cr.game_id, cr.team_id, cr.source_event_order,
-         sum(cr.val_raw) val_raw, sum(cr.lev_raw) lev_raw, sum(cr.lev_abs_w) lev_abs_w, sum(cr.val_abs) val_abs
-  FROM euroleague.player_rating_credits(target_ids) cr
-  GROUP BY cr.game_id, cr.team_id, cr.source_event_order
- )
+  credit_own_lineup,credit_own_starters,credit_opp_starters)
  SELECT atc.game_id,atc.team_id,atc.source_event_order,atc.own_lineup,atc.segment_id,
   atc.event_elapsed_seconds,atc.type_lineup,atc.possession_flag,atc.action_player_id,
   atc.points,atc.play_type,atc.turnovers,atc.fgm,atc.fga,atc.fg3_made,atc.fg3_att,
@@ -154,32 +200,27 @@ BEGIN
     -(atc.opp_team_score-CASE WHEN atc.event_team_id=atc.opponent_team_id THEN atc.points ELSE 0 END))::smallint,
   atc.own_starters,atc.opp_starters,atc.fg2_made,atc.fg2_att,
   atc.orebounds,atc.oreb_opportunities,atc.steals,
-  atc.credit_own_lineup,atc.credit_own_starters,atc.credit_opp_starters,
-  CASE WHEN own.is_own AND atc.play_type IN ('CM','OF','CMT','CMT1','CMT2','CMTI','CMU','CMU_DI','CMU_FL','CMD') THEN 1 ELSE 0 END,
-  CASE WHEN own.is_own AND atc.play_type = 'RV' THEN 1 ELSE 0 END,
-  CASE WHEN own.is_own AND atc.play_type = 'AG' THEN 1 ELSE 0 END,
-  CASE WHEN own.is_own THEN coalesce(atc.fga,0) + coalesce(atc.turnovers,0)
-                            + CASE WHEN tf.first_o IS NOT NULL THEN 1 ELSE 0 END ELSE 0 END,
-  coalesce(c.val_raw,0), coalesce(c.lev_raw,0), coalesce(c.lev_abs_w,0), coalesce(c.val_abs,0)
+  atc.credit_own_lineup,atc.credit_own_starters,atc.credit_opp_starters
  FROM euroleague.action_team_context_actions atc
- CROSS JOIN LATERAL (SELECT atc.action_player_id IS NOT NULL AND atc.team_id = atc.event_team_id AS is_own) own
- LEFT JOIN trip_first tf
-   ON own.is_own AND tf.game_id = atc.game_id AND tf.team_id = atc.team_id AND tf.first_o = atc.source_event_order
- LEFT JOIN credits c
-   ON c.game_id = atc.game_id AND c.team_id = atc.team_id AND c.source_event_order = atc.source_event_order
  WHERE atc.game_id=ANY(target_ids);
- GET DIAGNOSTICS inserted_count=ROW_COUNT; RETURN inserted_count;
+ GET DIAGNOSTICS inserted_count=ROW_COUNT;
+ PERFORM euroleague.refresh_player_rating_actions_for_games(target_ids);
+ RETURN inserted_count;
 END;
 $function$;
 
 -- The custom clutch reader reads the action rows through this view.
 CREATE OR REPLACE VIEW euroleague.player_stats_action_context AS
- SELECT game_id, team_id, own_lineup, segment_id, source_event_order, event_elapsed_seconds,
-    type_lineup, possession_flag, action_player_id, points, play_type, turnovers, fgm, fga,
-    fg3_made, fg3_att, ft_attempts, ts_possessions, is_overtime, regulation_seconds_remaining,
-    pre_margin, pre_abs_margin, pre_status, credit_own_lineup,
-    pf, fd, blka, used_poss, val_raw, lev_raw, lev_abs_w, val_abs
-   FROM euroleague.player_stats_actions_by_game;
+ SELECT a.game_id, a.team_id, a.own_lineup, a.segment_id, a.source_event_order, a.event_elapsed_seconds,
+    a.type_lineup, a.possession_flag, a.action_player_id, a.points, a.play_type, a.turnovers, a.fgm, a.fga,
+    a.fg3_made, a.fg3_att, a.ft_attempts, a.ts_possessions, a.is_overtime, a.regulation_seconds_remaining,
+    a.pre_margin, a.pre_abs_margin, a.pre_status, a.credit_own_lineup,
+    coalesce(r.pf, 0) AS pf, coalesce(r.fd, 0) AS fd, coalesce(r.blka, 0) AS blka,
+    coalesce(r.used_poss, 0) AS used_poss, coalesce(r.val_raw, 0::double precision) AS val_raw,
+    coalesce(r.lev_raw, 0::double precision) AS lev_raw, coalesce(r.lev_abs_w, 0::double precision) AS lev_abs_w,
+    coalesce(r.val_abs, 0::double precision) AS val_abs
+   FROM euroleague.player_stats_actions_by_game a
+   LEFT JOIN euroleague.player_rating_actions r USING (game_id, source_event_order, team_id);
 
 -- ---------------------------------------------------------------------------
 -- The standard clutch window's per-game rows: the live body plus the eight
@@ -280,7 +321,7 @@ BEGIN
            sum(a.used_poss)::integer AS used_poss,
            sum(a.val_raw) AS val_raw, sum(a.lev_raw) AS lev_raw,
            sum(a.lev_abs_w) AS lev_abs_w, sum(a.val_abs) AS val_abs
-    FROM euroleague.player_stats_actions_by_game a
+    FROM euroleague.player_stats_action_context a
     WHERE a.game_id = ANY(target_game_ids)
       AND a.action_player_id IS NOT NULL
       AND (a.is_overtime OR a.regulation_seconds_remaining <= 300)
@@ -409,7 +450,7 @@ BEGIN
       sum(a.used_poss)::integer AS used_poss,
       sum(a.val_raw) AS val_raw, sum(a.lev_raw) AS lev_raw,
       sum(a.lev_abs_w) AS lev_abs_w, sum(a.val_abs) AS val_abs
-    FROM euroleague.player_stats_actions_by_game a
+    FROM euroleague.player_stats_action_context a
     WHERE a.action_player_id IS NOT NULL
       AND (p_game_ids IS NULL OR a.game_id = ANY(p_game_ids))
     GROUP BY a.game_id, a.team_id, a.action_player_id

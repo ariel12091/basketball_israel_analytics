@@ -1,9 +1,11 @@
 -- 074 rollback: the live bodies before 074 (read from the database 2026-12-25).
--- Puts back the functions, the action-context view and the season view. The
--- eight table columns stay (drop them, or swap the <table>__old copies back,
--- if the tables must return too).
+-- Puts back the functions, the action-context view and the season view, and
+-- drops the side table euroleague.player_rating_actions. The eight columns on
+-- player_traditional_by_game and default_clutch_player_totals_by_game stay
+-- (unread once the readers are back; drop them to finish).
 
 DROP FUNCTION IF EXISTS euroleague.player_rating_credits(bigint[]);
+DROP FUNCTION IF EXISTS euroleague.refresh_player_rating_actions_for_games(bigint[]);
 DROP FUNCTION IF EXISTS euroleague.player_rating_constants(text, integer, integer, text, integer, boolean, boolean);
 
 CREATE OR REPLACE FUNCTION euroleague.refresh_player_stats_actions_for_games(game_ids bigint[])
@@ -692,6 +694,7 @@ CREATE VIEW euroleague.player_stats_action_context AS
     fg3_made, fg3_att, ft_attempts, ts_possessions, is_overtime, regulation_seconds_remaining,
     pre_margin, pre_abs_margin, pre_status, credit_own_lineup
    FROM euroleague.player_stats_actions_by_game;
+DROP TABLE IF EXISTS euroleague.player_rating_actions;
 
 DROP MATERIALIZED VIEW IF EXISTS euroleague.player_traditional_stats_mv;
 CREATE MATERIALIZED VIEW euroleague.player_traditional_stats_mv AS
