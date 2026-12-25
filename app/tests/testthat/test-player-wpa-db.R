@@ -100,7 +100,7 @@ for (lg in c("il", "euro")) {
       g <- gs$game_id[i]; p <- plays(lg, g); if (!nrow(p)) next
       w <- q("SELECT s.period, w.home_win_probability AS v,
                      basketball_test.win_prob_value(m, (s.home_score - s.away_score)::double precision,
-                       CASE WHEN s.home_has_ball THEN -1 ELSE 1 END, s.seconds_left::double precision,
+                       CASE WHEN s.home_has_ball THEN -1 ELSE 1 END, s.after_steal, s.seconds_left::double precision,
                        basketball_test.win_prob_mu(m, $1::text, s.neutral, s.home_prior_net, s.home_prior_poss,
                          s.away_prior_net, s.away_prior_poss, s.home_prior_games, s.away_prior_games)) AS v_other
                 FROM (SELECT DISTINCT ON (period) * FROM basketball_test.win_prob_states($1::text, ARRAY[$2::int4])
