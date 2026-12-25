@@ -49,7 +49,9 @@ israeli_app_routines(routine_name) AS (
     ('wpa_state_value'),
     ('player_wpa_plays'),
     ('player_wpa'),
-    ('season_start_date')
+    ('season_start_date'),
+    ('player_rating_constants'),
+    ('player_rating_finish')
 ),
 -- The EuroLeague refresh_* publication functions are excluded on purpose:
 -- they mutate the schema and must not be executable by the app role.

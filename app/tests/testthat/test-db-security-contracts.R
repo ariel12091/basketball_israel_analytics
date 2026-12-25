@@ -49,7 +49,9 @@ test_that("app role is read-only and function execution is allowlisted", {
     "get_player_traditional_from_games",
     "get_player_traditional_custom_clutch",
     "win_prob_states",
-    "game_win_probability"
+    "game_win_probability",
+    "player_rating_constants",
+    "player_rating_finish"
   )
   for (function_name in expected_functions) {
     expect_match(sql, sprintf("'%s'", function_name), fixed = TRUE)

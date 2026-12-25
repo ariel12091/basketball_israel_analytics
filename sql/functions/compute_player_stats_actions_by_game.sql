@@ -1,5 +1,6 @@
--- The return type gained credit_lineup_hash on 2026-10-12, so the function
--- has to be dropped before it can be re-created.
+-- The return type gained credit_lineup_hash on 2026-10-12 and the player-rating
+-- columns (pf ... val_abs) on 2026-12-25, so the function has to be dropped
+-- before it can be re-created.
 DROP FUNCTION IF EXISTS basketball_test.compute_player_stats_actions_by_game(int4[]);
 
 CREATE OR REPLACE FUNCTION basketball_test.compute_player_stats_actions_by_game(
@@ -37,7 +38,15 @@ RETURNS TABLE (
   pre_margin int4,
   pre_abs_margin int4,
   pre_status int2,
-  credit_lineup_hash text
+  credit_lineup_hash text,
+  pf int4,
+  fd int4,
+  blka int4,
+  used_poss int4,
+  val_raw double precision,
+  lev_raw double precision,
+  lev_abs_w double precision,
+  val_abs double precision
 )
 LANGUAGE sql
 STABLE
@@ -53,6 +62,17 @@ source_actions AS MATERIALIZED (
   JOIN source_games sg
     ON sg.game_id = d.game_id
    AND sg.team_id = d.team_id
+),
+-- the first free throw of each personal or unsportsmanlike trip (a used possession)
+trip_first AS (
+  SELECT d.game_id, d.team_id, d.parent_action_id, min(d.id) AS first_id
+  FROM source_actions d
+  WHERE d.type = 'freeThrow' AND d.type_lineup = 'offense'
+    AND (d.parent_foul_type = 'personal' OR d.parent_foul_type LIKE 'unsportsmanlike%')
+  GROUP BY d.game_id, d.team_id, d.parent_action_id
+),
+credits AS MATERIALIZED (
+  SELECT * FROM basketball_test.player_rating_credits(p_game_ids)
 )
 SELECT
   a.game_year,
@@ -123,6 +143,20 @@ SELECT
            - (COALESCE(a.opp_team_score, 0) - COALESCE(a.team_score, 0))
     END
   )::int2,
-  a.credit_lineup_hash
+  a.credit_lineup_hash,
+  CASE WHEN a.type = 'foul' AND a.type_lineup = 'defense' THEN 1 ELSE 0 END::int4,
+  CASE WHEN a.type = 'foul-drawn' AND a.type_lineup = 'offense' THEN 1 ELSE 0 END::int4,
+  CASE WHEN a.type = 'shot' AND a.parameters_made = 'blocked' AND a.type_lineup = 'offense' THEN 1 ELSE 0 END::int4,
+  CASE WHEN a.type_lineup = 'offense' AND a.type IN ('shot', 'turnover') THEN 1
+       WHEN tf.first_id IS NOT NULL THEN 1 ELSE 0 END::int4,
+  COALESCE(cr.val_raw, 0)::double precision,
+  COALESCE(cr.lev_raw, 0)::double precision,
+  COALESCE(cr.lev_abs_w, 0)::double precision,
+  COALESCE(cr.val_abs, 0)::double precision
 FROM source_actions a
+LEFT JOIN trip_first tf
+  ON tf.game_id = a.game_id AND tf.team_id = a.team_id AND tf.first_id = a.id
+LEFT JOIN credits cr
+  ON cr.game_id = a.game_id AND cr.team_id = a.team_id
+ AND cr.action_id = a.id AND cr.player_id = a.player_id
 $$;
