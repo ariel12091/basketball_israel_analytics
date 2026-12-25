@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 import type { Row, League } from "@/rules/gameLogs";
 import {
   PLAYER_LABELS,
+  PLAYER_TIPS,
   PLAYER_SOFT_HEAT,
   playerPr,
   playerRk,
@@ -78,6 +79,7 @@ export default function PlayerStatsTable({
     columns.push({
       id,
       label,
+      title: PLAYER_TIPS[id],
       descFirst: false,
       render: (r) => {
         const text = formatNumber(r[id], id === "gp" ? 0 : 1);

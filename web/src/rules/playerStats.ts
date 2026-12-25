@@ -109,6 +109,9 @@ const COUNT_COLS = [
   "3pa",
   "ftm",
   "fta",
+  "pir",
+  "value",
+  "lev_value",
 ];
 /** helpers.R apply_ts_mode(df, "Per Game"). */
 export function perGame(rows: Row[]): Row[] {
