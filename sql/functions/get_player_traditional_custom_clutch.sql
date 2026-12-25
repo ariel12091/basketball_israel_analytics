@@ -43,7 +43,8 @@ RETURNS TABLE (
   gp int, poss_on_floor int, minutes numeric,
   pts int, reb int, oreb int, dreb int, ast int, stl int, blk int, dfl int, tov int,
   fgm int, fga int, "3pm" int, "3pa" int, ftm int, fta int,
-  fg_pct numeric, tp_pct numeric, ft_pct numeric, efg numeric, ts numeric, usg_pct numeric
+  fg_pct numeric, tp_pct numeric, ft_pct numeric, efg numeric, ts numeric, usg_pct numeric,
+  pir numeric, value numeric, lev_value numeric
 )
 LANGUAGE plpgsql
 STABLE
@@ -264,7 +265,10 @@ BEGIN
       SUM(a.ftm)::int AS ftm,
       SUM(a.ft_attempts)::int AS fta,
       (SUM(a.shot_ts_possession)
-       + COUNT(DISTINCT a.personal_ft_trip_id))::int AS ts_poss_count
+       + COUNT(DISTINCT a.personal_ft_trip_id))::int AS ts_poss_count,
+      SUM(a.pf)::int AS pf, SUM(a.fd)::int AS fd, SUM(a.blka)::int AS blka,
+      SUM(a.used_poss)::int AS used_poss,
+      SUM(a.val_raw) AS val_raw, SUM(a.lev_raw) AS lev_raw
     FROM acts a
     WHERE a.action_player_id IS NOT NULL AND a.action_player_id > 0
       AND a.event_ok
@@ -278,6 +282,11 @@ BEGIN
     FROM acts a
     WHERE a.event_ok
     GROUP BY a.team_id
+  ),
+  -- the player rating's league-season constants (the same clutch window, no other filter)
+  rating_const AS (
+    SELECT * FROM basketball_test.player_rating_constants(p_game_year, p_max_margin, v_margin_status,
+                                                          p_max_time_remaining, p_ot_margin_filter)
   ),
   names_df AS MATERIALIZED (
     SELECT fr.player_id, fr.team_id,
@@ -305,19 +314,27 @@ BEGIN
              AND tut.team_ts_poss_count + tut.team_tov > 0
              AND COALESCE(pu.poss_on_floor, 0) > 0 AND COALESCE(tpt.team_poss, 0) > 0
            THEN ROUND(100.0 * (s.ts_poss_count + s.tov) * tpt.team_poss
-                      / ((tut.team_ts_poss_count + tut.team_tov) * pu.poss_on_floor), 1) END AS usg_pct
+                      / ((tut.team_ts_poss_count + tut.team_tov) * pu.poss_on_floor), 1) END AS usg_pct,
+      ((s.oreb + s.dreb) + s.pts + s.ast + s.stl + s.blk + s.fd - (s.fga - s.fgm) - (s.fta - s.ftm) - s.tov - s.blka - s.pf)::numeric AS pir,
+      ROUND(rf.value::numeric, 1) AS value,
+      ROUND(rf.lev_value::numeric, 1) AS lev_value
     FROM stats s
+    CROSS JOIN rating_const rc
     LEFT JOIN team_usage_totals tut ON tut.team_id = s.team_id
     LEFT JOIN player_usage pu ON pu.player_id = s.player_id AND pu.team_id = s.team_id
     LEFT JOIN team_possession_totals tpt ON tpt.team_id = s.team_id
     LEFT JOIN player_minutes pm ON pm.player_id = s.player_id AND pm.team_id = s.team_id
     LEFT JOIN names_df nd ON nd.player_id = s.player_id AND nd.team_id = s.team_id
+    CROSS JOIN LATERAL basketball_test.player_rating_finish(s.val_raw, s.lev_raw, s.used_poss,
+                                                            COALESCE(pu.poss_on_floor, 0)::int,
+                                                            rc.k_val, rc.k_lev, rc.n, rc.u) rf
   )
   SELECT fr.player_id, fr.team_id, fr.team_name, fr.player_name,
     fr.gp, fr.poss_on_floor, fr.minutes,
     fr.pts, fr.reb, fr.oreb, fr.dreb, fr.ast, fr.stl, fr.blk, fr.dfl, fr.tov,
     fr.fgm, fr.fga, fr."3pm", fr."3pa", fr.ftm, fr.fta,
-    fr.fg_pct, fr.tp_pct, fr.ft_pct, fr.efg, fr.ts, fr.usg_pct
+    fr.fg_pct, fr.tp_pct, fr.ft_pct, fr.efg, fr.ts, fr.usg_pct,
+    fr.pir, fr.value, fr.lev_value
   FROM final_rows fr
   WHERE fr.player_name IS NOT NULL AND fr.player_name <> ''
     AND fr.team_name IS NOT NULL AND fr.team_name <> ''

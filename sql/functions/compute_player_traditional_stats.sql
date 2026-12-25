@@ -6,8 +6,11 @@
 -- Since 2026-12-22 it adds up basketball_test.player_traditional_by_game
 -- (scripts/apply_player_trad_stats_sum.R proved the rows identical); before
 -- that it re-read every play of the season.
+-- The return type grew the player rating's columns (pir, value, lev_value) on 2026-12-25.
+DROP FUNCTION IF EXISTS basketball_test.compute_player_traditional_stats(int4[]);
+
 CREATE OR REPLACE FUNCTION basketball_test.compute_player_traditional_stats(p_game_years int4[])
-RETURNS TABLE (game_year integer, team_id integer, player_id integer, team_name text, firstname text, lastname text, player_name text, gp integer, poss_on_floor integer, minutes numeric(10,1), pts integer, reb integer, oreb integer, dreb integer, ast integer, stl integer, blk integer, dfl integer, tov integer, fgm integer, fga integer, "3pm" integer, "3pa" integer, ftm integer, fta integer, fg_pct numeric, tp_pct numeric, ft_pct numeric, efg numeric, ts numeric, usg_pct numeric)
+RETURNS TABLE (game_year integer, team_id integer, player_id integer, team_name text, firstname text, lastname text, player_name text, gp integer, poss_on_floor integer, minutes numeric(10,1), pts integer, reb integer, oreb integer, dreb integer, ast integer, stl integer, blk integer, dfl integer, tov integer, fgm integer, fga integer, "3pm" integer, "3pa" integer, ftm integer, fta integer, fg_pct numeric, tp_pct numeric, ft_pct numeric, efg numeric, ts numeric, usg_pct numeric, pir numeric, value numeric, lev_value numeric)
 LANGUAGE plpgsql
 STABLE
 SET plan_cache_mode = force_custom_plan
@@ -48,7 +51,13 @@ BEGIN
               sum(f."3pa") AS "3pa",
               sum(f.ftm) AS ftm,
               sum(f.fta) AS fta,
-              sum(f.player_ts_poss_count) AS ts_poss_count
+              sum(f.player_ts_poss_count) AS ts_poss_count,
+              sum(f.pf) AS pf,
+              sum(f.fd) AS fd,
+              sum(f.blka) AS blka,
+              sum(f.used_poss)::integer AS used_poss,
+              sum(f.val_raw) AS val_raw,
+              sum(f.lev_raw) AS lev_raw
              FROM facts f
             GROUP BY f.game_year, f.team_id, f.player_id
            HAVING bool_or(f.has_actor_stats)
@@ -89,6 +98,11 @@ BEGIN
               round(sum(f.seconds_on_floor) / 60.0, 1) AS minutes
              FROM facts f
             GROUP BY f.game_year, f.team_id, f.player_id
+          ), rating_const AS (
+           -- the player rating's league-season constants, no clutch window
+           SELECT y.game_year, c.k_val, c.k_lev, c.n, c.u
+             FROM (SELECT DISTINCT bt0.game_year FROM box_totals bt0) y
+             CROSS JOIN LATERAL basketball_test.player_rating_constants(y.game_year) c
           ), roster_names AS (
            SELECT fr.game_year,
               fr.team_id,
@@ -149,13 +163,20 @@ BEGIN
           CASE
               WHEN (bt.ts_poss_count + bt.tov) > 0 AND (tut.team_ts_poss_count + tut.team_tov) > 0 AND COALESCE(ut.poss_on_floor, 0::bigint) > 0 AND COALESCE(tpt.team_poss, 0::bigint) > 0 THEN round(100.0 * (bt.ts_poss_count + bt.tov)::numeric * tpt.team_poss::numeric / NULLIF((tut.team_ts_poss_count + tut.team_tov)::numeric * ut.poss_on_floor::numeric, 0::numeric), 1)
               ELSE NULL::numeric
-          END AS usg_pct
+          END AS usg_pct,
+      (bt.pts + bt.oreb + bt.dreb + bt.ast + bt.stl + bt.blk + bt.fd - (bt.fga - bt.fgm) - (bt.fta - bt.ftm) - bt.tov - bt.blka - bt.pf)::numeric AS pir,
+      round(rf.value::numeric, 1) AS value,
+      round(rf.lev_value::numeric, 1) AS lev_value
      FROM box_totals bt
        LEFT JOIN team_usage_totals tut ON tut.game_year = bt.game_year AND tut.team_id = bt.team_id
        LEFT JOIN usage_totals ut ON ut.game_year = bt.game_year AND ut.team_id = bt.team_id AND ut.player_id = bt.player_id
        LEFT JOIN team_possession_totals tpt ON tpt.game_year = bt.game_year AND tpt.team_id = bt.team_id
        LEFT JOIN minutes_totals mt ON mt.game_year = bt.game_year AND mt.team_id = bt.team_id AND mt.player_id = bt.player_id
        LEFT JOIN roster_names rn ON rn.game_year = bt.game_year AND rn.team_id = bt.team_id AND rn.player_id = bt.player_id
+       LEFT JOIN rating_const rc ON rc.game_year = bt.game_year
+       CROSS JOIN LATERAL basketball_test.player_rating_finish(bt.val_raw, bt.lev_raw, bt.used_poss,
+                                                               COALESCE(ut.poss_on_floor, 0)::integer,
+                                                               rc.k_val, rc.k_lev, rc.n, rc.u) rf
     WHERE COALESCE(ut.gp, 0::bigint) > 0 OR COALESCE(ut.poss_on_floor, 0::bigint) > 0 OR COALESCE(mt.minutes, 0::numeric) > 0::numeric
     ORDER BY bt.game_year DESC, bt.pts DESC, rn.team_name, rn.lastname, rn.firstname;
 END;

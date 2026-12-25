@@ -39,6 +39,16 @@ SQL_FILES <- c(
   "sql/functions/compute_player_stats_actions_by_game.sql",
   "sql/functions/compute_player_traditional_by_game.sql"
 )
+# Stage B reads the per-game tables. A dry run cannot add columns to the live
+# tables without locking them for the whole run, so it builds temporary copies
+# for the games in scope and points stage B at them (TABLES -> pg_temp).
+SQL_FILES_B <- c(
+  "sql/functions/player_rating_finish.sql",
+  "sql/functions/player_rating_constants.sql",
+  "sql/functions/get_player_traditional_from_games.sql",
+  "sql/functions/get_player_traditional_custom_clutch.sql",
+  "sql/functions/compute_player_traditional_stats.sql"
+)
 RATING_COLS <- c("pf", "fd", "blka", "used_poss", "val_raw", "lev_raw", "lev_abs_w", "val_abs")
 
 season_games <- function(lg) {
@@ -53,6 +63,23 @@ cat("mode:", if (apply_mode) "APPLY (commits)" else "DRY RUN (rolls back)", "| s
 x("BEGIN")
 x("SET LOCAL statement_timeout = '30min'")
 for (f in SQL_FILES) { x(paste(readLines(f, warn = FALSE), collapse = "\n")); cat("applied", f, "\n") }
+TABLES <- c(player_traditional_by_game = "compute_player_traditional_by_game(%s, FALSE)",
+            default_clutch_player_totals_by_game = "compute_player_traditional_by_game(%s, TRUE)",
+            player_stats_actions_by_game = "compute_player_stats_actions_by_game(%s)")
+apply_stage_b <- function(games) {
+  ga <- sprintf("'%s'::int4[]", int_array(games))
+  if (!apply_mode) {
+    t0 <- Sys.time()
+    for (tb in names(TABLES))
+      x(sprintf("CREATE TEMP TABLE %s ON COMMIT DROP AS SELECT * FROM basketball_test.%s", tb, sprintf(TABLES[[tb]], ga)))
+    cat(sprintf("temporary per-game tables for %d games (%.0fs)\n", length(games), secs(t0)))
+  }
+  for (f in SQL_FILES_B) {
+    sql <- paste(readLines(f, warn = FALSE), collapse = "\n")
+    if (!apply_mode) for (tb in names(TABLES)) sql <- gsub(paste0("basketball_test.", tb), paste0("pg_temp.", tb), sql, fixed = TRUE)
+    x(sql); cat("applied", f, if (!apply_mode) "(on the temporary tables)" else "", "\n")
+  }
+}
 
 # ---- Task 1: the rating walk ----------------------------------------------
 rating_plays <- function(lg, g) q("SELECT * FROM basketball_test.player_rating_plays($1::text, $2::int4)", list(lg, g))
@@ -153,6 +180,67 @@ if ("il" %in% leagues) {
   nw <- tryCatch(q("SELECT * FROM basketball_test.compute_player_traditional_by_game('{737922}'::int4[], FALSE)"), error = function(e) e)
   gate("no_walk_game il", !inherits(nw, "error") && all(c(0, nw$val_raw) == 0),
        if (inherits(nw, "error")) conditionMessage(nw) else sprintf("%d rows", nrow(nw)))
+}
+
+# ---- Task 3: Israeli readers and the season table -------------------------
+if ("il" %in% leagues) {
+  apply_stage_b(season_games("il"))
+  min_players <- if (scope == "season") 100 else 20
+  gy <- q("SELECT max(game_year) AS y FROM basketball_test.final_schedule_mv")$y
+  win <- c(q("SELECT basketball_test.season_start_date($1::int4)::text AS d", list(gy))$d, sprintf("%d-07-01", gy))
+  cst <- function(mm, ms, mt, force) q("SELECT * FROM basketball_test.player_rating_constants($1::int4, $2::int4, $3::text, $4::int4, FALSE, $5::bool)",
+                                       list(gy, mm, ms, mt, force))
+  rel <- function(a, b) max(abs(unlist(a) - unlist(b)) / pmax(abs(unlist(b)), 1e-12))
+  c0 <- cst(NA, "all", NA, FALSE); c0f <- cst(NA, "all", NA, TRUE)
+  c5 <- cst(5L, "all", 300L, FALSE); c5f <- cst(5L, "all", 300L, TRUE)
+  gate("constants_branches il", all(is.finite(unlist(c(c0, c5)))) && rel(c0f, c0) < 1e-6 && rel(c5f, c5) < 1e-6,
+       sprintf("no clutch k_val %.4f k_lev %.4f n %.4f u %.4f (action rows: largest relative gap %.1e); standard window gap %.1e",
+               c0$k_val, c0$k_lev, c0$n, c0$u, rel(c0f, c0), rel(c5f, c5)))
+  ctx <- function(team = NA, mm = NA, ms = "all", mt = NA)
+    list(gy, win[1], win[2], team, NA, NA, "all", "all", "all", NA, "net", mm, ms, mt, FALSE, NA, NA, NA)
+  types <- "$1::int4,$2::date,$3::date,$4::text,$5::text,$6::text,$7::text,$8::text,$9::text,$10::int4,$11::text,$12::int4,$13::text,$14::int4,$15::bool,$16::int4,$17::int4,$18::int4"
+  fg <- function(...) q(sprintf("SELECT * FROM basketball_test.get_player_traditional_from_games(%s)", types), ctx(...))
+  cc <- function(...) q(sprintf("SELECT * FROM basketball_test.get_player_traditional_custom_clutch(%s)", types), ctx(...))
+  RC <- c("pir", "value", "lev_value")
+  gap <- function(a, b) {
+    m <- merge(a[c("team_id", "player_id", RC)], b[c("team_id", "player_id", RC)], by = c("team_id", "player_id"))
+    list(n = nrow(m), only = nrow(a) + nrow(b) - 2 * nrow(m),
+         gap = max(sapply(RC, function(k) max(abs(as.numeric(m[[paste0(k, ".x")]]) - as.numeric(m[[paste0(k, ".y")]])), 0))))
+  }
+  g <- gap(fg(mm = 5L, mt = 300L), cc(mm = 5L, mt = 300L))
+  gate("paths_agree il", g$n > min_players / 4 && g$only == 0 && g$gap < 1e-9, sprintf("standard window: %d players, %d on one side, largest gap %.2g", g$n, g$only, g$gap))
+  season <- q("SELECT * FROM basketball_test.compute_player_traditional_stats(ARRAY[$1::int4])", list(gy))
+  full <- fg()
+  g <- gap(season, full)
+  gate("season_equals_filtered il", g$n > min_players && g$only == 0 && g$gap < 1e-9, sprintf("%d players, %d on one side, largest gap %.2g", g$n, g$only, g$gap))
+  # Centring holds over the constants' population: every player on the floor
+  # in the window. The displayed table leaves out players with no play in it
+  # (has_actor_stats), whose rows carry only the negative centring, so its own
+  # sum is not zero inside a clutch window.
+  schema <- if (apply_mode) "basketball_test" else "pg_temp"
+  cen <- function(tb, mm, mt) q(sprintf("
+    SELECT abs(sum(rf.value)) / sum(abs(rf.value)) AS v, abs(sum(rf.lev_value)) / sum(abs(rf.lev_value)) AS l
+    FROM (SELECT t.team_id, t.player_id, sum(t.val_raw) AS v, sum(t.lev_raw) AS l,
+                 sum(t.used_poss)::int4 AS u, sum(t.poss_on_floor)::int4 AS p
+            FROM %s.%s t
+            JOIN basketball_test.schedule s ON s.game_id = t.game_id
+            JOIN basketball_test.season_starts ss ON ss.game_year = s.game_year AND s.game_date >= ss.start_date
+           WHERE s.game_year = $1 GROUP BY 1, 2) x
+    CROSS JOIN basketball_test.player_rating_constants($1::int4, $2::int4, 'all', $3::int4) c
+    CROSS JOIN LATERAL basketball_test.player_rating_finish(x.v, x.l, x.u, x.p, c.k_val, c.k_lev, c.n, c.u) rf",
+    schema, tb), list(gy, mm, mt))
+  c_all <- cen("player_traditional_by_game", NA, NA); c_std <- cen("default_clutch_player_totals_by_game", 5L, 300L)
+  gate("centred il", max(unlist(c(c_all, c_std))) < 1e-9,
+       sprintf("|sum| / sum|x| over every player on the floor: value %.1e lev %.1e; standard window value %.1e lev %.1e",
+               c_all$v, c_all$l, c_std$v, c_std$l))
+  team <- full$team_id[1]
+  g <- gap(fg(team = as.character(team)), full[full$team_id == team, ])
+  gate("filters_keep_constants il", g$n > 5 && g$gap < 1e-9, sprintf("team %s: %d players, largest gap %.2g", team, g$n, g$gap))
+  z <- q("SELECT * FROM basketball_test.player_rating_finish(0, 0, 0, 0, 0.065, 0.065, 1.2, 0.23)")
+  gate("zero_poss il", isTRUE(z$value == 0 && z$lev_value == 0), sprintf("value %s lev_value %s", z$value, z$lev_value))
+  ew <- tryCatch(cc(mm = 0L, ms = "tied", mt = 0L), error = function(e) e)
+  gate("empty_window il", !inherits(ew, "error"),
+       if (inherits(ew, "error")) conditionMessage(ew) else sprintf("%d rows, %d with a value", nrow(ew), sum(!is.na(ew$value))))
 }
 
 if (length(failed)) { x("ROLLBACK"); stop("FAILED: ", paste(failed, collapse = ", ")) }

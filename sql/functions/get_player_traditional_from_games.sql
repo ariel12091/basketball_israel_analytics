@@ -28,7 +28,8 @@ RETURNS TABLE (
   gp int, poss_on_floor int, minutes numeric,
   pts int, reb int, oreb int, dreb int, ast int, stl int, blk int, dfl int, tov int,
   fgm int, fga int, "3pm" int, "3pa" int, ftm int, fta int,
-  fg_pct numeric, tp_pct numeric, ft_pct numeric, efg numeric, ts numeric, usg_pct numeric
+  fg_pct numeric, tp_pct numeric, ft_pct numeric, efg numeric, ts numeric, usg_pct numeric,
+  pir numeric, value numeric, lev_value numeric
 )
 LANGUAGE plpgsql
 STABLE
@@ -176,10 +177,18 @@ BEGIN
            SUM(f.fga)::int4 AS fga, SUM(f."3pm")::int4 AS "3pm",
            SUM(f."3pa")::int4 AS "3pa", SUM(f.ftm)::int4 AS ftm,
            SUM(f.fta)::int4 AS fta,
-           SUM(f.player_ts_poss_count)::numeric AS player_ts_poss_count
+           SUM(f.player_ts_poss_count)::numeric AS player_ts_poss_count,
+           SUM(f.pf)::int4 AS pf, SUM(f.fd)::int4 AS fd, SUM(f.blka)::int4 AS blka,
+           SUM(f.used_poss)::int4 AS used_poss,
+           SUM(f.val_raw) AS val_raw, SUM(f.lev_raw) AS lev_raw
     FROM facts f
     GROUP BY f.game_year, f.team_id, f.player_id
     HAVING bool_or(f.has_actor_stats)
+  ),
+  -- the player rating's league-season constants (the same clutch window, no other filter)
+  rating_const AS (
+    SELECT * FROM basketball_test.player_rating_constants(p_game_year, p_max_margin, v_margin_status,
+                                                          p_max_time_remaining, p_ot_margin_filter)
   ),
   names_df AS (
     SELECT fr.game_year, fr.team_id, fr.player_id,
@@ -204,9 +213,15 @@ BEGIN
            AND t.team_ts_poss_count + t.team_tov > 0
            AND p.poss_on_floor > 0 AND t.team_poss > 0
          THEN ROUND(100.0 * (p.player_ts_poss_count + p.tov) * t.team_poss
-                    / ((t.team_ts_poss_count + t.team_tov) * p.poss_on_floor), 1) END
+                    / ((t.team_ts_poss_count + t.team_tov) * p.poss_on_floor), 1) END,
+    (p.pts + p.reb + p.ast + p.stl + p.blk + p.fd - (p.fga - p.fgm) - (p.fta - p.ftm) - p.tov - p.blka - p.pf)::numeric,
+    ROUND(rf.value::numeric, 1),
+    ROUND(rf.lev_value::numeric, 1)
   FROM player_totals p
   JOIN team_totals t ON t.game_year = p.game_year AND t.team_id = p.team_id
+  CROSS JOIN rating_const rc
+  CROSS JOIN LATERAL basketball_test.player_rating_finish(p.val_raw, p.lev_raw, p.used_poss, p.poss_on_floor,
+                                                          rc.k_val, rc.k_lev, rc.n, rc.u) rf
   LEFT JOIN names_df n
     ON n.game_year = p.game_year AND n.team_id = p.team_id AND n.player_id = p.player_id
   WHERE n.player_name IS NOT NULL AND n.player_name <> ''
