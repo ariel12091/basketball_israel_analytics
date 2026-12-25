@@ -826,7 +826,11 @@ player_games AS (
   CROSS JOIN LATERAL (SELECT e.minutes > 0 OR e.poss_on_floor > 0
      OR coalesce(c.pts + c.reb + c.ast + c.stl + c.blk + c.tov
                  + c.fg2a + c.fg3a + c.fta, 0) > 0 AS in_sums) s
+  -- 074: a game whose only play in the window is one the rating counts (a
+  -- foul, a foul drawn) keeps its row in the sums, as the custom window keeps
+  -- it; it adds no game played (plays is unchanged)
   WHERE s.in_sums OR coalesce(c.floor_possessions, 0) > 0
+     OR coalesce(c.pf + c.fd + c.blka + c.used_poss, 0) > 0 OR coalesce(c.val_abs, 0) > 0
 ),
 agg AS (
   SELECT team_id, player_id, min(team_name) AS team_name,

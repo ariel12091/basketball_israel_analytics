@@ -157,11 +157,17 @@ if (mode != "dry") {
          WHERE n.game_id = o.game_id AND n.team_id = o.team_id AND n.player_id = o.player_id)
          AND EXISTS (SELECT 1 FROM euroleague.full_rosters fr WHERE fr.game_id = o.game_id AND fr.team_id = o.team_id AND fr.player_id = o.player_id)) AS own_rows_gone,
       (SELECT count(*) FROM euroleague.default_clutch_player_totals_by_game n WHERE NOT EXISTS (SELECT 1 FROM old_dc o
-         WHERE o.game_id = n.game_id AND o.team_id = n.team_id AND o.player_id = n.player_id)) AS rows_new",
-    paste(sprintf("o.%1$s IS DISTINCT FROM n.%1$s", other), collapse = " OR ")))
-  gate("clutch_fix_scope", fx$other_moved == 0 && fx$went_down == 0 && fx$own_rows_gone == 0 && fx$rows_new == 0,
-       sprintf("reb/dreb/stl/blk changed on %d rows (none lower: %s), other columns changed %d, rows gone %d (%d on the player's own team), new rows %d",
-               fx$defence_moved, fx$went_down == 0, fx$other_moved, fx$rows_gone, fx$own_rows_gone, fx$rows_new))
+         WHERE o.game_id = n.game_id AND o.team_id = n.team_id AND o.player_id = n.player_id)) AS rows_new,
+      (SELECT count(*) FROM euroleague.default_clutch_player_totals_by_game n WHERE NOT EXISTS (SELECT 1 FROM old_dc o
+         WHERE o.game_id = n.game_id AND o.team_id = n.team_id AND o.player_id = n.player_id) AND (%s)) AS new_with_other",
+    paste(sprintf("o.%1$s IS DISTINCT FROM n.%1$s", other), collapse = " OR "),
+    paste(sprintf("n.%s <> 0", c("pts", "oreb", "ast", "tov", "fg2m", "fg2a", "fg3m", "fg3a", "ftm", "fta", "player_ts_poss", "player_tov")), collapse = " OR ")))
+  # new rows: a player whose only play in the window (a foul, a steal, a
+  # substitution) used to be filed under the opponent; they may hold only
+  # defensive counts and the rating's columns
+  gate("clutch_fix_scope", fx$other_moved == 0 && fx$went_down == 0 && fx$own_rows_gone == 0 && fx$new_with_other == 0,
+       sprintf("reb/dreb/stl/blk changed on %d rows (none lower: %s), other columns changed %d, rows gone %d (%d on the player's own team), new rows %d (%d with other counts)",
+               fx$defence_moved, fx$went_down == 0, fx$other_moved, fx$rows_gone, fx$own_rows_gone, fx$rows_new, fx$new_with_other))
   tw <- q(sprintf("WITH a AS (SELECT a.team_id, a.action_player_id AS player_id, %s FROM euroleague.player_stats_action_context a
                      WHERE a.action_player_id IS NOT NULL GROUP BY 1, 2),
                    g AS (SELECT team_id, player_id, %s FROM euroleague.player_traditional_by_game GROUP BY 1, 2)
@@ -204,6 +210,7 @@ if (mode != "dry") {
   x(stage3_mv)
   mv_cols <- paste(setdiff(q("SELECT attname FROM pg_attribute WHERE attrelid = 'old_mv'::regclass AND attnum > 0 AND NOT attisdropped")$attname,
                            c("pir", "value", "lev_value")), collapse = ", ")
+  mv_cols <- paste(sprintf('"%s"', strsplit(mv_cols, ", ", fixed = TRUE)[[1]]), collapse = ", ")
   d <- q(sprintf("SELECT (SELECT count(*) FROM old_mv) AS n_old, (SELECT count(*) FROM euroleague.player_traditional_stats_mv) AS n_new,
                    (SELECT count(*) FROM (SELECT %1$s FROM old_mv EXCEPT SELECT %1$s FROM euroleague.player_traditional_stats_mv) z) AS diff", mv_cols))
   gate("season_view_unchanged", d$n_old == d$n_new && d$diff == 0, sprintf("%d rows before, %d after, %d differing in the old columns", d$n_old, d$n_new, d$diff))
