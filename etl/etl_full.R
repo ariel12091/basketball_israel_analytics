@@ -217,6 +217,8 @@ etl_full <- function(game_ids = NULL, dry_run = FALSE, force_full_sub_lineup_sta
   log_msg("Sourced etl/player_identity_dictionary.R")
   source("etl/ot_lineup_recovery.R")
   log_msg("Sourced etl/ot_lineup_recovery.R")
+  source("etl/shot_late_clock.R")
+  log_msg("Sourced etl/shot_late_clock.R")
   log_msg(sprintf("Schema: %s (APP_ENV = %s)", SCHEMA, APP_ENV))
 
   ensure_etl_processed_games(pg, SCHEMA)
@@ -528,7 +530,7 @@ etl_full <- function(game_ids = NULL, dry_run = FALSE, force_full_sub_lineup_sta
       action_table_cols <- get_table_cols(pg, SCHEMA, "actions_clean")
       ignored_action_cols <- setdiff(
         names(actions_df),
-        c(action_table_cols, "team_score", "game_year")
+        c(action_table_cols, "team_score", "game_year", "parameters_last_seconds")
       )
       if (length(ignored_action_cols)) {
         log_msg(sprintf(
@@ -558,6 +560,11 @@ etl_full <- function(game_ids = NULL, dry_run = FALSE, force_full_sub_lineup_sta
       }
       log_msg(sprintf("  game %d staged: schedule=%d, actions_clean=%d, subs=%d, full_rosters=%d",
                       gid, nrow(game_sched), nrow(actions_df), nrow(subs_df), nrow(roster_df)))
+      # Late-shot-clock flags (etl/shot_late_clock.R): actions_clean has no
+      # column for them, so they go to shot_zones.is_late_clock here.
+      late_n <- write_late_clock_flags(pg, SCHEMA, fetchable_sched$game_id,
+                                       late_clock_rows(actions_df))
+      log_msg(sprintf("  shot_zones late-clock flags staged: %d shots", late_n))
 
       # possessions
       actions_tbl <- dplyr::tbl(pg, dbplyr::in_schema(SCHEMA, "actions_clean")) |>
