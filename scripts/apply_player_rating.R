@@ -59,14 +59,187 @@ season_games <- function(lg) {
 }
 FIXED <- list(il = list(study = c(24L, 200L, 466L), ot = 64942L), euro = list(study = integer(), ot = 1681L))
 
-cat("mode:", if (apply_mode) "APPLY (commits)" else "DRY RUN (rolls back)", "| scope:", scope, "\n")
-x("BEGIN")
-x("SET LOCAL statement_timeout = '30min'")
-for (f in SQL_FILES) { x(paste(readLines(f, warn = FALSE), collapse = "\n")); cat("applied", f, "\n") }
 TABLES <- c(player_traditional_by_game = "compute_player_traditional_by_game(%s, FALSE)",
             default_clutch_player_totals_by_game = "compute_player_traditional_by_game(%s, TRUE)",
             player_stats_actions_by_game = "compute_player_stats_actions_by_game(%s)")
+SEASON_TABLE <- "player_traditional_stats_mv"
+
+# ---- Task 4: build, check and swap the Israeli tables ----------------------
+# --rehearse builds <table>__new for every table and season, runs row_counts,
+# then drops them: it writes new tables only and changes nothing live.
+# --apply does the same, then swaps in one short transaction that also deploys
+# every function and replays their grants, keeping <table>__old as the
+# rollback copy. --cleanup drops the __old tables.
+# The __new tables are filled by pg_temp copies of the new functions, so no
+# live function changes before the swap: the nightly ETL never meets new
+# functions on old tables.
+rehearse <- "--rehearse" %in% args
+cleanup <- "--cleanup" %in% args
+FN_A <- c("player_rating_plays", "player_rating_credits",
+          "compute_player_stats_actions_by_game", "compute_player_traditional_by_game")
+FN_B <- c("player_rating_finish", "player_rating_constants", "get_player_traditional_from_games",
+          "get_player_traditional_custom_clutch", "compute_player_traditional_stats")
+# New functions get what their callers need: the readers run as app_readonly.
+NEW_GRANTS <- list(player_rating_plays = "service_role", player_rating_credits = "service_role",
+                   player_rating_finish = c("app_readonly", "service_role"),
+                   player_rating_constants = c("app_readonly", "service_role"))
+read_sql <- function(f) paste(readLines(f, warn = FALSE), collapse = "\n")
+to_temp <- function(sql, fns, tables = character()) {
+  for (fn in fns) sql <- gsub(paste0("basketball_test.", fn, "("), paste0("pg_temp.", fn, "("), sql, fixed = TRUE)
+  for (tb in tables) sql <- gsub(paste0("basketball_test\\.", tb, "(?![A-Za-z0-9_])"),
+                                 paste0("basketball_test.", tb, "__new"), sql, perl = TRUE)
+  left <- fns[vapply(fns, function(fn) grepl(paste0("basketball_test.", fn), sql, fixed = TRUE), logical(1))]
+  if (length(left)) stop("to_temp left live references to: ", paste(left, collapse = ", "))
+  sql
+}
+cols_of <- function(tb) q("SELECT attname FROM pg_attribute WHERE attrelid = $1::regclass AND attnum > 0
+                           AND NOT attisdropped ORDER BY attnum", list(paste0("basketball_test.", tb)))$attname
+seasons_of <- function(tb) q(sprintf("SELECT DISTINCT game_year FROM basketball_test.%s ORDER BY 1", tb))$game_year
+qi <- function(v) as.character(dbQuoteIdentifier(con, v))
+idx_of <- function(tb) q("SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'basketball_test' AND tablename = $1", list(tb))
+
+# Indexes (under a temporary name), row security, policies and grants of the
+# live table, on its __new copy.
+dress <- function(tb) {
+  new <- paste0("basketball_test.", tb, "__new")
+  ix <- idx_of(tb)
+  for (i in seq_len(nrow(ix))) {
+    from <- sprintf(" INDEX %s ON basketball_test.%s ", ix$indexname[i], tb)
+    def <- sub(from, sprintf(" INDEX %s__n ON %s ", ix$indexname[i], new), ix$indexdef[i], fixed = TRUE)
+    if (identical(def, ix$indexdef[i])) stop("cannot rename index ", ix$indexname[i])
+    x(def)
+  }
+  if (isTRUE(q("SELECT relrowsecurity FROM pg_class WHERE oid = $1::regclass", list(paste0("basketball_test.", tb)))$relrowsecurity))
+    x(sprintf("ALTER TABLE %s ENABLE ROW LEVEL SECURITY", new))
+  pol <- q("SELECT policyname, permissive, cmd, array_to_string(roles, ',') AS roles, qual, with_check
+            FROM pg_policies WHERE schemaname = 'basketball_test' AND tablename = $1", list(tb))
+  for (i in seq_len(nrow(pol)))
+    x(sprintf("CREATE POLICY %s ON %s AS %s FOR %s TO %s%s%s", qi(pol$policyname[i]), new, pol$permissive[i], pol$cmd[i],
+              paste(qi(strsplit(pol$roles[i], ",")[[1]]), collapse = ", "),
+              if (is.na(pol$qual[i])) "" else sprintf(" USING (%s)", pol$qual[i]),
+              if (is.na(pol$with_check[i])) "" else sprintf(" WITH CHECK (%s)", pol$with_check[i])))
+  gr <- q("SELECT grantee, string_agg(privilege_type, ', ') AS p FROM information_schema.role_table_grants
+           WHERE table_schema = 'basketball_test' AND table_name = $1 AND grantee <> current_user GROUP BY grantee", list(tb))
+  for (i in seq_len(nrow(gr))) x(sprintf("GRANT %s ON %s TO %s", gr$p[i], new, qi(gr$grantee[i])))
+  x(sprintf("ANALYZE %s", new))
+}
+
+# row_counts: per season, the __new table holds exactly the live table's rows
+# on every column the live table has (EXCEPT ALL both ways).
+row_counts <- function(tb) {
+  cl <- paste(qi(cols_of(tb)), collapse = ", ")
+  for (y in seasons_of(tb)) {
+    r <- q(sprintf("SELECT (SELECT count(*) FROM (SELECT %1$s FROM basketball_test.%2$s WHERE game_year = $1
+                              EXCEPT ALL SELECT %1$s FROM basketball_test.%2$s__new WHERE game_year = $1) a) AS only_old,
+                           (SELECT count(*) FROM (SELECT %1$s FROM basketball_test.%2$s__new WHERE game_year = $1
+                              EXCEPT ALL SELECT %1$s FROM basketball_test.%2$s WHERE game_year = $1) b) AS only_new,
+                           (SELECT count(*) FROM basketball_test.%2$s WHERE game_year = $1) AS n", cl, tb), list(y))
+    gate(sprintf("row_counts %s %s", y, tb), r$only_old == 0 && r$only_new == 0,
+         sprintf("%d rows; %d only in the live table, %d only in __new", r$n, r$only_old, r$only_new))
+  }
+}
+
+build_new <- function() {
+  x("SET work_mem = '256MB'"); x("SET statement_timeout = '30min'")
+  for (f in SQL_FILES) x(to_temp(read_sql(f), FN_A))
+  for (tb in names(TABLES)) {
+    new <- paste0("basketball_test.", tb, "__new")
+    x(sprintf("DROP TABLE IF EXISTS %s", new))
+    x(sprintf("CREATE TABLE %s AS SELECT * FROM pg_temp.%s WITH NO DATA", new, sprintf(TABLES[[tb]], "'{}'::int4[]")))
+    oc <- cols_of(tb); nc <- cols_of(paste0(tb, "__new"))
+    if (!identical(nc[seq_along(oc)], oc) || !identical(nc[-seq_along(oc)], RATING_COLS))
+      stop(tb, ": __new columns are not the live columns followed by the rating's")
+    for (y in seasons_of(tb)) {
+      g <- q(sprintf("SELECT DISTINCT game_id FROM basketball_test.%s WHERE game_year = $1 ORDER BY 1", tb), list(y))$game_id
+      t0 <- Sys.time()
+      # one committed transaction per 60 games: no transaction holds a season
+      for (ch in split(g, ceiling(seq_along(g) / 60))) {
+        x("BEGIN")
+        x(sprintf("INSERT INTO %s SELECT * FROM pg_temp.%s", new, sprintf(TABLES[[tb]], sprintf("'%s'::int4[]", int_array(ch)))))
+        x("COMMIT")
+      }
+      cat(sprintf("%s__new %s: %d games (%.0fs)\n", tb, y, length(g), secs(t0)))
+    }
+    dress(tb)
+    row_counts(tb)
+  }
+  # The season table, summed from the __new per-game tables.
+  for (f in SQL_FILES_B[basename(SQL_FILES_B) %in% c("player_rating_finish.sql", "player_rating_constants.sql",
+                                                     "compute_player_traditional_stats.sql")])
+    x(to_temp(read_sql(f), FN_B, names(TABLES)))
+  new <- paste0("basketball_test.", SEASON_TABLE, "__new")
+  x(sprintf("DROP TABLE IF EXISTS %s", new))
+  x(sprintf("CREATE TABLE %s AS SELECT * FROM pg_temp.compute_player_traditional_stats('%s'::int4[])",
+            new, int_array(seasons_of(SEASON_TABLE))))
+  dress(SEASON_TABLE)
+  row_counts(SEASON_TABLE)
+}
+
+fn_grantees <- function(fns) {
+  a <- q("SELECT p.proname, p.proacl::text AS acl FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'basketball_test' AND p.proname = ANY($1::text[])", list(int_array(fns)))
+  out <- lapply(split(a$acl, a$proname), function(acls) {
+    e <- unlist(strsplit(gsub("[{}]", "", acls), ","))
+    e <- e[grepl("=X", e, fixed = TRUE)]
+    setdiff(unique(sub("=.*", "", e)), c("", "postgres"))
+  })
+  out
+}
+
+swap <- function() {
+  before <- fn_grantees(c(FN_A, FN_B))
+  all_tables <- c(names(TABLES), SEASON_TABLE)
+  ix <- lapply(stats::setNames(all_tables, all_tables), function(tb) idx_of(tb)$indexname)
+  x("BEGIN")
+  x("SET LOCAL lock_timeout = '5s'")
+  for (tb in all_tables) {
+    x(sprintf("ALTER TABLE basketball_test.%s RENAME TO %s__old", tb, tb))
+    for (i in ix[[tb]]) x(sprintf("ALTER INDEX basketball_test.%s RENAME TO %s__old", i, i))
+    x(sprintf("ALTER TABLE basketball_test.%s__new RENAME TO %s", tb, tb))
+    for (i in ix[[tb]]) x(sprintf("ALTER INDEX basketball_test.%s__n RENAME TO %s", i, i))
+  }
+  for (f in c(SQL_FILES, SQL_FILES_B)) { x(read_sql(f)); cat("deployed", f, "\n") }
+  grantees <- before
+  for (fn in names(NEW_GRANTS)) grantees[[fn]] <- union(grantees[[fn]], NEW_GRANTS[[fn]])
+  sig <- q("SELECT p.proname, pg_get_function_identity_arguments(p.oid) AS a FROM pg_proc p
+            JOIN pg_namespace n ON n.oid = p.pronamespace
+            WHERE n.nspname = 'basketball_test' AND p.proname = ANY($1::text[])", list(int_array(c(FN_A, FN_B))))
+  for (i in seq_len(nrow(sig))) for (r in grantees[[sig$proname[i]]])
+    x(sprintf("GRANT EXECUTE ON FUNCTION basketball_test.%s(%s) TO %s", sig$proname[i], sig$a[i], qi(r)))
+  x("UPDATE basketball_test.app_meta SET value = to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
+     updated_at = now() WHERE key = 'etl_full_last_success'")
+  x("COMMIT")
+  cat("SWAPPED; rollback copies kept as <table>__old\n")
+}
+
+if (cleanup) {
+  for (tb in c(names(TABLES), SEASON_TABLE)) {
+    if (!all(c("pir", RATING_COLS)[if (tb == SEASON_TABLE) 1 else -1] %in% cols_of(tb))) stop(tb, " is not the swapped table")
+    x(sprintf("DROP TABLE IF EXISTS basketball_test.%s__old", tb)); cat("dropped", tb, "__old\n")
+  }
+  quit(save = "no")
+}
+if (rehearse || apply_mode) {
+  if (!identical(leagues, "il")) stop("--rehearse and --apply swap the Israeli tables: set RATING_LEAGUES=il")
+  t0 <- Sys.time()
+  build_new()
+  cat(sprintf("built in %.0fs\n", secs(t0)))
+  if (length(failed) || !apply_mode) {
+    for (tb in c(names(TABLES), SEASON_TABLE)) x(sprintf("DROP TABLE IF EXISTS basketball_test.%s__new", tb))
+    if (length(failed)) stop("FAILED: ", paste(failed, collapse = ", "), " (dropped the __new tables)")
+    cat("rehearsal ok; dropped the __new tables\n")
+    quit(save = "no")
+  }
+  swap()
+  x("RESET work_mem")
+}
+
+cat("mode:", if (apply_mode) "APPLIED: gates on the live tables" else "DRY RUN (rolls back)", "| scope:", scope, "\n")
+x("BEGIN")
+x("SET LOCAL statement_timeout = '30min'")
+if (!apply_mode) for (f in SQL_FILES) { x(read_sql(f)); cat("applied", f, "\n") }
 apply_stage_b <- function(games) {
+  if (apply_mode) return(invisible())
   ga <- sprintf("'%s'::int4[]", int_array(games))
   if (!apply_mode) {
     t0 <- Sys.time()
@@ -243,5 +416,8 @@ if ("il" %in% leagues) {
        if (inherits(ew, "error")) conditionMessage(ew) else sprintf("%d rows, %d with a value", nrow(ew), sum(!is.na(ew$value))))
 }
 
-if (length(failed)) { x("ROLLBACK"); stop("FAILED: ", paste(failed, collapse = ", ")) }
-if (apply_mode) { x("COMMIT"); cat("COMMITTED\n") } else { x("ROLLBACK"); cat("rolled back\n") }
+# The gate transaction only reads (and makes pg_temp helpers): it always rolls back.
+x("ROLLBACK")
+if (length(failed)) stop("FAILED: ", paste(failed, collapse = ", "),
+                         if (apply_mode) " -- AFTER the swap: the old tables are kept as <table>__old" else "")
+cat(if (apply_mode) "all gates ok on the live tables\n" else "rolled back\n")
