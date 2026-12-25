@@ -184,7 +184,11 @@ CREATE OR REPLACE VIEW euroleague.player_stats_action_context AS
 -- ---------------------------------------------------------------------------
 -- The standard clutch window's per-game rows: the live body plus the eight
 -- columns, counted on the player's own rows inside the window and joined to the
--- rows the table always had (no new rows).
+-- box and floor rows.
+-- Also a fix (user, 2026-12-25): the box counts are now read from the player's
+-- own row (team_id = event_team_id). They were read from the offence rows only,
+-- which filed defensive rebounds, steals and blocks under the opponent's team,
+-- so the standard window showed fewer of them than the same custom window.
 CREATE OR REPLACE FUNCTION euroleague.refresh_default_clutch_player_for_games(game_ids bigint[])
  RETURNS bigint
  LANGUAGE plpgsql
@@ -215,10 +219,11 @@ BEGIN
     pf, fd, blka, used_poss, val_raw, lev_raw, lev_abs_w, val_abs
   )
   WITH clutch_rows AS MATERIALIZED (
+    -- the offence rows (floor possessions) and the player's own rows (box)
     SELECT atc.*
     FROM euroleague.action_team_context_actions atc
     WHERE atc.game_id = ANY(target_game_ids)
-      AND atc.type_lineup = 'offense'
+      AND (atc.type_lineup = 'offense' OR atc.team_id = atc.event_team_id)
       AND euroleague.clutch_event_qualifies(
         atc.period, atc.event_elapsed_seconds,
         atc.own_team_score - CASE WHEN atc.event_team_id = atc.team_id THEN atc.points ELSE 0 END,
@@ -250,6 +255,7 @@ BEGIN
     FROM clutch_rows atc
     JOIN euroleague.players p ON p.player_id = atc.action_player_id
     WHERE atc.action_player_id IS NOT NULL
+      AND atc.team_id = atc.event_team_id
       AND lower(p.provider_player_id) NOT IN ('team', 'total')
     GROUP BY atc.game_id, atc.team_id, atc.action_player_id
   ),
@@ -263,7 +269,7 @@ BEGIN
       ON fr.game_id = atc.game_id AND fr.team_id = atc.team_id
      AND fr.source_player_name = on_floor.source_player_name
     JOIN euroleague.players p ON p.player_id = fr.player_id
-    WHERE atc.possession_flag > 0
+    WHERE atc.possession_flag > 0 AND atc.type_lineup = 'offense'
       AND lower(p.provider_player_id) NOT IN ('team', 'total')
     GROUP BY atc.game_id, atc.team_id, fr.player_id
   ),

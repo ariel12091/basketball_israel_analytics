@@ -171,6 +171,30 @@ gate("pir_matches_box euro", nrow(bx) > 0 && all(bad <= 0.02 * nrow(bx)),
              nrow(bx), bad[["pf"]], bad[["fd"]], bad[["blka"]], bad[["pir"]]))
 if (any(bad > 0)) print(head(bx[with(bx, pf != b_pf | fd != b_fd | blka != b_blka | pir != b_pir), ], 8))
 
+# the standard window fix (user 2026-12-25): against the live table, only
+# reb, dreb, stl and blk move, and the rows that go are rows filed under a team
+# the player was not on
+OTHER <- c("pts", "oreb", "ast", "tov", "fg2m", "fg2a", "fg3m", "fg3a", "ftm", "fta", "player_ts_poss", "player_tov", "floor_possessions")
+fx <- q(sprintf("
+  WITH o AS (SELECT * FROM euroleague.default_clutch_player_totals_by_game WHERE game_id = ANY($1::bigint[])),
+       n AS (SELECT * FROM pg_temp.default_clutch_player_totals_by_game)
+  SELECT
+    (SELECT count(*) FROM o JOIN n USING (game_id, team_id, player_id) WHERE %s) AS other_moved,
+    (SELECT count(*) FROM o JOIN n USING (game_id, team_id, player_id)
+      WHERE (o.reb, o.dreb, o.stl, o.blk) IS DISTINCT FROM (n.reb, n.dreb, n.stl, n.blk)) AS defence_moved,
+    (SELECT count(*) FROM o JOIN n USING (game_id, team_id, player_id)
+      WHERE n.reb < o.reb OR n.dreb < o.dreb OR n.stl < o.stl OR n.blk < o.blk) AS went_down,
+    (SELECT count(*) FROM o WHERE NOT EXISTS (SELECT 1 FROM n WHERE n.game_id = o.game_id AND n.team_id = o.team_id AND n.player_id = o.player_id)
+       AND EXISTS (SELECT 1 FROM euroleague.full_rosters fr WHERE fr.game_id = o.game_id AND fr.team_id = o.team_id AND fr.player_id = o.player_id)) AS own_rows_gone,
+    (SELECT count(*) FROM o WHERE NOT EXISTS (SELECT 1 FROM n WHERE n.game_id = o.game_id AND n.team_id = o.team_id AND n.player_id = o.player_id)) AS rows_gone,
+    (SELECT count(*) FROM n WHERE NOT EXISTS (SELECT 1 FROM o WHERE o.game_id = n.game_id AND o.team_id = n.team_id AND o.player_id = n.player_id)
+       AND (%s)) AS new_rows_with_other",
+  paste(sprintf("o.%1$s IS DISTINCT FROM n.%1$s", OTHER), collapse = " OR "),
+  paste(sprintf("n.%s <> 0", OTHER), collapse = " OR ")), list(int_array(games)))
+gate("clutch_fix_scope euro", fx$other_moved == 0 && fx$went_down == 0 && fx$own_rows_gone == 0 && fx$new_rows_with_other == 0,
+     sprintf("rows with reb/dreb/stl/blk changed %d (none lower), other columns changed %d, rows gone %d (%d of them the player's own team), new rows with other counts %d",
+             fx$defence_moved, fx$other_moved, fx$rows_gone, fx$own_rows_gone, fx$new_rows_with_other))
+
 # ---- readers, constants and the season view -------------------------------------
 rel <- function(a, b) max(abs(unlist(a) - unlist(b)) / pmax(abs(unlist(b)), 1e-12))
 RC <- c("pir", "value", "lev_value")
