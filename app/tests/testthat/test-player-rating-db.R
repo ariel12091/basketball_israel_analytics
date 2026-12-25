@@ -157,3 +157,31 @@ for (gy in db_test_euro_seasons()) for (comp in c("E", "U")) {
     expect_lt(max(unlist(cen("default_clutch_player_totals_by_game", "floor_possessions", 5L, 300L))), 1e-9)
   })
 }
+
+# A clutch window with only one bound (5 points and no time limit, or 5:00 and
+# no margin) is a custom window. The constants' "standard window" test was NULL
+# for it, which kept no rows and emptied every reader (2026-12-25, M5).
+one_bound <- list(c(5L, NA), c(NA, 300L))
+for (gy in db_test_seasons()) for (b in one_bound) {
+  test_that(sprintf("constants answer a one-bound clutch window (il %d, %s/%s)", gy, b[1], b[2]), {
+    k <- q("SELECT * FROM basketball_test.player_rating_constants($1::int4, $2::int4, 'all', $3::int4)",
+           list(gy, b[1], b[2]))
+    f <- q("SELECT * FROM basketball_test.player_rating_constants($1::int4, $2::int4, 'all', $3::int4, FALSE, TRUE)",
+           list(gy, b[1], b[2]))
+    expect_equal(nrow(k), 1L)
+    expect_true(all(is.finite(unlist(k))))
+    expect_equal(unlist(k), unlist(f), tolerance = 1e-12)
+  })
+}
+for (gy in db_test_euro_seasons()) for (b in one_bound) {
+  test_that(sprintf("constants answer a one-bound clutch window (euro E %d, %s/%s)", gy, b[1], b[2]), {
+    k <- q("SELECT * FROM euroleague.player_rating_constants('E', $1::int4, $2::int4, 'all', $3::int4)",
+           list(gy, b[1], b[2]))
+    f <- q("SELECT * FROM euroleague.player_rating_constants('E', $1::int4, $2::int4, 'all', $3::int4, FALSE, TRUE)",
+           list(gy, b[1], b[2]))
+    skip_if(nrow(f) == 1L && all(is.na(unlist(f))), sprintf("no E %d games loaded", gy))
+    expect_equal(nrow(k), 1L)
+    expect_true(all(is.finite(unlist(k))))
+    expect_equal(unlist(k), unlist(f), tolerance = 1e-12)
+  })
+}

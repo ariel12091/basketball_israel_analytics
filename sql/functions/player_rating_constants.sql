@@ -34,9 +34,9 @@ WITH opts AS (
          p_max_margin IS NULL AND p_max_time_remaining IS NULL
            AND COALESCE(NULLIF(btrim(p_margin_status), ''), 'all') = 'all'
            AND NOT COALESCE(p_ot_margin_filter, FALSE) AS no_clutch,
-         p_max_margin = 5 AND p_max_time_remaining = 300
+         COALESCE(p_max_margin = 5 AND p_max_time_remaining = 300
            AND COALESCE(NULLIF(btrim(p_margin_status), ''), 'all') = 'all'
-           AND NOT COALESCE(p_ot_margin_filter, FALSE) AS standard
+           AND NOT COALESCE(p_ot_margin_filter, FALSE), FALSE) AS standard
 ),
 season_games AS (
   SELECT s.game_id

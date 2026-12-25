@@ -51,10 +51,10 @@ BEGIN
     AND p_max_time_remaining IS NULL
     AND v_margin_status = 'all'
     AND NOT COALESCE(p_ot_margin_filter, FALSE);
-  v_standard_clutch := p_max_margin = 5
+  v_standard_clutch := COALESCE(p_max_margin = 5
     AND p_max_time_remaining = 300
     AND v_margin_status = 'all'
-    AND NOT COALESCE(p_ot_margin_filter, FALSE);
+    AND NOT COALESCE(p_ot_margin_filter, FALSE), FALSE);
 
   IF NOT v_no_clutch AND NOT v_standard_clutch THEN
     RAISE EXCEPTION
