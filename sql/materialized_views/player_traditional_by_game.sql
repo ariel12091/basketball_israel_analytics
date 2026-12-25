@@ -1,3 +1,11 @@
+-- Do not rebuild this table from this file on the live database (review minor
+-- M9, 2026-12-25). Since the player rating, every game goes through
+-- player_rating_plays, so this one statement walks the whole history in one
+-- transaction: tens of minutes, and a statement of that size restarted
+-- Postgres on 2026-12-23. Refresh games with the table's refresh_*_for_games()
+-- function (the ETL does, in Phase 4), or build a copy 60 games per
+-- transaction as scripts/apply_player_rating.R does.
+
 DROP TABLE IF EXISTS basketball_test.player_traditional_by_game;
 
 CREATE TABLE basketball_test.player_traditional_by_game AS

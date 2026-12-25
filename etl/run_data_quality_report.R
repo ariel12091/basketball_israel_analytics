@@ -2827,6 +2827,31 @@ build_checks <- function(con, schema) {
       }
     ),
     list(
+      id = "AP_player_rating_without_fit",
+      title = "Player rating counts with no active win-probability fit",
+      severity = "error",
+      purpose = paste(
+        "True PIR values every play with the active win-probability fit",
+        "(win_prob_model.active). With no active fit, player_rating_plays returns",
+        "nothing and every game's rating counts are written as 0 without an error,",
+        "so True PIR silently reads 0 for everyone (review minor M11, 2026-12-25).",
+        "One row per problem: no active fit, or a season whose player-games carry",
+        "no rating at all although it has played games."
+      ),
+      required_tables = c("win_prob_model", "player_traditional_by_game"),
+      sql = sprintf(
+        "SELECT 'no active win-probability fit' AS problem, NULL::int AS game_year, 0::bigint AS player_games
+           FROM %1$s.win_prob_model
+         HAVING count(*) FILTER (WHERE active) = 0
+         UNION ALL
+         SELECT 'season has no rating counts', t.game_year, count(*)
+           FROM %1$s.player_traditional_by_game t
+          GROUP BY t.game_year
+         HAVING sum(t.val_abs) = 0",
+        schema
+      )
+    ),
+    list(
       id = "AO_lineup_coverage_dropped_actions",
       title = "Actions left out of pws because they had no valid lineup",
       severity = "warning",

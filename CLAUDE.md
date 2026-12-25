@@ -213,6 +213,8 @@ L4: team_four_factors_mv
 
 Three entries are **tables refreshed per game or season, not views**, since 2026-11-14: `mv_lineup_totals_by_day`, `lineup_four_factors_by_game` (per game) and `player_traditional_stats_mv` (per season), via `refresh_*_for_games()` from ETL Phase 4. Never `REFRESH` or `DROP MATERIALIZED VIEW` them; `rebuild_all_mvs()` knows them as `type = "table"`.
 
+The player-rating per-game tables (`player_traditional_by_game`, `default_clutch_player_totals_by_game`, `player_stats_actions_by_game`) are the same kind: their `sql/materialized_views/` files rebuild every game in one statement through `player_rating_plays` (tens of minutes; a statement that size restarted Postgres on 2026-12-23). Refresh by game, or build a copy 60 games per transaction as `scripts/apply_player_rating.R` does.
+
 **CASCADE warning:** `DROP ... CASCADE` on L1 drops all L2-L4. Use `sql/rebuild_all_mvs.R`:
 ```r
 rebuild_all_mvs()                        # all L1-L4
