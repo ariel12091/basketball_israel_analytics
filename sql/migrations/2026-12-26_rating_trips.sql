@@ -22,3 +22,11 @@ CREATE TABLE IF NOT EXISTS basketball_test.player_rating_play_constants (
 
 REVOKE ALL ON TABLE basketball_test.player_rating_play_constants FROM PUBLIC;
 GRANT SELECT ON TABLE basketball_test.player_rating_play_constants TO service_role;
+
+-- As sql/security/enable_readonly_rls.sql does for every base table (the
+-- nightly security audit fails on a table without it); the owner and
+-- service_role, the only callers of player_rating_plays(), bypass it.
+ALTER TABLE basketball_test.player_rating_play_constants ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS app_readonly_select_all ON basketball_test.player_rating_play_constants;
+CREATE POLICY app_readonly_select_all ON basketball_test.player_rating_play_constants
+  FOR SELECT TO app_readonly USING (true);

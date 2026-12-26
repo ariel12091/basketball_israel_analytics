@@ -330,9 +330,15 @@ if (identical(task, 3L)) {
   ve <- sum(vapply(eg, function(g) sum(plays("euro", g, "player_rating_plays")$val), numeric(1)))
   gate("credits_placed_euro", ce$lost == 0 && abs(ce$v - ve) < 1e-6, sprintf("%d rows, %d without an action row", ce$n, ce$lost))
   # walk_trips_agree: the twin act/roster CTEs are the same text
-  cte <- function(f) { s <- read_sql(f); a <- regexpr("  act AS \\(", s); z <- regexpr("\n  roster AS \\([^)]*\\)[^)]*\\)\n", s)
-    substr(s, a, z + attr(z, "match.length")) }
-  gate("walk_trips_agree", identical(cte("sql/functions/player_rating_plays.sql"), cte("sql/functions/player_rating_trips.sql")), "")
+  # the text from "  act AS (" up to the CTE after roster; empty = not found
+  cte <- function(f) { s <- gsub("\r", "", read_sql(f), fixed = TRUE)
+    a <- regexpr("\n  act AS (", s, fixed = TRUE); r <- regexpr("\n  roster AS (", s, fixed = TRUE)
+    if (a < 0 || r < 0) return("")
+    rest <- substr(s, r + 1, nchar(s)); z <- regexpr("\n  -- |\n  [a-z_0-9]+ AS \\(", rest)
+    if (z < 0) return("")
+    substr(s, a, r + z - 1) }
+  ca <- cte("sql/functions/player_rating_plays.sql"); cb <- cte("sql/functions/player_rating_trips.sql")
+  gate("walk_trips_agree", nzchar(ca) && identical(ca, cb), sprintf("%d characters", nchar(ca)))
   # missing_constants: the error names the league, inside a rolled-back transaction
   x("BEGIN"); x(sprintf("DELETE FROM %s.player_rating_play_constants WHERE league = 'il'", DRY)); x("SAVEPOINT s")
   msg <- tryCatch({ plays("il", OT_GAME_IL, "player_rating_plays"); "no error" }, error = function(e) conditionMessage(e))

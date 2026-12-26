@@ -104,6 +104,11 @@ fit_league <- function(lg) {
 
 fits <- do.call(rbind, lapply(leagues, fit_league))
 print(fits, row.names = FALSE)
+# a class with no free throws gives NaN, which Postgres stores and which then
+# makes every rating of that class NaN: refuse it
+num <- c("p_first", "p_last", "p_and1", "p_special", "p_tech", "c_bonus", "foul_rate", "bonus_extra", "scale")
+bad <- vapply(num, function(v) any(!is.finite(fits[[v]])), logical(1))
+if (any(bad)) stop("non-finite constants: ", paste(num[bad], collapse = ", "))
 
 # The check season: fitted on 2025-26 alone, the Israeli fit reproduces the
 # make rates counted straight from that season's player_rating_trips() rows

@@ -108,8 +108,11 @@ from the foul that awards the trip until its last free throw. So:
 - each **free throw** is credited its value from the table minus the change
   in `R` across it. For a two-shot trip with 2025-26 rates: first made +0.30,
   missed −0.70; last made +0.21, missed −0.64;
-- a **technical** foul with no drawer charges the fouler `−p_tech` alone, and
-  each technical free throw is credited `+1 - p_tech` made, `−p_tech` missed.
+- a trip whose foul has no player fouled that the walk credits (technicals,
+  a feed that names no one), or whose free throws have no rostered shooter,
+  keeps today's values: no `R` on the foul, each free throw its face value.
+  Charging the fouler alone would take `R` from a team no one credits
+  (amended 2026-12-26, rehearsal: game 209 and every technical).
 
 **And-one.** The made shot is credited as a plain made basket: `2 - 2b`
 (+0.88), `3 - 2b` for a three. The foul carries the change from "ball to the
@@ -117,15 +120,17 @@ defence" to "ball to the shooter with one free throw pending": `2b + R`
 (+0.72, from 1.12 − 0.40). The free throw is judged as any last one. Today
 the shot gets +2.00 and the foul 0, because the ball stays with the
 shooter's team until the free throw. The and-one total is unchanged for the
-shooter.
+shooter. On an assisted and-one the passer's third of the basket shrinks
+with it: about 0.37 moves from the passer to the scorer, who drew the foul.
 
 **Bonus credit.** A foul counts toward its team's fouls in the period: Q1 to
 Q4 separately, overtime counting with Q4 (FIBA). Technical fouls, and fouls
 without a player, do not count. A foul committed while its team had fewer
 than four fouls in the period moves `val` by `c_bonus` toward the team that
 drew it. The partner rule gives the drawer `+c_bonus` and the fouler
-`−c_bonus`; with no drawer, the fouler is charged alone. Offensive fouls
-count and are credited the same way.
+`−c_bonus`; a foul with no player fouled that the walk credits gets no
+step (amended 2026-12-26, as for trips). Offensive fouls count and are
+credited the same way.
 
 **Fitting the constants.** Per league, pooled over every loaded season,
 refitted by script (not nightly):

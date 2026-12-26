@@ -277,6 +277,50 @@ for (lg in c("il", "euro")) {
   })
 }
 
+# The bonus step on fouls that award no trip (most bonus rows): a counted foul
+# drawn before the fouling team's fifth team foul of the period (overtime
+# continues Q4) credits the player fouled c_bonus. The team-foul count is taken
+# here from the raw actions, not from player_rating_trips(), so a wrong count
+# there fails. Read only for defensive fouls worth nothing on their own (WPA
+# zero).
+raw_fouls <- function(lg, g) {
+  if (lg == "il") {
+    q("SELECT DISTINCT d.id, d.parent_action_id AS pid, d.quarter AS per, d.parameters_type AS ptype, l.team_id AS tid
+         FROM basketball_test.df_pts_poss_lineups_longer_mv d
+         JOIN basketball_test.lineups_lookup l ON l.game_id = d.game_id AND l.player_id = d.player_id
+        WHERE d.game_id = $1 AND d.type = 'foul'", list(g))
+  } else {
+    q("SELECT DISTINCT w.id, w.pid, w.per, w.ptype, r.team_id AS tid
+         FROM euroleague.wpa_actions_v w
+         JOIN euroleague.full_rosters r ON r.game_id = w.game_id AND r.player_id = w.player
+        WHERE w.game_id = $1 AND w.type = 'foul'", list(g))
+  }
+}
+for (lg in c("il", "euro")) {
+  k <- q("SELECT * FROM basketball_test.player_rating_play_constants WHERE league = $1", list(lg))
+  test_that(sprintf("a foul before the bonus credits the player fouled the bonus step (%s)", lg), {
+    n <- 0
+    for (g in rating_games(lg)) {
+      f <- raw_fouls(lg, g)
+      f <- f[!grepl("technical", f$ptype, ignore.case = TRUE), ]
+      f <- f[order(f$tid, pmin(f$per, 4), ifelse(is.na(f$pid), f$id, f$pid), f$id), ]
+      f$before <- ave(seq_len(nrow(f)), f$tid, pmin(f$per, 4), FUN = seq_along) - 1
+      # skipped: fouls that award a trip (pinned above) and offensive fouls,
+      # whose points value moves at the foul while their WPA waits for the
+      # turnover filed after it
+      tr <- q("SELECT action_id FROM basketball_test.player_rating_trips($1::text, $2::int4)
+                WHERE kind = 'foul' AND (awards_trip OR NOT defensive)", list(lg, g))
+      r <- q("SELECT action_id, kind, val, wpa FROM basketball_test.player_rating_plays($1::text, $2::int4) WHERE kind = 'foul drawn'", list(lg, g))
+      d <- merge(r[abs(r$wpa) < 1e-12, ], f, by.x = "action_id", by.y = "id")
+      d <- d[!d$action_id %in% tr$action_id, ]
+      n <- n + nrow(d)
+      want <- ifelse(d$before < 4, k$c_bonus, 0)
+      expect_lt(max(abs(d$val - want), 0), 1e-9, label = sprintf("game %s: drawer credit on fouls with no trip minus the bonus step", g))
+    }
+    expect_gt(n, 0)
+  })
+}
+
 test_that("no constants, no rating: a missing row raises an error that names the league", {
   g <- rating_games("il")[1]
   DBI::dbExecute(con, "BEGIN")
