@@ -231,7 +231,7 @@ ft_rate <- function(cl, k) ifelse(cl == "first", k$p_first, ifelse(cl == "specia
                           ifelse(cl == "tech", k$p_tech, ifelse(cl == "and1", k$p_and1, k$p_last))))
 trip_checks <- function(lg, g, k, b) {
   tr <- q("SELECT * FROM basketball_test.player_rating_trips($1::text, $2::int4)", list(lg, g))
-  r <- q("SELECT action_id, team_id, player_id, kind, val FROM basketball_test.player_rating_plays($1::text, $2::int4)", list(lg, g))
+  r <- q("SELECT action_id, team_id, player_id, kind, val, wpa FROM basketball_test.player_rating_plays($1::text, $2::int4)", list(lg, g))
   aw <- tr[tr$kind == "foul" & tr$awards_trip, ]
   one <- names(which(table(aw$trip_id) == 1))
   out <- lapply(one, function(tid) {
@@ -244,11 +244,16 @@ trip_checks <- function(lg, g, k, b) {
     want_r <- sum(e) + if (and1 && fts$t[1] > 0) 2 * b else 0
     pre <- f$counts_as_team_foul && f$team_fouls_before < 4
     drawn <- r$val[r$action_id == f$action_id & r$kind == "foul drawn"]
+    # a foul can also move the state itself (it ends the transition premium
+    # after a steal, or a EuroLeague and-one's foul is filed after its free
+    # throw): the drawer check needs a foul worth nothing on its own, which is
+    # a foul whose WPA is zero
+    own0 <- all(abs(r$wpa[r$action_id == f$action_id & r$kind == "foul drawn"]) < 1e-12)
     ft_val <- r$val[r$action_id %in% fts$action_id & grepl("^free throw", r$kind)]
     # a trip counts only with a player fouled and every free throw by a
     # rostered shooter (each then has its own credit row); others stay as before
     data.frame(trip = tid, has_drawn = length(drawn) == 1 && length(ft_val) == nrow(fts), and1 = and1,
-               drawn = if (length(drawn) == 1) drawn else NA,
+               drawn = if (length(drawn) == 1) drawn else NA, own0 = own0,
                want = want_r + if (pre) k$c_bonus else 0,
                ft_sum = sum(ft_val), face = sum(ft_face(fts$ft_class, fts$made, fts$t, b)), e = sum(e))
   })
@@ -263,8 +268,8 @@ for (lg in c("il", "euro")) {
       d <- trip_checks(lg, g, k, rating_b)
       if (is.null(d)) next
       d <- d[d$has_drawn, ]
-      n <- n + nrow(d)
-      expect_lt(max(abs(d$drawn - d$want), 0), 1e-9, label = sprintf("game %s: drawer credit minus expected value", g))
+      n <- n + sum(d$own0)
+      expect_lt(max(abs(d$drawn[d$own0] - d$want[d$own0]), 0), 1e-9, label = sprintf("game %s: drawer credit minus expected value", g))
       # the free throws keep only their difference from what was expected
       expect_lt(max(abs(d$ft_sum - (d$face - d$e)), 0), 1e-9, label = sprintf("game %s: free throws minus (face - expected)", g))
     }
