@@ -213,3 +213,134 @@ for (gy in db_test_seasons()) {
     expect_true(all(is.na(r$value)) && all(is.na(r$lev_value)))
   })
 }
+
+# Free-throw trips and the bonus step (design
+# docs/superpowers/specs/2026-12-26-rating-free-throw-trips-design.md): the
+# foul that awards a trip is credited, toward the player fouled, with the
+# trip's expected value from player_rating_play_constants; each free throw then
+# only moves by its difference from that; a counted foul before the bonus adds
+# c_bonus. Only for fouls with a player fouled and free throws by rostered
+# shooters. Recomputed here in R from the stored constants and the trips.
+rating_b <- q("SELECT ball_value FROM basketball_test.win_prob_model WHERE active")$ball_value
+loose <- 156 / 1172
+ft_face <- function(cl, made, t, b) {
+  last <- cl %in% c("last", "and1") & t > 0
+  ifelse(last, ifelse(made, 1 - 2 * b, b * (2 * loose - 1) - b), ifelse(made, 1, 0))
+}
+ft_rate <- function(cl, k) ifelse(cl == "first", k$p_first, ifelse(cl == "special", k$p_special,
+                          ifelse(cl == "tech", k$p_tech, ifelse(cl == "and1", k$p_and1, k$p_last))))
+trip_checks <- function(lg, g, k, b) {
+  tr <- q("SELECT * FROM basketball_test.player_rating_trips($1::text, $2::int4)", list(lg, g))
+  r <- q("SELECT action_id, team_id, player_id, kind, val, wpa FROM basketball_test.player_rating_plays($1::text, $2::int4)", list(lg, g))
+  aw <- tr[tr$kind == "foul" & tr$awards_trip, ]
+  one <- names(which(table(aw$trip_id) == 1))
+  out <- lapply(one, function(tid) {
+    f <- aw[aw$trip_id == tid, ]
+    fts <- tr[tr$kind == "freeThrow" & tr$trip_id %in% as.numeric(tid), ]
+    if (!nrow(fts)) return(NULL)
+    p <- ft_rate(fts$ft_class, k)
+    e <- p * ft_face(fts$ft_class, TRUE, fts$t, b) + (1 - p) * ft_face(fts$ft_class, FALSE, fts$t, b)
+    and1 <- f$action_id != as.numeric(tid)
+    want_r <- sum(e) + if (and1 && fts$t[1] > 0) 2 * b else 0
+    pre <- f$counts_as_team_foul && f$team_fouls_before < 4
+    drawn <- r$val[r$action_id == f$action_id & r$kind == "foul drawn"]
+    # a foul can also move the state itself (it ends the transition premium
+    # after a steal, or a EuroLeague and-one's foul is filed after its free
+    # throw): the drawer check needs a foul worth nothing on its own, which is
+    # a foul whose WPA is zero
+    own0 <- all(abs(r$wpa[r$action_id == f$action_id & r$kind == "foul drawn"]) < 1e-12)
+    ft_val <- r$val[r$action_id %in% fts$action_id & grepl("^free throw", r$kind)]
+    # a trip counts only with a player fouled and every free throw by a
+    # rostered shooter (each then has its own credit row); others stay as before
+    data.frame(trip = tid, has_drawn = length(drawn) == 1 && length(ft_val) == nrow(fts), and1 = and1,
+               drawn = if (length(drawn) == 1) drawn else NA, own0 = own0,
+               want = want_r + if (pre) k$c_bonus else 0,
+               ft_sum = sum(ft_val), face = sum(ft_face(fts$ft_class, fts$made, fts$t, b)), e = sum(e))
+  })
+  do.call(rbind, out)
+}
+for (lg in c("il", "euro")) {
+  k <- q("SELECT * FROM basketball_test.player_rating_play_constants WHERE league = $1", list(lg))
+  test_that(sprintf("a trip's foul carries its expected value, and its free throws add up to their face values (%s)", lg), {
+    expect_equal(nrow(k), 1)
+    n <- 0
+    for (g in rating_games(lg)) {
+      d <- trip_checks(lg, g, k, rating_b)
+      if (is.null(d)) next
+      d <- d[d$has_drawn, ]
+      n <- n + sum(d$own0)
+      expect_lt(max(abs(d$drawn[d$own0] - d$want[d$own0]), 0), 1e-9, label = sprintf("game %s: drawer credit minus expected value", g))
+      # the free throws keep only their difference from what was expected
+      expect_lt(max(abs(d$ft_sum - (d$face - d$e)), 0), 1e-9, label = sprintf("game %s: free throws minus (face - expected)", g))
+    }
+    expect_gt(n, 0)
+  })
+}
+
+# The bonus step on fouls that award no trip (most bonus rows): a counted foul
+# drawn before the fouling team's fifth team foul of the period (overtime
+# continues Q4) credits the player fouled c_bonus. The team-foul count is taken
+# here from the raw actions, not from player_rating_trips(), so a wrong count
+# there fails. Read only for defensive fouls worth nothing on their own (WPA
+# zero).
+raw_fouls <- function(lg, g) {
+  if (lg == "il") {
+    q("SELECT DISTINCT d.id, d.parent_action_id AS pid, d.quarter AS per, d.parameters_type AS ptype, l.team_id AS tid
+         FROM basketball_test.df_pts_poss_lineups_longer_mv d
+         JOIN basketball_test.lineups_lookup l ON l.game_id = d.game_id AND l.player_id = d.player_id
+        WHERE d.game_id = $1 AND d.type = 'foul'", list(g))
+  } else {
+    q("SELECT DISTINCT w.id, w.pid, w.per, w.ptype, r.team_id AS tid
+         FROM euroleague.wpa_actions_v w
+         JOIN euroleague.full_rosters r ON r.game_id = w.game_id AND r.player_id = w.player
+        WHERE w.game_id = $1 AND w.type = 'foul'", list(g))
+  }
+}
+for (lg in c("il", "euro")) {
+  k <- q("SELECT * FROM basketball_test.player_rating_play_constants WHERE league = $1", list(lg))
+  test_that(sprintf("a foul before the bonus credits the player fouled the bonus step (%s)", lg), {
+    n <- 0
+    for (g in rating_games(lg)) {
+      f <- raw_fouls(lg, g)
+      f <- f[!grepl("technical", f$ptype, ignore.case = TRUE), ]
+      f <- f[order(f$tid, pmin(f$per, 4), ifelse(is.na(f$pid), f$id, f$pid), f$id), ]
+      f$before <- ave(seq_len(nrow(f)), f$tid, pmin(f$per, 4), FUN = seq_along) - 1
+      # skipped: fouls that award a trip (pinned above) and offensive fouls,
+      # whose points value moves at the foul while their WPA waits for the
+      # turnover filed after it
+      tr <- q("SELECT action_id FROM basketball_test.player_rating_trips($1::text, $2::int4)
+                WHERE kind = 'foul' AND (awards_trip OR NOT defensive)", list(lg, g))
+      r <- q("SELECT action_id, kind, val, wpa FROM basketball_test.player_rating_plays($1::text, $2::int4) WHERE kind = 'foul drawn'", list(lg, g))
+      d <- merge(r[abs(r$wpa) < 1e-12, ], f, by.x = "action_id", by.y = "id")
+      d <- d[!d$action_id %in% tr$action_id, ]
+      n <- n + nrow(d)
+      want <- ifelse(d$before < 4, k$c_bonus, 0)
+      expect_lt(max(abs(d$val - want), 0), 1e-9, label = sprintf("game %s: drawer credit on fouls with no trip minus the bonus step", g))
+    }
+    expect_gt(n, 0)
+  })
+}
+
+test_that("no constants, no rating: a missing row raises an error that names the league", {
+  g <- rating_games("il")[1]
+  DBI::dbExecute(con, "BEGIN")
+  on.exit(try(DBI::dbExecute(con, "ROLLBACK"), silent = TRUE), add = TRUE)
+  DBI::dbExecute(con, "DELETE FROM basketball_test.player_rating_play_constants WHERE league = 'il'")
+  msg <- tryCatch({ q("SELECT * FROM basketball_test.player_rating_plays('il', $1::int4)", list(g)); "no error" },
+                  error = function(e) conditionMessage(e))
+  DBI::dbExecute(con, "ROLLBACK")
+  expect_match(msg, "no play constants for league il", fixed = TRUE)
+})
+
+test_that("overtime continues Q4's team-foul count (il)", {
+  n <- 0
+  for (g in rating_games("il")) {
+    tr <- q("SELECT * FROM basketball_test.player_rating_trips('il', $1::int4) WHERE kind = 'foul' AND counts_as_team_foul", list(g))
+    q4 <- tr[tr$per == 4, ]; o <- tr[tr$per > 4, ]
+    n <- n + nrow(o)
+    for (tm in unique(o$foul_team_id)) {
+      expect_equal(min(o$team_fouls_before[o$foul_team_id == tm]), sum(q4$foul_team_id == tm), info = sprintf("game %s team %s", g, tm))
+    }
+  }
+  skip_if(n == 0, "no counted overtime foul in the nightly scope")
+})

@@ -46,7 +46,12 @@ placed AS (
          CASE WHEN c.kind IN ('assist', 'steal', 'block', 'foul drawn') THEN
            (SELECT min(d.id)::int4
               FROM basketball_test.df_pts_poss_lineups_longer_mv d
-             WHERE d.game_id = c.game_id AND d.parent_action_id = c.play_id
+             WHERE d.game_id = c.game_id
+               -- an and-one's player fouled hangs off the shot the foul hangs off
+               AND (d.parent_action_id = c.play_id
+                    OR (c.kind = 'foul drawn' AND d.parent_action_id =
+                          (SELECT f.parent_action_id FROM basketball_test.df_pts_poss_lineups_longer_mv f
+                            WHERE f.game_id = c.game_id AND f.id = c.play_id LIMIT 1)))
                AND d.team_id = c.team_id AND d.player_id = c.player_id
                AND d.type = CASE c.kind WHEN 'foul drawn' THEN 'foul-drawn' ELSE c.kind END)
          ELSE c.play_id END AS action_id
