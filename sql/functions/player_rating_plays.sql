@@ -223,11 +223,27 @@ AS $function$
   bv AS (
     SELECT (md.m).ball_value AS b FROM model md
   ),
-  -- trips with exactly one awarding foul; any other trip is valued as before
+  -- fouls with a rostered player fouled (an and-one's hangs off the shot):
+  -- only these carry a trip's value or the bonus step, since the walk credits
+  -- no one for the others
+  drawn AS (
+    SELECT f.action_id
+      FROM tr f
+     WHERE f.kind = 'foul'
+       AND EXISTS (SELECT 1 FROM partner pp
+                    WHERE pp.type = 'foul-drawn' AND pp.pid IN (f.action_id, f.trip_id)
+                      AND pp.tid IS DISTINCT FROM f.foul_team_id)
+  ),
+  -- trips with exactly one awarding foul, drawn, and every free throw by a
+  -- rostered player; any other trip is valued as before
   trip_ok AS (
     SELECT f.trip_id, min(f.action_id) AS foul_id
       FROM tr f WHERE f.kind = 'foul' AND f.trip_id IS NOT NULL
-     GROUP BY f.trip_id HAVING count(*) = 1
+     GROUP BY f.trip_id
+    HAVING count(*) = 1 AND bool_and(f.action_id IN (SELECT d.action_id FROM drawn d))
+       AND NOT EXISTS (SELECT 1 FROM tr x JOIN act a ON a.id = x.action_id
+                        WHERE x.kind = 'freeThrow' AND x.trip_id = f.trip_id
+                          AND NOT EXISTS (SELECT 1 FROM roster r WHERE r.player = a.player))
   ),
   -- each free throw's expected value: its make rate times its value made plus
   -- the rest times its value missed, the values the walk gives it (a last free
@@ -270,6 +286,7 @@ AS $function$
         SELECT f.action_id, -(CASE WHEN f.foul_team_id = g.home_id THEN 1 ELSE -1 END) * c.c_bonus
           FROM tr f CROSS JOIN cst c CROSS JOIN game g
          WHERE f.kind = 'foul' AND f.counts_as_team_foul AND f.team_fouls_before < 4
+           AND f.action_id IN (SELECT d.action_id FROM drawn d)
       ) u
      GROUP BY u.id
   ),

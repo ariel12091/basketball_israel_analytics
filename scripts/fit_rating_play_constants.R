@@ -16,7 +16,8 @@
 #
 # Usage (from the repo root; port 5432, the ETL role):
 #   Rscript scripts/fit_rating_play_constants.R           read-only, prints the fit
-#   ... --write   with CONFIRM_RATING_CONSTANTS=1: upsert the rows
+#   ... --write   with CONFIRM_RATING_CONSTANTS=1: upsert the rows, then (live
+#                 schema) re-rate every game; --no-rating-refresh skips that
 #   RATING_SCHEMA=rating_dry   read and write the dry-run copies
 #   RATING_LEAGUES=il,euro     RATING_SEASONS=2026 (game_year list; default all)
 #   RATING_GAME_LIMIT=20       the first N games only (a smoke run; never with --write)
@@ -105,9 +106,12 @@ fits <- do.call(rbind, lapply(leagues, fit_league))
 print(fits, row.names = FALSE)
 
 # The check season: fitted on 2025-26 alone, the Israeli fit reproduces the
-# scratch measurement of 2026-12-26.
+# make rates counted straight from that season's player_rating_trips() rows
+# (2026-12-26: and1 916, first 3658, last 3539, tech 192 free throws). The
+# study's own numbers (and-one 0.669) grouped free throws by clock, not by the
+# feed's link, and are not a reference.
 if (identical(seasons, 2026L) && "il" %in% leagues) {
-  ref <- c(p_first = 0.700, p_last = 0.752, p_and1 = 0.669, p_tech = 0.761, c_bonus = 0.080)
+  ref <- c(p_first = 0.7023, p_last = 0.7525, p_and1 = 0.6878, p_tech = 0.7604, c_bonus = 0.086)
   got <- unlist(fits[fits$league == "il", names(ref)])
   bad <- abs(got - ref) > 0.01
   if (any(bad)) stop("2025-26 check: ", paste(sprintf("%s %.3f vs %.3f", names(ref)[bad], got[bad], ref[bad]), collapse = "; "))
@@ -128,4 +132,9 @@ if (write_fit) {
                                     "foul_rate", "bonus_extra", "scale", "n_trips", "n_fouls", "seasons")])))
   }
   cat(sprintf("wrote %d rows to %s.player_rating_play_constants\n", nrow(fits), schema))
+  # new constants change every game's rating counts: re-rate them all
+  if (schema == "basketball_test" && !"--no-rating-refresh" %in% args) {
+    source("scripts/lib/refresh_player_ratings.R")
+    refresh_player_ratings(con)
+  }
 }

@@ -9,8 +9,21 @@
 #                 objects (committed, so the fit script can read it); reads
 #                 nothing heavy
 #   --task 1      the Task 1 gates against rating_dry (light: a few games)
-#   --heavy       add the gates that read a full season (announce first)
+#   --task 3      the Task 3 gates against rating_dry (light: 6 + 5 games)
+#   --heavy       run the gates on every 2025-26 game, and (task 3) list the 20
+#                 players whose True PIR moves most (announce first)
 #   --dry-drop    drop rating_dry
+#   --apply       with CONFIRM_RATING_TRIPS=1, only on the user's "apply": deploy
+#                 to basketball_test with the constants the rehearsal fitted
+#                 into rating_dry, read the catalogue back, check that a missing
+#                 row raises, re-rate every game (scripts/lib/refresh_player_ratings.R),
+#                 then drop rating_dry
+#
+# The rehearsal, in order (heavy; tell the user first):
+#   Rscript scripts/apply_rating_trips.R --dry-setup --task 1 --heavy
+#   RATING_SCHEMA=rating_dry CONFIRM_RATING_CONSTANTS=1 Rscript scripts/fit_rating_play_constants.R --write
+#   RATING_SCHEMA=rating_dry RATING_SEASONS=2026 RATING_LEAGUES=il Rscript scripts/fit_rating_play_constants.R
+#   Rscript scripts/apply_rating_trips.R --task 3 --heavy
 #
 # Connects as the ETL role on port 5432 (etl/.Renviron).
 
@@ -129,7 +142,14 @@ if (identical(task, 1L)) {
     t0 <- Sys.time()
     s <- do.call(rbind, lapply(g26, function(g) { r <- trips("il", g); r <- r[r$kind == "freeThrow" & r$ft_pos == 1 & !is.na(r$trip_id), ]; data.frame(n = r$ft_n) }))
     tb <- table(s$n); print(tb)
-    ref <- c(`1` = 895, `2` = 3483, `3` = 83)
+    # the reference: free throws grouped by their parent straight from the
+    # action table (the clock-grouped study counts, 895/3483/83, are not one)
+    rc <- q("SELECT n, count(*) AS trips FROM (SELECT d.game_id, d.parent_action_id, count(DISTINCT d.id) AS n
+               FROM basketball_test.df_pts_poss_lineups_longer_mv d
+              WHERE d.game_id = ANY($1::int4[]) AND d.type = 'freeThrow' AND d.parent_action_id <> d.id
+              GROUP BY 1, 2) z GROUP BY n ORDER BY n", list(paste0("{", paste(g26, collapse = ","), "}")))
+    print(rc)
+    ref <- setNames(rc$trips[rc$n <= 3], rc$n[rc$n <= 3])
     gate("classes_2026", all(abs(tb[names(ref)] / ref - 1) <= 0.03),
          sprintf("%d games (%.0fs)", length(g26), as.numeric(difftime(Sys.time(), t0, units = "secs"))))
   }
@@ -156,6 +176,29 @@ check_game <- function(lg, g, k, b) {
           all(abs(nw$wpa[extra]) < 1e-12)
   ft <- tr[tr$kind == "freeThrow" & !is.na(tr$trip_id), ]; fo <- tr[tr$kind == "foul", ]
   aw <- fo[fo$awards_trip, ]; okt <- names(which(table(aw$trip_id) == 1))
+  # the oracle's own reading of "drawn": a foul drawn row by a rostered player
+  # of the other team, on the foul or (an and-one) on its shot, in the raw plays
+  raw <- q(if (lg == "il") "SELECT d.id, d.parent_action_id AS pid, d.player_id, d.team_id FROM basketball_test.df_pts_poss_lineups_longer_mv d
+                            JOIN basketball_test.lineups_lookup l ON l.game_id = d.game_id AND l.player_id = d.player_id AND l.team_id = d.team_id
+                           WHERE d.game_id = $1 AND d.type = 'foul-drawn' AND d.type_lineup = 'offense'"
+           else "SELECT w.id, w.pid, w.player AS player_id, r.team_id FROM euroleague.wpa_actions_v w
+                   JOIN euroleague.full_rosters r ON r.game_id = w.game_id AND r.player_id = w.player
+                  WHERE w.game_id = $1 AND w.type = 'foul-drawn'", list(g))
+  raw <- unique(raw)
+  # as the walk's partner: the first rostered foul-drawn row of each parent
+  # (a feed that files the fouler first, EuroLeague game 1367, has no drawer)
+  raw <- raw[order(raw$pid, raw$id), ]; raw <- raw[!duplicated(raw$pid), ]
+  is_drawn <- function(fid, tid, ft) any(!is.na(raw$pid) & raw$pid %in% na.omit(c(fid, tid)) & raw$team_id != ft)
+  ros <- q(if (lg == "il") "SELECT DISTINCT player_id FROM basketball_test.lineups_lookup WHERE game_id = $1"
+           else "SELECT DISTINCT player_id FROM euroleague.full_rosters WHERE game_id = $1", list(g))$player_id
+  ftp <- q(if (lg == "il") "SELECT DISTINCT id, player_id FROM basketball_test.df_pts_poss_lineups_longer_mv WHERE game_id = $1 AND type = 'freeThrow'"
+           else "SELECT DISTINCT id, player AS player_id FROM euroleague.wpa_actions_v WHERE game_id = $1 AND type = 'freeThrow'", list(g))
+  okt <- Filter(function(tid) {
+    f <- aw[aw$trip_id == tid, ]
+    fid <- ftp$player_id[ftp$id %in% ft$action_id[ft$trip_id == tid]]
+    is_drawn(f$action_id, as.numeric(tid), f$foul_team_id) && all(fid %in% ros)
+  }, okt)
+  n_undrawn <- sum(table(aw$trip_id) == 1) - length(okt)
   ft_ok <- ft[as.character(ft$trip_id) %in% okt, ]
   ft_ok$e <- ft_expect(ft_ok$ft_class, ft_ok$t, k, b)
   tsum <- function(d, ids, tm) sum(d$val[d$action_id %in% ids & d$team_id == tm])
@@ -176,56 +219,89 @@ check_game <- function(lg, g, k, b) {
   res <- do.call(rbind, res)
   if (is.null(res)) res <- data.frame(trip = character(), shoot_diff = numeric(), foul_diff = numeric(), r = numeric(),
     buzzer = logical(), fouler = integer(), shooter_team = integer(), pre = logical(), drawn = logical(), tech = logical())
-  # what each side's total should move by: the fouler pays R (and the bonus step
-  # before the bonus); the shooting team is unchanged when a drawer took R, and
-  # pays R itself when no one drew the foul (technicals)
-  res$want_shoot <- ifelse(res$drawn, 0, -res$r) + ifelse(res$drawn & res$pre, k$c_bonus, 0)
+  # what each side's total should move by: the fouler pays R and, before the
+  # bonus, the bonus step, which the shooting team gains
+  res$want_shoot <- ifelse(res$pre, k$c_bonus, 0)
   res$want_foul <- -res$r - ifelse(res$pre, k$c_bonus, 0)
   orph <- ft$action_id[!(as.character(ft$trip_id) %in% okt)]
   orph <- c(orph, tr$action_id[tr$kind == "freeThrow" & is.na(tr$trip_id)])
   orph_ok <- abs(sum(nw$val[nw$action_id %in% orph]) - sum(bf$val[bf$action_id %in% orph])) < 1e-9
   # team change: conceded trips' R, the bonus step committed and drawn
   pre <- fo[fo$counts_as_team_foul & fo$team_fouls_before < 4, ]
+  pre <- pre[vapply(seq_len(nrow(pre)), function(i) is_drawn(pre$action_id[i], pre$trip_id[i], pre$foul_team_id[i]), logical(1)), ]
   teams <- unique(nw$team_id)
   tc <- vapply(teams, function(tm) {
     got <- sum(nw$val[nw$team_id == tm]) - sum(bf$val[bf$team_id == tm])
-    drawn_pre <- pre$action_id %in% nw$action_id[nw$kind == "foul drawn"]
     want <- -sum(res$r[!is.na(res$fouler) & res$fouler == tm]) -
-            sum(res$r[!res$drawn & res$shooter_team == tm]) -
-            k$c_bonus * sum(pre$foul_team_id == tm) + k$c_bonus * sum(pre$foul_team_id != tm & drawn_pre)
+            k$c_bonus * sum(pre$foul_team_id == tm) + k$c_bonus * sum(pre$foul_team_id != tm)
     got - want
   }, numeric(1))
   # per free throw: new minus before = minus its expected value (shooter rows)
   fr <- merge(nw[grepl("^free throw", nw$kind), c("action_id", "player_id", "val")],
               bf[grepl("^free throw", bf$kind), c("action_id", "player_id", "val")], by = c("action_id", "player_id"))
   fr <- merge(fr, ft_ok[, c("action_id", "e", "ft_class")])
-  list(same = same, res = res, orph_ok = orph_ok, tc = tc, fr = fr, n_extra = length(extra))
+  pl <- function(d, sel = TRUE) { d <- d[sel, ]; if (!nrow(d)) return(setNames(numeric(), character()))
+    tapply(d$val, d$player_id, sum) }
+  ids <- unique(c(nw$player_id, bf$player_id))
+  get <- function(v) { out <- setNames(numeric(length(ids)), ids); out[names(v)] <- v; out }
+  mv <- data.frame(player_id = ids,
+                   diff = get(pl(nw)) - get(pl(bf)),
+                   fouls = get(pl(nw, nw$kind == "foul")) - get(pl(bf, bf$kind == "foul")),
+                   drawn = get(pl(nw, nw$kind == "foul drawn")) - get(pl(bf, bf$kind == "foul drawn")))
+  list(same = same, res = res, orph_ok = orph_ok, tc = tc, fr = fr, n_extra = length(extra), mv = mv, n_undrawn = n_undrawn)
 }
 if (identical(task, 3L)) {
   b <- ball_b()
   gs <- list(il = if (heavy) season_games_il(2026) else c(newest("il", 5), OT_GAME_IL),
              euro = if (heavy) q("SELECT game_id FROM euroleague.final_schedule WHERE is_home AND has_won IS NOT NULL AND game_year = 2026 ORDER BY game_id")$game_id
                     else newest("euro", 5))
+  only <- Sys.getenv("TRIP_LEAGUES")
+  if (nzchar(only)) gs <- gs[strsplit(only, ",")[[1]]]
+  # TRIP_GAMES=a,b: recheck named games (with TRIP_LEAGUES naming their league)
+  if (nzchar(Sys.getenv("TRIP_GAMES"))) gs <- lapply(gs, function(v) as.integer(strsplit(Sys.getenv("TRIP_GAMES"), ",")[[1]]))
   for (lg in names(gs)) {
     k <- cst(lg); t0 <- Sys.time()
     out <- lapply(gs[[lg]], function(g) tryCatch(check_game(lg, g, k, b), error = function(e) { cat("game", g, conditionMessage(e), "\n"); NULL }))
     names(out) <- gs[[lg]]; out <- Filter(Negate(is.null), out)
+    # every game's results, so a failure is a lookup, not a rerun
+    if (heavy) saveRDS(out, sprintf("C:/Users/ariel/AppData/Local/Temp/claude/s/538611230897/scratchpad/task3_%s.rds", lg))
     res <- do.call(rbind, lapply(names(out), function(g) cbind(game = g, out[[g]]$res)))
     fr <- do.call(rbind, lapply(out, `[[`, "fr"))
     gate(paste0("games_ran_", lg), length(out) == length(gs[[lg]]), sprintf("%d of %d games", length(out), length(gs[[lg]])))
     gate(paste0("wpa_lev_identical_", lg), all(vapply(out, `[[`, logical(1), "same")),
          sprintf("%d new rows (all wpa 0)", sum(vapply(out, `[[`, numeric(1), "n_extra"))))
     bad <- res[abs(res$shoot_diff - res$want_shoot) > 1e-9, ]
-    gate(paste0("shooter_totals_", lg), nrow(bad) == 0, sprintf("%d trips, %d at the buzzer, %d not drawn (%d technical)",
-         nrow(res), sum(res$buzzer), sum(!res$drawn), sum(res$tech)))
+    gate(paste0("shooter_totals_", lg), nrow(bad) == 0 && all(res$drawn), sprintf("%d trips, %d at the buzzer, %d (%d technical) valued as before",
+         nrow(res), sum(res$buzzer), sum(vapply(out, `[[`, numeric(1), "n_undrawn")), sum(res$tech)))
     if (nrow(bad)) print(head(bad, 10))
     badf <- res[!is.na(res$foul_diff) & abs(res$foul_diff - res$want_foul) > 1e-9, ]
     gate(paste0("fouler_charge_", lg), nrow(badf) == 0, sprintf("mean charge %.3f", mean(res$r)))
     if (nrow(badf)) print(head(badf, 10))
-    gate(paste0("team_change_", lg), max(abs(unlist(lapply(out, `[[`, "tc")))) < 1e-9, "")
+    tcg <- vapply(out, function(o) max(abs(o$tc)), numeric(1))
+    gate(paste0("team_change_", lg), max(tcg) < 1e-9, if (any(tcg >= 1e-9)) paste("games", paste(names(tcg)[tcg >= 1e-9], collapse = ","),
+         "off by", paste(sprintf("%.4f", tcg[tcg >= 1e-9]), collapse = ",")) else "")
+    if (any(tcg >= 1e-9)) saveRDS(out[tcg >= 1e-9], sprintf("C:/Users/ariel/AppData/Local/Temp/claude/s/538611230897/scratchpad/tc_bad_%s.rds", lg))
     gate(paste0("ft_values_", lg), max(abs(fr$val.x - fr$val.y + fr$e)) < 1e-9, sprintf("%d free throws", nrow(fr)))
     gate(paste0("orphan_trips_", lg), all(vapply(out, `[[`, logical(1), "orph_ok")), "")
     cat(sprintf("%s: %d games (%.0fs)\n", lg, length(out), as.numeric(difftime(Sys.time(), t0, units = "secs"))))
+    if (heavy) {
+      # movers: True PIR per game before vs after, centred (k moves with the new sums)
+      mv <- do.call(rbind, lapply(out, `[[`, "mv"))
+      mv <- aggregate(cbind(diff, fouls, drawn) ~ player_id, mv, sum)
+      tb <- if (lg == "il") "basketball_test.player_traditional_by_game" else "euroleague.player_traditional_by_game"
+      ps <- q(sprintf("SELECT player_id, sum(poss_on_floor) AS poss, count(DISTINCT game_id) AS gp FROM %s
+                       WHERE game_id = ANY($1::int8[]) GROUP BY player_id", tb), list(paste0("{", paste(names(out), collapse = ","), "}")))
+      mv <- merge(mv, ps)
+      dk <- sum(mv$diff) / sum(mv$poss)
+      mv$centred_pg <- (mv$diff - dk * mv$poss) / mv$gp
+      mv$fouls_pg <- mv$fouls / mv$gp; mv$drawn_pg <- mv$drawn / mv$gp
+      reg <- mv[mv$gp >= 10, ]
+      cat(sprintf("%s 2025-26: league shift per possession %.4f; players with 10+ games %d\n", lg, dk, nrow(reg)))
+      cat("centred change per game, quantiles:\n"); print(round(quantile(reg$centred_pg, c(0, .05, .25, .5, .75, .95, 1)), 3))
+      top <- reg[order(-abs(reg$centred_pg)), c("player_id", "gp", "centred_pg", "fouls_pg", "drawn_pg")][1:20, ]
+      cat("the 20 who move most (per game: change, from fouls committed, from fouls drawn):\n"); print(top, row.names = FALSE, digits = 3)
+      saveRDS(mv, sprintf("C:/Users/ariel/AppData/Local/Temp/claude/s/538611230897/scratchpad/movers_%s.rds", lg))
+    }
     if (lg == "il") {
       ex <- fr[!duplicated(fr$ft_class), ]
       ex$new <- ex$val.x; ex$before <- ex$val.y
@@ -263,10 +339,50 @@ if (identical(task, 3L)) {
   x("ROLLBACK")
   gate("missing_constants", grepl("no play constants for league il", msg, fixed = TRUE), substr(msg, 1, 80))
   # timing
-  tg <- head(gs$il, 20)
+  tg <- head(if (is.null(gs$il)) newest("il", 20) else gs$il, 20)
   tm <- function(fn) { t0 <- Sys.time(); for (g in tg) plays("il", g, fn); as.numeric(difftime(Sys.time(), t0, units = "secs")) / length(tg) * 1000 }
   a0 <- tm("player_rating_plays__before"); a1 <- tm("player_rating_plays")
   gate("timing", a1 <= 1.2 * a0 + 30, sprintf("%.0f ms before, %.0f ms new, per game", a0, a1))
+}
+
+# ---- Task 4: apply -----------------------------------------------------------
+if (flag("--apply")) {
+  if (!identical(Sys.getenv("CONFIRM_RATING_TRIPS"), "1")) stop("--apply needs CONFIRM_RATING_TRIPS=1")
+  fit <- q(sprintf("SELECT * FROM %s.player_rating_play_constants ORDER BY league", DRY))
+  if (!identical(fit$league, c("euro", "il")) || any(fit$seasons == "fixture"))
+    stop("rating_dry holds no fitted rows for both leagues: run the rehearsal's fit first")
+  x("BEGIN")
+  x("SET LOCAL lock_timeout = '5s'"); x("SET LOCAL statement_timeout = '5min'")
+  ok <- tryCatch({
+    x(read_sql("sql/migrations/2026-12-26_rating_trips.sql"))
+    x(sprintf("INSERT INTO basketball_test.player_rating_play_constants SELECT * FROM %s.player_rating_play_constants", DRY))
+    for (f in NEW_FILES[-1]) { x(read_sql(f)); cat("deployed", f, "\n") }
+    x("COMMIT"); TRUE
+  }, error = function(e) { x("ROLLBACK"); stop("apply rolled back: ", conditionMessage(e)) })
+  # read the catalogue back
+  cat_ <- q("SELECT (SELECT count(*) FROM basketball_test.player_rating_play_constants) AS rows,
+                    (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                      WHERE n.nspname = 'basketball_test' AND p.proname IN ('player_rating_trips', 'player_rating_play_constants_for')) AS fns,
+                    (SELECT prosrc LIKE '%player_rating_trips%' FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                      WHERE n.nspname = 'basketball_test' AND p.proname = 'player_rating_plays') AS walk_new,
+                    (SELECT prosrc LIKE '%an and-one%' FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                      WHERE n.nspname = 'basketball_test' AND p.proname = 'player_rating_credits') AS credits_new,
+                    has_function_privilege('service_role', 'basketball_test.player_rating_trips(text, integer)', 'EXECUTE') AS grant_trips,
+                    has_function_privilege('service_role', 'basketball_test.player_rating_plays(text, integer)', 'EXECUTE') AS grant_plays,
+                    has_table_privilege('service_role', 'basketball_test.player_rating_play_constants', 'SELECT') AS grant_table")
+  print(cat_)
+  gate("catalogue", cat_$rows == 2 && cat_$fns == 2 && cat_$walk_new && cat_$credits_new &&
+                    cat_$grant_trips && cat_$grant_plays && cat_$grant_table, "")
+  # a missing row raises (its own transaction, rolled back)
+  x("BEGIN"); x("DELETE FROM basketball_test.player_rating_play_constants WHERE league = 'il'")
+  msg <- tryCatch({ q("SELECT * FROM basketball_test.player_rating_plays('il', $1::int4)", list(OT_GAME_IL)); "no error" },
+                  error = function(e) conditionMessage(e))
+  x("ROLLBACK")
+  gate("missing_constants_live", grepl("no play constants for league il", msg, fixed = TRUE), substr(msg, 1, 80))
+  if (length(failed)) stop("FAILED after commit: ", paste(failed, collapse = ", "), " (the re-rate did not run)")
+  source("scripts/lib/refresh_player_ratings.R")
+  refresh_player_ratings(con)
+  x(sprintf("DROP SCHEMA IF EXISTS %s CASCADE", DRY)); cat("rating_dry dropped\n")
 }
 
 if (length(failed)) stop("FAILED: ", paste(failed, collapse = ", "))
