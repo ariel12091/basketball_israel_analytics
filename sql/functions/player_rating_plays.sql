@@ -6,6 +6,13 @@
 -- margin + ball_value x ball (+ steal_value x ball after a steal); lev = the slope
 -- of win probability before the play; wpa = player_wpa_plays' value of the row
 -- (0 where only the points value moved).
+-- Free-throw trips and the bonus step (docs/superpowers/specs/2026-12-26-rating-free-throw-trips-design.md):
+-- val alone gains a per-play adjustment, from player_rating_trips() and the
+-- league's player_rating_play_constants row (an error when it is missing): the
+-- awarding foul +R (the trip's expected value; and-one +2b more), each free
+-- throw minus its expected value, an and-one's basket -2b (a plain make), and
+-- a counted foul before the bonus c_bonus toward the team that drew it. A trip
+-- sums to its free throws' face values; d, wpa and lev are unchanged.
 CREATE OR REPLACE FUNCTION basketball_test.player_rating_plays(p_league text, p_game_id integer)
  RETURNS TABLE(seq integer, action_id bigint, team_id integer, player_id integer, kind text, val double precision, lev double precision, wpa double precision)
  LANGUAGE sql
@@ -83,6 +90,11 @@ AS $function$
              WHERE a.type = 'foul' AND a.ptype ~* 'unsportsmanlike|disqualif') x
      GROUP BY x.ft_pid
   ),
+  -- The game's free-throw trips and team fouls (player_rating_trips: the one
+  -- owner of how a trip is recognised).
+  tr AS (
+    SELECT * FROM basketball_test.player_rating_trips(p_league, p_game_id)
+  ),
   -- The plays, in the order the spike walks them: by parent (or own id), then id.
   plays AS (
     SELECT row_number() OVER (ORDER BY coalesce(a.pid, a.id), a.id)::int AS seq, a.*,
@@ -117,7 +129,10 @@ AS $function$
            CASE WHEN p.type = 'rebound' THEN CASE WHEN p.ptype = 'offensive' THEN 1 ELSE -1 END
                 WHEN ra.tid IS NULL THEN 1
                 WHEN ra.tid = p.off_id THEN 1 ELSE -1 END AS actor_rel,
-           CASE p.type WHEN 'turnover' THEN ps.player WHEN 'shot' THEN pb.player WHEN 'foul' THEN pd.player END AS partner,
+           -- an and-one's foul: the Israeli feed hangs the player fouled off the
+           -- shot, not the foul (credit only: the ball above reads pd alone)
+           CASE p.type WHEN 'turnover' THEN ps.player WHEN 'shot' THEN pb.player
+                       WHEN 'foul' THEN coalesce(pd.player, pd1.player) END AS partner,
            -- a turnover with a steal: the ball after it is worth the steal value
            -- more to the team that stole it, until the next play
            (p.type = 'turnover' AND ps.player IS NOT NULL) AS stolen,
@@ -142,6 +157,10 @@ AS $function$
       LEFT JOIN partner pd ON pd.pid = p.id AND pd.type = 'foul-drawn' AND p.type = 'foul'
                           AND pd.tid IS DISTINCT FROM ra.tid
       LEFT JOIN assister pa ON pa.pid = p.id AND p.type = 'shot' AND p.made = 'made'
+      LEFT JOIN tr ta ON ta.action_id = p.id AND ta.kind = 'foul' AND p.type = 'foul'
+                     AND ta.trip_id IS NOT NULL AND ta.trip_id <> p.id
+      LEFT JOIN partner pd1 ON pd1.pid = ta.trip_id AND pd1.type = 'foul-drawn'
+                           AND pd1.tid IS DISTINCT FROM ra.tid
       LEFT JOIN roster rp ON rp.player = pa.player
   ),
   -- Score before and after each play (home minus away), and the ball after it
@@ -198,9 +217,66 @@ AS $function$
              / sqrt(2 * pi()) / ((md.m).sigma * sqrt((greatest(s.t, 0) + (md.m).c_seconds) / 2400)) AS lev
       FROM st s CROSS JOIN model md CROSS JOIN game g
   ),
+  cst AS (
+    SELECT (basketball_test.player_rating_play_constants_for(p_league)).*
+  ),
+  bv AS (
+    SELECT (md.m).ball_value AS b FROM model md
+  ),
+  -- trips with exactly one awarding foul; any other trip is valued as before
+  trip_ok AS (
+    SELECT f.trip_id, min(f.action_id) AS foul_id
+      FROM tr f WHERE f.kind = 'foul' AND f.trip_id IS NOT NULL
+     GROUP BY f.trip_id HAVING count(*) = 1
+  ),
+  -- each free throw's expected value: its make rate times its value made plus
+  -- the rest times its value missed, the values the walk gives it (a last free
+  -- throw swings the ball while the clock runs)
+  ft_e AS (
+    SELECT x.action_id, x.trip_id, CASE WHEN a.off_id = g.home_id THEN 1 ELSE -1 END AS side,
+           CASE WHEN x.ft_class = 'first' THEN c.p_first
+                WHEN x.ft_class = 'special' THEN c.p_special
+                WHEN x.ft_class = 'tech' THEN c.p_tech
+                WHEN x.t <= 0 THEN pl.p
+                ELSE pl.p * (1 - 2 * bv.b) + (1 - pl.p) * (bv.b * (2 * 156.0 / 1172 - 1) - bv.b) END AS e
+      FROM tr x
+      JOIN trip_ok k ON k.trip_id = x.trip_id
+      JOIN act a ON a.id = x.action_id
+     CROSS JOIN cst c CROSS JOIN bv CROSS JOIN game g
+     CROSS JOIN LATERAL (SELECT CASE x.ft_class WHEN 'and1' THEN c.p_and1 ELSE c.p_last END AS p) pl
+     WHERE x.kind = 'freeThrow'
+  ),
+  -- the adjustment to each play's points value, home's side
+  adj AS (
+    SELECT u.id, sum(u.a) AS a
+      FROM (
+        -- each free throw: minus what it was expected to be worth
+        SELECT e.action_id AS id, -e.side * e.e AS a FROM ft_e e
+        UNION ALL
+        -- the awarding foul: the trip's expected value (an and-one: 2b more)
+        SELECT t.foul_id, t.side * (t.r + CASE WHEN s.id IS NOT NULL AND s.t > 0 THEN 2 * bv.b ELSE 0 END)
+          FROM (SELECT k.trip_id, k.foul_id, max(e.side) AS side, sum(e.e) AS r
+                  FROM trip_ok k JOIN ft_e e ON e.trip_id = k.trip_id GROUP BY k.trip_id, k.foul_id) t
+          LEFT JOIN act s ON s.id = t.trip_id AND s.type = 'shot'
+         CROSS JOIN bv
+        UNION ALL
+        -- an and-one's basket: a plain made basket (the ball to the defence)
+        SELECT s.id, -(CASE WHEN s.off_id = g.home_id THEN 1 ELSE -1 END) * 2 * bv.b
+          FROM trip_ok k JOIN act s ON s.id = k.trip_id AND s.type = 'shot' AND s.t > 0
+         CROSS JOIN bv CROSS JOIN game g
+         WHERE EXISTS (SELECT 1 FROM ft_e e WHERE e.trip_id = k.trip_id)
+        UNION ALL
+        -- the bonus step: toward the team that drew a foul committed before the bonus
+        SELECT f.action_id, -(CASE WHEN f.foul_team_id = g.home_id THEN 1 ELSE -1 END) * c.c_bonus
+          FROM tr f CROSS JOIN cst c CROSS JOIN game g
+         WHERE f.kind = 'foul' AND f.counts_as_team_foul AND f.team_fouls_before < 4
+      ) u
+     GROUP BY u.id
+  ),
   swing AS (
-    SELECT v.*, v.v_after - v.v_before AS d, v.p_after - v.p_before AS dp FROM v
-     WHERE abs(v.v_after - v.v_before) >= 1e-12 OR abs(v.p_after - v.p_before) >= 1e-12
+    SELECT v.*, v.v_after - v.v_before AS d, v.p_after - v.p_before + coalesce(j.a, 0) AS dp
+      FROM v LEFT JOIN adj j ON j.id = v.id
+     WHERE abs(v.v_after - v.v_before) >= 1e-12 OR abs(v.p_after - v.p_before + coalesce(j.a, 0)) >= 1e-12
   ),
   credits AS (
     -- the play's own side (an assisted made shot: the scorer's part)
