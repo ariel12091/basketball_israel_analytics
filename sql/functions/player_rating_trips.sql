@@ -19,13 +19,17 @@
 --   counts_as_team_foul a player's foul that is not a technical
 --   awards_trip    the foul awards free throws
 --   shot_recorded  a shot by the fouled team within 2 s before the foul
+--   per            the period (overtime 5, 6...)
+--   defensive      not an offensive foul, and the fouler is not on the team
+--                  with the ball (fouls)
 --
 -- TWIN: the act and roster CTEs are copied verbatim from player_rating_plays.sql
 -- (scripts/apply_rating_trips.R gate walk_trips_agree compares them).
 CREATE OR REPLACE FUNCTION basketball_test.player_rating_trips(p_league text, p_game_id integer)
  RETURNS TABLE(action_id bigint, kind text, trip_id bigint, ft_pos integer, ft_n integer, ft_class text,
                made boolean, foul_team_id integer, per_group integer, team_fouls_before integer,
-               counts_as_team_foul boolean, awards_trip boolean, shot_recorded boolean, t double precision)
+               counts_as_team_foul boolean, awards_trip boolean, shot_recorded boolean, t double precision,
+               per integer, defensive boolean)
  LANGUAGE sql
  STABLE
  SET plan_cache_mode TO 'force_custom_plan'
@@ -80,7 +84,7 @@ AS $function$
      ORDER BY s.id, (f.pid = s.id) DESC NULLS LAST, f.id
   ),
   fts AS (
-    SELECT a.id, a.t, a.made = 'made' AS made,
+    SELECT a.id, a.t, a.per, a.made = 'made' AS made,
            CASE WHEN f.id IS NOT NULL OR s.id IS NOT NULL THEN a.pid END AS trip_id,
            row_number() OVER (PARTITION BY a.pid ORDER BY a.id)::int AS ft_pos,
            count(*) OVER (PARTITION BY a.pid)::int AS ft_n,
@@ -97,7 +101,12 @@ AS $function$
      WHERE a.type = 'freeThrow'
   ),
   foul_rows AS (
-    SELECT f.id, f.t, f.tid, least(f.per, 4) AS per_group, f.counted,
+    SELECT f.id, f.t, f.per, f.tid, least(f.per, 4) AS per_group, f.counted,
+           -- an offensive foul: the feed's own type, or (Israeli) the fouler's
+           -- turnover at the same clock right after it
+           (f.tid IS DISTINCT FROM f.off_id AND coalesce(f.ptype, '') !~* 'offensive'
+            AND NOT EXISTS (SELECT 1 FROM act u WHERE u.type = 'turnover' AND u.player = f.player
+                              AND u.t = f.t AND u.id > f.id AND u.id <= f.id + 5)) AS defensive,
            coalesce(af.shot_id, CASE WHEN EXISTS (SELECT 1 FROM fts x WHERE x.trip_id = f.id) THEN f.id END) AS trip_id,
            (count(*) FILTER (WHERE f.counted) OVER (PARTITION BY f.tid, least(f.per, 4)
               ORDER BY coalesce(f.pid, f.id), f.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING))::int AS before_n,
@@ -106,11 +115,11 @@ AS $function$
       FROM fouls f LEFT JOIN and1_foul af ON af.foul_id = f.id
   )
   SELECT x.id, 'freeThrow', x.trip_id, x.ft_pos, x.ft_n, x.ft_class, x.made,
-         NULL::int, NULL::int, NULL::int, NULL::boolean, NULL::boolean, NULL::boolean, x.t
+         NULL::int, NULL::int, NULL::int, NULL::boolean, NULL::boolean, NULL::boolean, x.t, x.per, NULL::boolean
     FROM fts x
   UNION ALL
   SELECT r.id, 'foul', r.trip_id, NULL, NULL, NULL, NULL, r.tid, r.per_group,
-         CASE WHEN r.tid IS NOT NULL THEN r.before_n END, r.counted, r.trip_id IS NOT NULL, r.shot_recorded, r.t
+         CASE WHEN r.tid IS NOT NULL THEN r.before_n END, r.counted, r.trip_id IS NOT NULL, r.shot_recorded, r.t, r.per, r.defensive
     FROM foul_rows r
    ORDER BY 1
 $function$;
