@@ -28,7 +28,8 @@ import ViewTabs from "./shiny/ViewTabs";
 import PillSwitch from "./shiny/PillSwitch";
 import PossStepper from "./shiny/PossStepper";
 import TableLegend, { keyFromBlocks, ViewIntro } from "./shiny/TableKey";
-import { ToolsSlot } from "./shiny/toolsSlot";
+import { MenuSlot, ToolsSlot } from "./shiny/toolsSlot";
+import { usePhone } from "./shiny/useShinyBody";
 import layout from "@/data/layoutUi.json";
 import {
   TabFrame,
@@ -103,7 +104,6 @@ export default function PlayerStatsClient({
     query,
     set,
     teams,
-    datesAlways: true,
     teamKey: "teams",
     teamFocus: "ts_teams",
     seasonTypes: data?.meta.gameTypes,
@@ -136,10 +136,7 @@ export default function PlayerStatsClient({
     (b) => !euro || b.kind !== "example",
   );
   const viewKey = keyFromBlocks(introBlocks);
-  // The date chip is always shown (Shiny); it is not a filter until the
-  // dates move off the season's bounds.
-  const activeCount =
-    activeChipCount(chips) - (!query.start && !query.end ? 1 : 0);
+  const activeCount = activeChipCount(chips);
   const teamPicker = (
     <Selectize
       id="ts_teams"
@@ -163,7 +160,32 @@ export default function PlayerStatsClient({
       placeholder="All teams"
     />
   );
-  const drawerSections = playerFilterSections({
+  // Phones keep the minimum and the eligibility switch in the Filters sheet,
+  // so the table starts near the top (user 2026-12-27), as on On/Off.
+  const phone = usePhone();
+  const minimums = (
+    <>
+      <PossStepper
+        id="ts_min_gp"
+        label="Min GP"
+        name="Min GP"
+        min={1}
+        max={maxGp}
+        step={1}
+        value={minGp}
+        onChange={(v) => set({ min_gp: String(v) })}
+      />
+      <label className="checkbox">
+        <input
+          type="checkbox"
+          checked={query.show_ineligible === "true"}
+          onChange={(e) => set({ show_ineligible: String(e.target.checked) })}
+        />{" "}
+        Show non-eligible players in rate modes
+      </label>
+    </>
+  );
+  const sections = playerFilterSections({
     league,
     query,
     set,
@@ -173,6 +195,16 @@ export default function PlayerStatsClient({
     seasonScoped: true,
     teamPicker,
   });
+  const drawerSections = phone
+    ? [
+        {
+          id: "minimums",
+          title: "Minimum games",
+          body: <div className="drawer-steppers">{minimums}</div>,
+        },
+        ...sections,
+      ]
+    : sections;
   return (
     <TabFrame
       league={league}
@@ -269,38 +301,20 @@ export default function PlayerStatsClient({
                 }
               />
             }
-            controls={
+            tools={
               <>
-                <PossStepper
-                  id="ts_min_gp"
-                  label="Min GP"
-                  name="Min GP"
-                  min={1}
-                  max={maxGp}
-                  step={1}
-                  value={minGp}
-                  onChange={(v) => set({ min_gp: String(v) })}
+                <ViewIntro
+                  blocks={introBlocks}
+                  summary={layout.intro.playerStats}
                 />
-                <label className="checkbox">
-                  <input
-                    type="checkbox"
-                    checked={query.show_ineligible === "true"}
-                    onChange={(e) =>
-                      set({ show_ineligible: String(e.target.checked) })
-                    }
-                  />{" "}
-                  Show non-eligible players in rate modes
-                </label>
+                <ToolsSlot />
               </>
             }
+            controls={!phone && minimums}
           />
           <div className="table-top">
-            <ViewIntro
-              blocks={introBlocks}
-              summary={layout.intro.playerStats}
-            />
+            <MenuSlot />
             <TableLegend shots={viewKey.shots} rank={viewKey.rank} />
-            <ToolsSlot />
           </div>
           {result.ineligible > 0 && (
             <div

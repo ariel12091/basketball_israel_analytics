@@ -49,6 +49,7 @@ import {
   type DrawerSection,
 } from "./shiny/TabKit";
 import { LoadingOutline } from "./shiny/Loading";
+import { usePhone } from "./shiny/useShinyBody";
 
 type Payload = {
   rows: Row[];
@@ -217,7 +218,6 @@ export default function LineupsClient({
         ...("teams" in patch ? { team: patch.teams, ...clearPlayers } : {}),
       }),
     teams,
-    datesAlways: !euro,
     teamKey: "teams",
     teamFocus: `${p}_team`,
     seasonTypes: data?.meta.gameTypes,
@@ -250,12 +250,36 @@ export default function LineupsClient({
       />,
     );
   const viewKey = keyFromBlocks(frag.views[view] as Block[]);
-  // The Israeli tab always shows its date chip (Shiny); it is not a filter
-  // until the dates move off the season's bounds.
-  const activeCount =
-    activeChipCount(chips) - (!euro && !query.start && !query.end ? 1 : 0);
+  const activeCount = activeChipCount(chips);
+  // Phones keep the possession minimum in the Filters sheet, so the table
+  // starts near the top (user 2026-12-27), as on On/Off.
+  const phone = usePhone();
+  const stepper = (
+    <PossStepper
+      id={`${p}_minposs`}
+      label={tt("Min Poss", "min_poss_lineup")}
+      name="Min Poss"
+      min={0}
+      max={euro ? (data?.meta.maxPoss ?? 10) : 2000}
+      step={10}
+      value={min}
+      onChange={(v) => {
+        setAuto(false);
+        set({ min_poss: String(v) });
+      }}
+    />
+  );
   // Dates (and clutch) first, as on every tab (user 2026-11-16).
   const drawerSections: DrawerSection[] = [
+    ...(phone
+      ? [
+          {
+            id: "minimums",
+            title: "Possession minimum",
+            body: <div className="drawer-steppers">{stepper}</div>,
+          },
+        ]
+      : []),
     {
       id: "dates",
       title: "Dates and clutch",
@@ -396,8 +420,8 @@ export default function LineupsClient({
         onClearAll: reset,
         footer: (
           <span className="help-block">
-            The possession minimum sits above the table. Higher minimums improve
-            stability but remove smaller-sample lineups.
+            Higher possession minimums improve stability but remove
+            smaller-sample lineups.
           </span>
         ),
       }}
@@ -491,27 +515,15 @@ export default function LineupsClient({
                 />
               </>
             }
-            controls={
-              <PossStepper
-                id={`${p}_minposs`}
-                label={tt("Min Poss", "min_poss_lineup")}
-                name="Min Poss"
-                min={0}
-                max={euro ? (data?.meta.maxPoss ?? 10) : 2000}
-                step={10}
-                value={min}
-                onChange={(v) => {
-                  setAuto(false);
-                  set({ min_poss: String(v) });
-                }}
+            tools={
+              <ViewIntro
+                blocks={frag.views[view] as Block[]}
+                summary={layout.intro.lineups[view]}
               />
             }
+            controls={!phone && stepper}
           />
           <div className="table-top">
-            <ViewIntro
-              blocks={frag.views[view] as Block[]}
-              summary={layout.intro.lineups[view]}
-            />
             <TableLegend shots={viewKey.shots} rank={viewKey.rank} />
           </div>
           <OutputArea

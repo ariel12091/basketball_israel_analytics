@@ -12,12 +12,18 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-type Slot = { el: HTMLElement | null; set: (el: HTMLElement | null) => void };
+type Slot = {
+  el: HTMLElement | null;
+  set: (el: HTMLElement | null) => void;
+  menu: HTMLElement | null;
+  setMenu: (el: HTMLElement | null) => void;
+};
 const SlotContext = createContext<Slot | null>(null);
 
 export function ToolsSlotProvider({ children }: { children: ReactNode }) {
   const [el, set] = useState<HTMLElement | null>(null);
-  const value = useMemo(() => ({ el, set }), [el]);
+  const [menu, setMenu] = useState<HTMLElement | null>(null);
+  const value = useMemo(() => ({ el, set, menu, setMenu }), [el, menu]);
   return <SlotContext.Provider value={value}>{children}</SlotContext.Provider>;
 }
 
@@ -29,6 +35,19 @@ export function ToolsSlot({ children }: { children?: ReactNode }) {
       {children}
     </div>
   );
+}
+
+/** A second place for the table's other buttons (the Columns menu), for a
+ * page whose chips line has no room for them beside CSV (Player Stats). */
+export function MenuSlot() {
+  const slot = useContext(SlotContext);
+  return <div className="table-tools" ref={slot?.setMenu}></div>;
+}
+
+/** Portals into the page's MenuSlot; stays beside CSV without one. */
+export function InMenuSlot({ children }: { children: ReactNode }) {
+  const slot = useContext(SlotContext);
+  return slot?.menu ? createPortal(children, slot.menu) : <>{children}</>;
 }
 
 export function InToolsSlot({ children }: { children: ReactNode }) {

@@ -181,8 +181,13 @@ export default function LineupTable({
           : undefined
       }
       rowProps={(r) => ({
-        className: r.is_total === 0 ? "ibpl-lineup-total" : "",
+        className: r.is_total === 0 ? "ibpl-lineup-total" : "ibpl-row-opens",
       })}
+      // A tap anywhere on the row opens its game log (user 2026-12-27); the
+      // names' button is the keyboard's way in.
+      onRowActivate={(r) => {
+        if (r.is_total !== 0) onLineup(r);
+      }}
       moreInfo
       detail={detail}
     />

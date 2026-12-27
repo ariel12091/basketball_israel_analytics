@@ -2656,7 +2656,6 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
 
 /* Player search: an inline listbox under the input (no pop-up). */
 .ibpl-psearch { position: relative; max-width: 420px; margin: 0 0 10px; }
-.ibpl-psearch-label { display: block; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ibpl-text-muted); margin-bottom: 2px; }
 .ibpl-psearch-note { margin: 4px 0 0; font-size: 0.85rem; color: var(--ibpl-text-dim); }
 .ibpl-psearch-list { list-style: none; margin: 2px 0 0; padding: 4px 0; background: var(--ibpl-surface); border: 1px solid var(--ibpl-border); border-radius: 8px; max-height: 340px; overflow-y: auto; }
 .ibpl-psearch-list[hidden] { display: none; }
@@ -2735,3 +2734,31 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
 /* The shot-mix key set apart from the colour scale by a hairline (user
    2026-12-24). */
 .table-legend .tl-shot { margin-left: 6px; padding-left: 14px; border-left: 1px solid var(--ibpl-border); border-radius: 0; }
+
+/* Rows that open something answer a tap anywhere (Games, Lineups; user
+   2026-12-27). The link or names in the row stay the visible cue. */
+.ibpl-row-opens { cursor: pointer; }
+/* Games on phones: the date is the link to Gameflow, in place of the View
+   column (user 2026-12-27). */
+.gl-date-link {
+  color: var(--ibpl-accent); font-weight: 600; white-space: nowrap;
+  text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px;
+  text-decoration-color: rgba(var(--ibpl-accent-rgb), 0.35);
+}
+.gl-date-link:hover, .gl-date-link:focus-visible { color: var(--ibpl-accent-hover, var(--ibpl-accent)); text-decoration-color: currentColor; }
+.gl-date-link::after { content: "\203A"; display: inline-block; margin-left: 5px; font-weight: 700; }
+@media (max-width: 767.98px) {
+  /* Lineups: On / Any of / Off does nothing before a team is picked. */
+  .ibpl-drawer-layout .lineup-bar .lineup-chips.is-empty { display: none; }
+  /* Player Stats: Ranks beside the column views, the modes below. */
+  .ps-views-row { column-gap: 10px; }
+  .ps-views-row .view-tabs { flex: 0 1 auto; }
+  .ps-views-row .ibpl-pill-switch { order: 2; flex: 1 0 100%; }
+  .ps-views-row .ibpl-pill-switch:last-child { order: 1; flex: 0 0 auto; margin: 0; }
+}
+
+/* A long filter chip (both starters filters) wraps instead of pushing the
+ * page wider than the phone. */
+@media (max-width: 767.98px) {
+  body .filter-chips .filter-chip { max-width: 100%; white-space: normal; }
+}
