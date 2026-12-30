@@ -410,6 +410,9 @@ def assert_shadow_schema_compatible(connection: Any) -> None:
         # Migration 071: On/Off counts without the starters split, written by
         # refresh_player_four_factors_by_game_for_games.
         "player_onoff_totals_by_game",
+        # Migration 074: True PIR counts per player and game, written by
+        # refresh_player_rating_actions_for_games.
+        "player_rating_actions",
         *TABLE_COLUMNS.keys(),
     }
     unknown = existing.difference(expected)

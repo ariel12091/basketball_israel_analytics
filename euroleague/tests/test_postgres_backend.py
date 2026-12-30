@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -426,6 +427,35 @@ class LineupUnitWiringTest(unittest.TestCase):
         with self.assertRaises(RuntimeError) as caught:
             assert_shadow_schema_compatible(_SchemaConnection(existing))
         self.assertIn("rogue_table", str(caught.exception))
+
+    def test_schema_allowlist_knows_every_table_the_migrations_create(self) -> None:
+        """A migration that adds a table must also add it to the guard.
+
+        Read from the migration files, not from a second hand-kept list: 063
+        and 074 each added a table, forgot the guard, and stopped every load.
+        """
+        statement = re.compile(
+            r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?euroleague\.(?P<created>\w+)"
+            r"|DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?euroleague\.(?P<dropped>\w+)"
+            r"|ALTER\s+TABLE\s+euroleague\.(?P<old>\w+)\s+RENAME\s+TO\s+(?P<new>\w+)",
+            re.IGNORECASE,
+        )
+        tables: set[str] = set()
+        for path in sorted(DDL_PATH.parent.glob("[0-9]*.sql")):
+            if path.stem.endswith("_before"):
+                continue  # rollback copy of the previous definitions
+            sql = re.sub(r"--[^\n]*", "", path.read_text(encoding="utf-8"))
+            for match in statement.finditer(sql):
+                if match["created"]:
+                    tables.add(match["created"])
+                elif match["dropped"]:
+                    tables.discard(match["dropped"])
+                else:
+                    tables.discard(match["old"])
+                    tables.add(match["new"])
+
+        self.assertIn("sub_lineups_stats_mv", tables, "renames must be followed")
+        assert_shadow_schema_compatible(_SchemaConnection(tables))
 
     def test_validate_game_refreshes_units_after_the_fact(self) -> None:
         """Order matters: the units read lineup_totals, which reads the fact.
