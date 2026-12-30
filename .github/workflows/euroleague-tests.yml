@@ -1,0 +1,39 @@
+name: EuroLeague tests
+
+# The loader's own tests: no database, no provider. They hold the check that
+# every table a migration creates is known to the publish guard
+# (assert_shadow_schema_compatible); 063 and 074 each missed it and stopped
+# every load.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'euroleague/**'
+      - '.github/workflows/euroleague-tests.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'euroleague/**'
+      - '.github/workflows/euroleague-tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  loader:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: euroleague
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: euroleague/pyproject.toml
+      - run: pip install -e .
+      - run: python -m unittest tests.test_postgres_backend
