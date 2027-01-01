@@ -245,10 +245,11 @@ trip_checks <- function(lg, g, k, b) {
     pre <- f$counts_as_team_foul && f$team_fouls_before < 4
     drawn <- r$val[r$action_id == f$action_id & r$kind == "foul drawn"]
     # a foul can also move the state itself (it ends the transition premium
-    # after a steal, or a EuroLeague and-one's foul is filed after its free
-    # throw): the drawer check needs a foul worth nothing on its own, which is
-    # a foul whose WPA is zero
-    own0 <- all(abs(r$wpa[r$action_id == f$action_id & r$kind == "foul drawn"]) < 1e-12)
+    # after a steal): the drawer check needs a foul worth nothing on its own,
+    # which is a foul whose WPA is zero. An and-one's foul always is: it follows
+    # its made shot, which already left the ball with the shooting team. Until
+    # 2027-01-01 EuroLeague walked it after the free throw (2b too much).
+    own0 <- and1 || all(abs(r$wpa[r$action_id == f$action_id & r$kind == "foul drawn"]) < 1e-12)
     ft_val <- r$val[r$action_id %in% fts$action_id & grepl("^free throw", r$kind)]
     # a trip counts only with a player fouled and every free throw by a
     # rostered shooter (each then has its own credit row); others stay as before
@@ -276,6 +277,18 @@ for (lg in c("il", "euro")) {
     expect_gt(n, 0)
   })
 }
+
+# A player fouled is paired with the foul at his own clock when one is within 3
+# events (two fouls seconds apart used to send both players to the first).
+test_that("a EuroLeague foul drawn goes with the foul at its own clock", {
+  for (g in rating_games("euro")) {
+    a <- q("SELECT id, pid, type, t FROM euroleague.wpa_actions_v WHERE game_id = $1 AND type IN ('foul', 'foul-drawn')", list(g))
+    f <- a[a$type == "foul", ]
+    d <- a[a$type == "foul-drawn", ]
+    has <- vapply(seq_len(nrow(d)), function(i) any(abs(f$id - d$id[i]) <= 3 & f$t == d$t[i]), logical(1))
+    expect_equal(f$t[match(d$pid[has], f$id)], d$t[has], info = sprintf("game %s", g))
+  }
+})
 
 # The bonus step on fouls that award no trip (most bonus rows): a counted foul
 # drawn before the fouling team's fifth team foul of the period (overtime

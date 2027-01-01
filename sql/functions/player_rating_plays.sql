@@ -77,6 +77,18 @@ AS $function$
   ft_last AS (
     SELECT a.pid, max(a.id) AS last_id FROM act a WHERE a.type = 'freeThrow' GROUP BY a.pid
   ),
+  -- The game's free-throw trips and team fouls (player_rating_trips: the one
+  -- owner of how a trip is recognised).
+  tr AS (
+    SELECT * FROM basketball_test.player_rating_trips(p_league, p_game_id)
+  ),
+  -- The foul of each and-one, by the made shot its free throw hangs off. TWIN:
+  -- player_wpa_plays works it out itself (test-player-rating-db.R pins the two
+  -- walks to each other).
+  and1_foul AS (
+    SELECT tr.trip_id AS shot_id, tr.action_id AS foul_id
+      FROM tr WHERE tr.kind = 'foul' AND tr.trip_id <> tr.action_id
+  ),
   -- Fouls whose free throws keep the ball (SPECIAL_FOUL_WORDS,
   -- etl/possession_rules.R), by the id a free throw can hang off: the foul, or
   -- the made shot an unsportsmanlike foul belongs to.
@@ -87,19 +99,22 @@ AS $function$
             UNION ALL
             SELECT a.pid, FALSE
               FROM act a JOIN act s ON s.id = a.pid AND s.type = 'shot'
-             WHERE a.type = 'foul' AND a.ptype ~* 'unsportsmanlike|disqualif') x
+             WHERE a.type = 'foul' AND a.ptype ~* 'unsportsmanlike|disqualif'
+            UNION ALL
+            SELECT af.shot_id, FALSE
+              FROM and1_foul af JOIN act a ON a.id = af.foul_id
+             WHERE a.ptype ~* 'unsportsmanlike|disqualif') x
      GROUP BY x.ft_pid
   ),
-  -- The game's free-throw trips and team fouls (player_rating_trips: the one
-  -- owner of how a trip is recognised).
-  tr AS (
-    SELECT * FROM basketball_test.player_rating_trips(p_league, p_game_id)
-  ),
   -- The plays, in the order the spike walks them: by parent (or own id), then id.
+  -- An and-one's foul goes with its shot, before the free throw: the EuroLeague
+  -- feed does not link it, and walked on its own it came after the free throw
+  -- and handed the ball back to the shooting team (2027-01-01).
   plays AS (
-    SELECT row_number() OVER (ORDER BY coalesce(a.pid, a.id), a.id)::int AS seq, a.*,
-           coalesce(a.pid, a.id) AS pkey
+    SELECT row_number() OVER (ORDER BY coalesce(af.shot_id, a.pid, a.id), a.id)::int AS seq, a.*,
+           coalesce(af.shot_id, a.pid, a.id) AS pkey
       FROM act a
+      LEFT JOIN and1_foul af ON af.foul_id = a.id
      WHERE a.type IN ('shot', 'freeThrow', 'rebound', 'turnover', 'foul')
   ),
   -- What each play does: points scored (home and away), who has the ball after
