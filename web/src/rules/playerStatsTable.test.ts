@@ -497,9 +497,11 @@ describe("player column views", () => {
     "Player",
     "gp",
     "minutes",
+    "pts",
     "fgm",
     "fga",
     "fg_pct",
+    "fgm_ast_pct",
     "2pm",
     "2pa",
     "two_pct",
@@ -511,6 +513,7 @@ describe("player column views", () => {
     "fta",
     "ft_pct",
     "ftr",
+    "fd",
     "efg",
     "ts",
   ];
@@ -544,7 +547,7 @@ describe("player column views", () => {
   });
   it("each view keeps All's order (the table draws views from it)", () => {
     for (const mode of PLAYER_MODES)
-      for (const view of ["Main", "Shooting"] as const) {
+      for (const view of PLAYER_COLUMN_VIEWS) {
         const ids = playerViewColumns(view, mode, "il");
         expect(
           playerViewColumns("All", mode, "il").filter((id) => ids.includes(id)),
@@ -552,7 +555,21 @@ describe("player column views", () => {
         ).toEqual(ids);
       }
   });
+  it("every stat has a theme tab, and a league never gets a column it lacks", () => {
+    const themed = new Set(
+      PLAYER_COLUMN_VIEWS.filter((v) => v !== "All").flatMap((v) =>
+        playerViewColumns(v, "Totals", "il"),
+      ),
+    );
+    expect(
+      playerViewColumns("All", "Totals", "il").filter((id) => !themed.has(id)),
+    ).toEqual(["poss_on_floor"]);
+    for (const v of PLAYER_COLUMN_VIEWS)
+      for (const id of ["dfl", "dunks"])
+        expect(playerViewColumns(v, "Totals", "euroleague")).not.toContain(id);
+  });
   it("parses cols, falling back to Main", () => {
+    expect(parsePlayerColumnView("rebounds")).toBe("Rebounds & defense");
     expect(parsePlayerColumnView("foo")).toBe("Main");
     expect(parsePlayerColumnView(null)).toBe("Main");
     expect(parsePlayerColumnView("all")).toBe("All");

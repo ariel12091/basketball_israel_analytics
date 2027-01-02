@@ -29,9 +29,9 @@ export const PLAYER_MODES = [
 export type PlayerMode = (typeof PLAYER_MODES)[number];
 export const PLAYER_LABELS: Record<string, string> = {
   gp: "GP",
-  starts: "GS",
   poss_on_floor: "Poss On Floor",
   minutes: "Min",
+  starts: "GS",
   pts: "PTS",
   dbl_dbl: "DD",
   reb: "REB",
@@ -47,7 +47,6 @@ export const PLAYER_LABELS: Record<string, string> = {
   ctov: "cTOV%",
   ast_tov: "AST/TOV",
   pf: "PF",
-  fd: "Fouls drawn",
   fgm: "FGM",
   fga: "FGA",
   fg_pct: "FG%",
@@ -64,6 +63,7 @@ export const PLAYER_LABELS: Record<string, string> = {
   fta: "FTA",
   ft_pct: "FT%",
   ftr: "FTR",
+  fd: "Fouls drawn",
   efg: "eFG%",
   ts: "TS%",
   usg_pct: "USG%",
@@ -142,9 +142,16 @@ const COUNTS: string[] = [
   "value",
   "lev_value",
 ];
-/** The table's column views (design 2026-11-17): Main for leaders and
- * rotations, Shooting for the made/attempted detail, All for everything. */
-export const PLAYER_COLUMN_VIEWS = ["Main", "Shooting", "All"] as const;
+/** The table's column views: Main for leaders and rotations, one view per
+ * theme (user 2027-01-02), All for everything. */
+export const PLAYER_COLUMN_VIEWS = [
+  "Main",
+  "Shooting",
+  "Playmaking",
+  "Rebounds & defense",
+  "Impact",
+  "All",
+] as const;
 export type PlayerColumnView = (typeof PLAYER_COLUMN_VIEWS)[number];
 const VIEW_STATS: Record<Exclude<PlayerColumnView, "All">, string[]> = {
   Main: [
@@ -164,9 +171,12 @@ const VIEW_STATS: Record<Exclude<PlayerColumnView, "All">, string[]> = {
     "lev_value",
   ],
   Shooting: [
+    "pts",
     "fgm",
     "fga",
     "fg_pct",
+    "fgm_ast_pct",
+    "dunks",
     "2pm",
     "2pa",
     "two_pct",
@@ -178,17 +188,34 @@ const VIEW_STATS: Record<Exclude<PlayerColumnView, "All">, string[]> = {
     "fta",
     "ft_pct",
     "ftr",
+    "fd",
     "efg",
     "ts",
   ],
+  Playmaking: [
+    "ast",
+    "tov",
+    "tov_live",
+    "tov_dead",
+    "ctov",
+    "ast_tov",
+    "usg_pct",
+    "load",
+  ],
+  "Rebounds & defense": ["reb", "oreb", "dreb", "stl", "blk", "dfl", "pf"],
+  Impact: ["starts", "dbl_dbl", "plus_minus", "pir", "value", "lev_value"],
 };
 /** `cols` URL value -> view; anything unknown is Main. */
 export function parsePlayerColumnView(
   cols: string | null | undefined,
 ): PlayerColumnView {
-  return cols === "shooting" ? "Shooting" : cols === "all" ? "All" : "Main";
+  return (
+    PLAYER_COLUMN_VIEWS.find((v) => playerColumnViewParam(v) === cols) ?? "Main"
+  );
 }
-export const playerColumnViewParam = (v: PlayerColumnView) => v.toLowerCase();
+/** A view's `cols` URL value: its first word. */
+export const playerColumnViewParam = (v: PlayerColumnView) =>
+  v.split(" ")[0].toLowerCase();
 /** The mode's base column (Poss/G, Min/G), shown right after Min. */
 const baseColumn = (mode: PlayerMode) =>
   mode === "Per 60 Possessions"
@@ -212,7 +239,9 @@ export function playerViewColumns(
       "gp",
       "minutes",
       ...(base ? [base] : []),
-      ...VIEW_STATS[view],
+      ...VIEW_STATS[view].filter(
+        (id) => !PLAYER_IL_ONLY.has(id) || league === "il",
+      ),
     ];
   const ids = ["team_name", "Player"];
   for (const id of Object.keys(PLAYER_LABELS)) {
