@@ -2782,6 +2782,8 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
 @media (max-width: 767.98px) {
   :is(#ld_table, #euro_ld_dt) table.dataTable tbody td[data-column="Team"] { padding-right: 6px !important; }
   :is(#ld_table, #euro_ld_dt) table.dataTable tbody td[data-column="Players"] { padding-left: 4px !important; padding-right: 4px !important; }
+  /* The label over a row scrolled sideways: one line, clear of the numbers. */
+  :is(#ld_table, #euro_ld_dt) .ibpl-row-name { font-stretch: 66%; }
   .lineup-faces { justify-content: flex-start; gap: 2px; }
   .lineup-faces-player { width: 49px; }
   .lineup-face { width: 36px; height: 36px; }
