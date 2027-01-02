@@ -200,6 +200,8 @@ All are computed from summed counts and shown as percentages to one decimal.
 | TOV% | `turnovers / possessions` |
 | FTR | `all free throws / FGA`, technical and flagrant included on purpose |
 | Player shot and ball ratios (web Player Stats, since 2027-01-02; both leagues) | `AST/TOV = assists / turnovers`; `3PA rate = 100 x 3PA / FGA`; FTR as above. From the row's whole counts (a TOTAL row: the summed counts), so equal in every display mode; blank when the divisor is 0. Owner: `ratios()` in `playerPopulation()` (`web/src/rules/playerStatsTable.ts`) |
+| Player counts from plays (web Player Stats, since 2027-01-02; both leagues) | **Live-ball turnover** = a turnover with a steal on it; **dead-ball** = every other turnover. **Assisted basket** = a made basket with an assist on it (an assist on a free-throw trip does not count). Both follow the clutch filter. **Games started** = the game sheet's starters. **Double double** = a game with 10+ in at least two of points, rebounds, assists, steals, blocks. **Dunks** = made `dunk` / `allyhoop` shots, Israeli only (the EuroLeague feed does not name them). **+/-** = points for minus points against with the player in the floor lineup, from the play-by-play (rule 6: physical lineup). These four describe whole games and are blank inside a clutch window. Owner: `refresh_player_game_counts_for_games()` in each schema (`player_play_tags`, `player_game_counts`); the three readers and the season tables return the counts. Israeli 2024-25 rosters lack 16 starters, so a few games started are missing there |
+| Offensive load, cTOV%, Assisted FG% (web Player Stats, since 2027-01-02; both leagues) | `plays = TS attempts + turnovers + assists`; `Load = 100 x plays / possessions on floor`; `cTOV% = 100 x turnovers / plays`; `Assisted FG% = 100 x assisted baskets / FGM`. Whole counts, as the ratios above. Owner: `ratios()` |
 | Usage | `(TS attempts + turnovers) x team possessions / ((team TS attempts + team turnovers) x possessions on floor)` |
 | Pace | `40 x possessions / minutes`, minutes as defined below (measured floor time) |
 | 3PT luck (On/Off) | Points per 100 from 3PM above the league rate on the 3PA actually taken (`300 x (3PM - league 3P% x 3PA) / possessions`), the team's own shooting minus the opponents', on minus off. League 3P% from each team's best-covered row. Tagged when the Net RTG Diff changes sign without it. Owner `onoff_3pt_luck()` / `onoff_league_3p()` (`helpers.R`); twin `threePtLuck()` / `league3p()` (`web/src/rules/onoff.ts`) |
@@ -275,7 +277,7 @@ found; remove it the day it is closed.
 
 | # | Deviation | Rule | Status |
 |---|---|---|---|
-| D2 | Player readers do not return TS attempts, so the multi-team TOTAL row and the usage fallback imply them from a rounded TS%; a scoreless row loses its missed trips. App side ready (`ts_attempts()`) | R5 | Shelved 2026-10-12, both leagues |
+| D2 | Player readers do not return TS attempts, so the multi-team TOTAL row and the usage fallback imply them from a rounded TS%; a scoreless row loses its missed trips. App side ready (`ts_attempts()`) | R5 | Closed 2027-01-02, both leagues: the readers and season tables return `ts_att` (`sql/migrations/2027-01-02_player_counts.sql`, EuroLeague 077) |
 | D3 | Plumber has its own `apply_lineup_local_filters()` with no count or "exactly" support | R1, R8 | Open |
 | D4 | React `autoMinPoss()` only lowers the bar; Shiny raises to undo its own lowering | R3 | Open |
 | D5 | Tab 7 Compare "any of" always means at least one; Tabs 2 and 10 take a count | R3 | Open (UI question) |

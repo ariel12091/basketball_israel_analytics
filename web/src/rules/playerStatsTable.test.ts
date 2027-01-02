@@ -4,6 +4,7 @@ import {
   playerPopulation,
   playerPr,
   playerRk,
+  playerText,
   positionRank,
   playerRateThreshold,
   playerViewColumns,
@@ -145,6 +146,85 @@ describe("Player Stats Tab 5 rules", () => {
         ftr: 50,
       });
     }
+  });
+  it("play counts: shares of whole counts, TOTAL from sums, game counts never scaled", () => {
+    const part = {
+      gp: 2,
+      poss_on_floor: 100,
+      fgm: 8,
+      fga: 16,
+      ast: 7,
+      tov: 3,
+      ts_att: 20,
+      pts: 20,
+      pf: 4,
+      fd: 6,
+      tov_live: 1,
+      fgm_ast: 2,
+      starts: 2,
+      dbl_dbl: 1,
+      dunks: 2,
+      plus_minus: -4,
+    };
+    const pop = playerPopulation(
+      [
+        row(part),
+        row({
+          ...part,
+          team_id: 2,
+          player_id: 8,
+          team_name: "B",
+          ast: 1,
+          ts_att: 10,
+          tov: 9,
+          plus_minus: 14,
+        }),
+      ],
+      lookup,
+    );
+    for (const mode of PLAYER_MODES) {
+      const rows = playerDisplay(pop, lookup, {
+        mode,
+        showIneligible: true,
+      }).rows;
+      expect(rows.find((r) => r.team_name === "A")).toMatchObject({
+        ctov: 10,
+        load: 30,
+        fgm_ast_pct: 25,
+        starts: 2,
+        dbl_dbl: 1,
+      });
+      expect(rows.find((r) => r.team_name === "TOTAL")).toMatchObject({
+        ctov: 24,
+        load: 25,
+        fgm_ast_pct: 25,
+        starts: 4,
+        dbl_dbl: 2,
+      });
+    }
+    const game = playerDisplay(pop, lookup, { mode: "Per Game" }).rows;
+    expect(game.find((r) => r.team_name === "TOTAL")).toMatchObject({
+      tov_live: 0.5,
+      tov_dead: 2.5,
+      plus_minus: 2.5,
+    });
+  });
+  it("whole-game counts are blank, not zero, inside a clutch window", () => {
+    const pop = playerPopulation(
+      [row({ starts: null, dbl_dbl: null, dunks: null, plus_minus: null })],
+      [],
+    );
+    for (const mode of PLAYER_MODES) {
+      const r = playerDisplay(pop, [], { mode, showIneligible: true }).rows[0];
+      for (const id of ["starts", "dbl_dbl", "dunks", "plus_minus"])
+        expect(r[id], `${mode} ${id}`).toBeNull();
+    }
+  });
+  it("+/- is written with its sign", () => {
+    expect(playerText("plus_minus", 12)).toBe("+12.0");
+    expect(playerText("plus_minus", -3)).toBe("-3.0");
+    expect(playerText("plus_minus", null)).toBe("");
+    expect(playerText("starts", 4)).toBe("4");
   });
   it("a ratio with nothing to divide by is blank and unranked", () => {
     const pop = playerPopulation(
@@ -453,7 +533,7 @@ describe("player column views", () => {
   });
   it("All is every column, DFL Israeli only", () => {
     const il = playerViewColumns("All", "Per Game", "il");
-    expect(il).toHaveLength(35);
+    expect(il).toHaveLength(46);
     expect(il).toContain("dfl");
     expect(playerViewColumns("All", "Per Game", "euroleague")).not.toContain(
       "dfl",
