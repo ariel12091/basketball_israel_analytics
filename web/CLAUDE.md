@@ -154,8 +154,11 @@ Spec: `docs/superpowers/specs/2026-12-10-player-page-and-ranks-design.md`.
   table's hint counts players (`rankedPlayers`, no TOTAL rows). The raw
   `player-stats` answer is the league population (`meta.population: "league"`).
 - Season-scoped keys (`SEASON_SCOPED_KEYS` in `lib/tabQuery.ts`: dates, last N,
-  GN/round, opponents, phase) apply only to the `from` season, which carries a
-  chip; other seasons are whole-season. `teams`/`players`/starters are ignored.
+  GN/round, phase) apply only to the `from` season, which carries a
+  chip; other seasons are whole-season. Opponents apply to every season (user
+  2027-01-02) through `server/clubSeasons.ts`: an Israeli `team_id` names a club
+  only within a season (9 = Bnei Herzliya in 2024-25, Ness Ziona after), so
+  never carry one to another season without it. `teams`/`players`/starters are ignored.
   The `ranks=1` URL key switches the table to ranks.
 - Player Stats has no Players dropdown (search replaces it, user 2026-12-10);
   its team filter is in the filters sheet, first in "Teams and dates"

@@ -191,7 +191,8 @@ export const PLAYER_QUERY_DEFAULTS = {
 };
 /** The keys whose values belong to one season: Player Stats' season switch
  * clears them, and the player page applies them only to the season the link
- * came from (`from`). */
+ * came from (`from`), except opponents, which it carries to every season by
+ * club (server/clubSeasons.ts). */
 export const SEASON_SCOPED_KEYS = [
   "start",
   "end",

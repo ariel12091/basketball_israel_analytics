@@ -99,8 +99,8 @@ describe("scopedLabels", () => {
   it("one chip per season-scoped filter", () => {
     expect(scopedLabels({}, date)).toEqual([]);
     expect(
-      scopedLabels({ start: "2026-01-01", end: "2026-02-01", last_n: "5", opponents: "3,4" }, date),
-    ).toEqual(["Dates d01-01 - d02-01", "Last 5 games", "2 opponents"]);
+      scopedLabels({ start: "2026-01-01", end: "2026-02-01", last_n: "5" }, date),
+    ).toEqual(["Dates d01-01 - d02-01", "Last 5 games"]);
     expect(scopedLabels({ min_gn: "3" }, date)).toEqual(["GN 3-…"]);
   });
 });
