@@ -261,6 +261,26 @@ test("possession columns are on screen without scrolling sideways", async ({
   }
 });
 
+test("the first nudge sideways leaves each row room for its label", async ({
+  page,
+}) => {
+  await stub(page);
+  const scroller = page.locator(".ibpl-dt-scroll");
+  await expect(scroller.locator("tbody tr").first()).toBeVisible();
+  // One scroll event only: the label is measured as soon as it is drawn.
+  await scroller.evaluate((el) => (el.scrollLeft = 20));
+  await expect(page.locator(".ibpl-row-name").first()).toBeVisible();
+  const short = await page.evaluate(
+    () =>
+      [...document.querySelectorAll(".ibpl-row-name")].filter(
+        (label) =>
+          parseFloat(getComputedStyle(label.parentElement!).paddingTop) <
+          (label as HTMLElement).offsetHeight,
+      ).length,
+  );
+  expect(short).toBe(0);
+});
+
 test.describe("on touch, every marker opens with a tap", () => {
   test.use({ hasTouch: true, isMobile: true });
   test("a header tap sorts, its i explains; tag and shot cell open by tap", async ({
@@ -308,12 +328,36 @@ test.describe("on touch, every marker opens with a tap", () => {
     expect(overlaps, `i ${JSON.stringify(ib)} name ${JSON.stringify(lb)}`).toBe(
       false,
     );
-    // The header's i opens the definition; a second tap closes it.
+    // Only the sorted column has one: a tap anywhere else in the header row
+    // sorts, and the columns keep their width when the sort moves.
+    await expect(
+      page.locator(".ibpl-dt-scroll thead .ibpl-m-th-info"),
+    ).toHaveCount(1);
+    const offHead = page
+      .locator(".ibpl-dt-scroll thead th.sub-head")
+      .filter({ has: page.locator(".dt-sort", { hasText: /^Off$/ }) })
+      .first();
+    const box = (await offHead.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    await offHead.tap({ position: { x: 8, y: box.height / 2 } });
+    await expect(offHead).toHaveClass(/sorting_(asc|desc)/);
+    await expect(strip).not.toHaveClass(/ibpl-m-strip-open/);
+    await expect(offHead.locator(".ibpl-m-th-info")).toHaveCount(1);
+    await expect(netHead.locator(".ibpl-m-th-info")).toHaveCount(0);
+    expect((await offHead.boundingBox())!.width).toBeCloseTo(box.width, 0);
+    await netHead.locator(".dt-sort").tap();
+    // The header's i opens the definition; a second tap closes it, and so
+    // does sorting by another column.
     await netHead.locator(".ibpl-m-th-info").tap();
     await expect(strip).toHaveClass(/ibpl-m-strip-open/);
     await expect(strip).toContainText("Net");
     await netHead.locator(".ibpl-m-th-info").tap();
     await expect(strip).not.toHaveClass(/ibpl-m-strip-open/);
+    await netHead.locator(".ibpl-m-th-info").tap();
+    await expect(strip).toHaveClass(/ibpl-m-strip-open/);
+    await offHead.locator(".dt-sort").tap();
+    await expect(strip).not.toHaveClass(/ibpl-m-strip-open/);
+    await netHead.locator(".dt-sort").tap();
     const tag = page.locator(".ibpl-dt-scroll .onoff-luck-tag").first();
     await tag.tap();
     await expect(pop).toContainText(/3PT luck|Small sample/);
