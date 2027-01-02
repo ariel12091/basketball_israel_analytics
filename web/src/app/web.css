@@ -1022,16 +1022,22 @@ body .ibpl-ribbon-inline-panel .ibpl-ribbon.is-compact .ibpl-ribbon-lane:focus-v
   --ibpl-font-body: var(--font-dm-sans), var(--font-inter), -apple-system, BlinkMacSystemFont, sans-serif;
   --ibpl-font-mono: var(--font-mono), var(--font-inter), monospace;
 }
-/* Touch headers: the "i" in a strip above the name, on every column with a
-   definition; a tap anywhere under it sorts (user 2026-11-15, 2027-01-02:
+/* Touch headers: the "i" in the top left corner, on every column with a
+   definition; a tap anywhere else, straight above the name too, sorts (user 2026-11-15, 2027-01-02:
    beside the name it caught the thumb, and on the sorted column alone it
-   took a sort to read a definition). The arrow sits on the name's line. */
+   took a sort to read a definition). The arrow sits on the name's line.
+   The tap box is the icon's own size: larger, it reached the middle of a
+   narrow name ("GP"). Group labels take no taps, because phone browsers
+   moved a tap just above a name up to them, where it did nothing.
+   Kept as low as the two lines allow (user 2027-01-02: too big at 48px). */
 body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead th.sub-head { box-sizing: border-box; height: var(--ibpl-m-tap); padding-top: 4px; padding-bottom: 4px; }
-body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead tr:has(> .has-tip) > th.sub-head { height: 48px; padding-top: 24px !important; padding-bottom: 4px !important; vertical-align: top; }
+body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead tr:has(> .has-tip) > th.sub-head { height: 36px; padding-top: 14px !important; padding-bottom: 6px !important; line-height: 1.15; vertical-align: top; }
+body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead th.group-head { padding-top: 3px !important; padding-bottom: 3px !important; line-height: 1.2; pointer-events: none; }
 body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead tr:last-child th.sub-head.has-tip { padding-left: 11px !important; padding-right: 11px !important; }
 body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead tr:has(> .has-tip) > th.sub-head::before,
-body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead tr:has(> .has-tip) > th.sub-head::after { top: 30px; bottom: auto; right: 2px; }
-body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead th > .ibpl-m-th-info { position: absolute; top: 0; left: 0; width: 100%; height: 24px; margin: 0; }
+body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead tr:has(> .has-tip) > th.sub-head::after { top: 16px; bottom: auto; right: 2px; }
+body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead th > .ibpl-m-th-info { position: absolute; top: 0; left: 0; width: 14px; height: 14px; margin: 0; }
+body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead th > .ibpl-m-th-info::before { width: 12px; height: 12px; font-size: 0.55rem; }
 /* PREVIEW PROTOTYPE (react/logos): a logo or headshot before a name in a
    table's name column (NameImage.tsx). Fixed 22px box so rows never shift;
    logos keep their shape, headshots are cropped to a circle from the top
@@ -2496,6 +2502,9 @@ html[data-nav-hidden] .ibpl-topbar { top: -57px; }
   .ibpl-drawer-layout table.dataTable thead tr:last-child th:is([data-column="ON Poss"], [data-column="OFF Poss"]) { white-space: normal; }
   body.ibpl-collapsed-nav .ibpl-drawer-layout table.dataTable thead th:is([data-column="ON Poss"], [data-column="OFF Poss"]) { min-width: 0 !important; padding-left: 6px !important; padding-right: 11px !important; }
   .ibpl-drawer-layout table.dataTable thead th:is([data-column="ON Poss"], [data-column="OFF Poss"]) > .dt-sort { min-width: 54px; }
+  /* Two lines fill the header's height, so their "i" goes beside them. */
+  body.ibpl-touch-tips .ibpl-drawer-layout .ibpl-dt-scroll table.dataTable thead tr:has(> .has-tip) > th.sub-head:is([data-column="ON Poss"], [data-column="OFF Poss"]) { padding-top: 4px !important; padding-bottom: 3px !important; padding-left: 17px !important; }
+  body.ibpl-touch-tips .ibpl-drawer-layout .ibpl-dt-scroll table.dataTable thead th:is([data-column="ON Poss"], [data-column="OFF Poss"]) > .ibpl-m-th-info { width: 17px; height: 100%; }
 }
 /* The chips row's icon buttons (On/Off's "?" and CSV): at the right end
    of the chips' line, apart from the chips (user 2026-12-23). */
@@ -2559,15 +2568,7 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
    row, the mode pill switch sits at its right end and wraps under the tabs
    when the row is too narrow (phones). */
 .ps-views-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; }
-/* Six views: the row takes a line of its own where the switches beside it
-   would hide some of them. */
-.ps-views-row .view-tabs { flex: 1 1 min(640px, 100%); min-width: 0; }
-@media (max-width: 767.98px) {
-  /* All six in sight down to 360 px; the one two-word theme breaks onto two
-     lines. */
-  :is(.ps-views-row, .pp-section) .view-tabs-list { display: flex; }
-  :is(.ps-views-row, .pp-section) .view-tabs-tab { flex: 1 0 auto; max-width: 4.9rem; padding: 0 min(5px, 1.1vw); font-size: min(.78rem, 3.1vw); }
-}
+.ps-views-row .view-tabs { flex: 1 1 280px; min-width: 0; }
 .ps-rank { display: block; font-size: 0.68rem; line-height: 1; color: inherit; } /* sits on a tint: dim grey was unreadable there */
 .ps-rank-hint { margin: 0 0 6px; font-size: 0.82rem; color: var(--ibpl-text-dim); }
 .ibpl-pill-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 8px; }
@@ -2766,11 +2767,11 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
 @media (max-width: 767.98px) {
   /* Lineups: On / Any of / Off does nothing before a team is picked. */
   .ibpl-drawer-layout .lineup-bar .lineup-chips.is-empty { display: none; }
-  /* Player Stats: the six views on one line, the modes and Ranks on the next. */
-  .ps-views-row { column-gap: min(8px, 1.6vw); }
-  .ps-views-row .view-tabs { flex: 1 0 100%; }
-  .ps-views-row .ibpl-pill-switch { flex-wrap: nowrap; gap: min(4px, .8vw); }
-  .ps-views-row .ibpl-pill-switch .btn { padding-inline: min(7px, 1.5vw); font-size: min(.8rem, 3.2vw); white-space: nowrap; }
+  /* Player Stats: Ranks beside the column views, the modes below. */
+  .ps-views-row { column-gap: 10px; }
+  .ps-views-row .view-tabs { flex: 0 1 auto; }
+  .ps-views-row .ibpl-pill-switch { order: 2; flex: 1 0 100%; }
+  .ps-views-row .ibpl-pill-switch:last-child { order: 1; flex: 0 0 auto; margin: 0; }
 }
 
 /* A long filter chip (both starters filters) wraps instead of pushing the

@@ -328,7 +328,8 @@ test.describe("on touch, every marker opens with a tap", () => {
     expect(overlaps, `i ${JSON.stringify(ib)} name ${JSON.stringify(lb)}`).toBe(
       false,
     );
-    // Every column with a definition has one; a tap under it sorts, and the
+    // Every column with a definition has one; a tap beside it, straight
+    // above the name where a thumb lands high, sorts, and the
     // header keeps its height when the sort moves.
     await expect(
       page.locator(".ibpl-dt-scroll thead .ibpl-m-th-info"),
@@ -340,8 +341,10 @@ test.describe("on touch, every marker opens with a tap", () => {
       .filter({ has: page.locator(".dt-sort", { hasText: /^Off$/ }) })
       .first();
     const box = (await offHead.boundingBox())!;
-    expect(box.height).toBeGreaterThanOrEqual(44);
-    await offHead.tap({ position: { x: 8, y: box.height - 12 } });
+    // Low, so the rows get the room (user 2027-01-02).
+    expect(box.height).toBeLessThanOrEqual(38);
+    // Touch browsers move this tap to the group label above if that takes taps.
+    await offHead.tap({ position: { x: box.width / 2, y: 5 } });
     // Best first: the first tap shows the highest.
     await expect(offHead).toHaveClass(/sorting_desc/);
     await expect(strip).not.toHaveClass(/ibpl-m-strip-open/);
