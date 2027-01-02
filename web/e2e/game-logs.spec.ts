@@ -201,15 +201,15 @@ for (const preset of presets) {
       await page.locator(".paginate_button.previous").click();
     }
 
-    // A first click orders ascending (no orderSequence on this table).
+    // A first click shows the best first: on defence, the lowest.
     const metric = g.params.view === "four_factors" ? "def_efg_pct" : "def_ppp";
     const values = expected
       .map((r) => r[metric])
       .filter((v): v is number => typeof v === "number");
     // Click the label: on touch widths the header's "i" button explains instead.
     await page
-      .locator(`.ibpl-dt-scroll thead th[data-column="${metric}"]`)
-      .click({ position: { x: 6, y: 6 } });
+      .locator(`.ibpl-dt-scroll thead th[data-column="${metric}"] .dt-sort`)
+      .click();
     await expect(
       page.locator(`.ibpl-dt-scroll td[data-column="${metric}"]`).first(),
     ).toHaveText(

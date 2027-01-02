@@ -75,10 +75,8 @@ test("Traditional: opponent side and possession scaling update the URL and value
       page.locator('td[data-column="poss_on_floor"]').first().textContent(),
     )
     .toBe("75.0");
-  // Tap the sorting area, clear of the separate touch explanation button.
-  await page
-    .locator('th[data-column="pts"]')
-    .click({ position: { x: 6, y: 6 } });
+  // Tap the name, clear of the touch explanation button above it.
+  await page.locator('th[data-column="pts"] .dt-sort').click();
   await expect(page.locator('th[data-column="pts"]')).toHaveAttribute(
     "aria-sort",
     "ascending",

@@ -65,6 +65,7 @@ export default function LineupGameLog({
       {
         id: "result",
         label: "W/L",
+        descFirst: true,
         render: (r) => ({
           node: (
             <span

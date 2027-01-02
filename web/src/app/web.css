@@ -1022,16 +1022,16 @@ body .ibpl-ribbon-inline-panel .ibpl-ribbon.is-compact .ibpl-ribbon-lane:focus-v
   --ibpl-font-body: var(--font-dm-sans), var(--font-inter), -apple-system, BlinkMacSystemFont, sans-serif;
   --ibpl-font-mono: var(--font-mono), var(--font-inter), monospace;
 }
-/* Touch headers sort wherever they are tapped (user 2026-11-15, 2027-01-02:
-   the "i" sat beside every name and caught the thumb). Only the column the
-   table is sorted by carries the "i", in the left padding, at the other end
-   from the arrow. The padding is there on every column, so nothing moves
-   when the sort does. */
+/* Touch headers: the "i" in a strip above the name, on every column with a
+   definition; a tap anywhere under it sorts (user 2026-11-15, 2027-01-02:
+   beside the name it caught the thumb, and on the sorted column alone it
+   took a sort to read a definition). The arrow sits on the name's line. */
 body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead th.sub-head { box-sizing: border-box; height: var(--ibpl-m-tap); padding-top: 4px; padding-bottom: 4px; }
-body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead tr:last-child th.sub-head.has-tip { padding-left: 20px !important; padding-right: 20px !important; }
-body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead th.has-tip::before,
-body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead th.has-tip::after { right: 5px; }
-body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead th > .ibpl-m-th-info { position: absolute; top: 0; bottom: 0; left: 0; width: 20px; height: auto; margin: 0; }
+body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead tr:has(> .has-tip) > th.sub-head { height: 48px; padding-top: 24px !important; padding-bottom: 4px !important; vertical-align: top; }
+body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead tr:last-child th.sub-head.has-tip { padding-left: 11px !important; padding-right: 11px !important; }
+body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead tr:has(> .has-tip) > th.sub-head::before,
+body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead tr:has(> .has-tip) > th.sub-head::after { top: 30px; bottom: auto; right: 2px; }
+body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead th > .ibpl-m-th-info { position: absolute; top: 0; left: 0; width: 100%; height: 24px; margin: 0; }
 /* PREVIEW PROTOTYPE (react/logos): a logo or headshot before a name in a
    table's name column (NameImage.tsx). Fixed 22px box so rows never shift;
    logos keep their shape, headshots are cropped to a circle from the top
@@ -2494,7 +2494,7 @@ html[data-nav-hidden] .ibpl-topbar { top: -57px; }
      "Poss", never split at the hyphen): one line made them 108 px wide
      (user 2026-12-23). */
   .ibpl-drawer-layout table.dataTable thead tr:last-child th:is([data-column="ON Poss"], [data-column="OFF Poss"]) { white-space: normal; }
-  body.ibpl-collapsed-nav .ibpl-drawer-layout table.dataTable thead th:is([data-column="ON Poss"], [data-column="OFF Poss"]) { min-width: 0 !important; padding-left: 6px !important; padding-right: 26px !important; }
+  body.ibpl-collapsed-nav .ibpl-drawer-layout table.dataTable thead th:is([data-column="ON Poss"], [data-column="OFF Poss"]) { min-width: 0 !important; padding-left: 6px !important; padding-right: 11px !important; }
   .ibpl-drawer-layout table.dataTable thead th:is([data-column="ON Poss"], [data-column="OFF Poss"]) > .dt-sort { min-width: 54px; }
 }
 /* The chips row's icon buttons (On/Off's "?" and CSV): at the right end

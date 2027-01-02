@@ -2,9 +2,9 @@
 // A DT::datatable() as Shiny shows it, built on TanStack Table: the library
 // owns sorting and paging; this file supplies DataTables' rules and markup.
 // - Ordering: a click on the first ordered column toggles it alone; any other
-//   column starts a fresh order, ascending unless the column's orderSequence
-//   starts with "desc" (descFirst); shift-click adds a column. Missing values
-//   stay last in either direction (X-13), text case-insensitively, ties in row order.
+//   column starts a fresh order, numbers best first (rules/order.ts
+//   lowerIsBetter; descFirst overrides), text A to Z; shift-click adds a
+//   column. Missing values stay last in either direction (X-13), text case-insensitively, ties in row order.
 // - paging_simple_numbers with DataTables' "Showing a to b of n entries".
 // - One table with a sticky header inside a scrolling box (scrollX + scrollY
 //   70vh), the "i" header explanations on touch, the phone name label above
@@ -39,7 +39,7 @@ import {
 import ui from "@/data/shinyUi.json";
 import type { Row } from "@/rules/gameLogs";
 import { formatNumber } from "@/rules/format";
-import { orderKey } from "@/rules/order";
+import { lowerIsBetter, orderKey } from "@/rules/order";
 import { csvText } from "@/server/csv";
 import { InfoButton, Strip, TouchTipsContext } from "./TouchTips";
 import { NameImage, nameCellImage } from "./NameImage";
@@ -60,7 +60,7 @@ export type Column = {
   render?: (row: Row) => Cell;
   /** DataTables sort value; defaults to the row value. */
   sortValue?: (row: Row) => number | string | boolean | null;
-  /** columnDefs orderSequence c("desc", "asc"). */
+  /** The first tap sorts high to low; left out, the table decides (best first). */
   descFirst?: boolean;
   /** Shiny orderSequence c("desc"): repeated activation stays descending. */
   descOnly?: boolean;
@@ -373,7 +373,6 @@ export default function DataTable({
               orderKey(c.sortValue ? c.sortValue(r) : r[c.id]),
             sortingFn: dtSort,
             sortUndefined: "last",
-            sortDescFirst: Boolean(c.descFirst),
             filterFn: (row, id, value) => {
               const raw = row.original[id];
               if (Array.isArray(value))
@@ -431,8 +430,16 @@ export default function DataTable({
     .join(", then ");
 
   const order = (id: string, shift: boolean) => {
-    const first = Boolean(columns.find((c) => c.id === id)?.descFirst);
-    const onlyDesc = Boolean(columns.find((c) => c.id === id)?.descOnly);
+    const column = columns.find((c) => c.id === id);
+    const first =
+      column?.descFirst ??
+      (!lowerIsBetter(id) &&
+        rows.some(
+          (r) =>
+            typeof (column?.sortValue ? column.sortValue(r) : r[id]) ===
+            "number",
+        ));
+    const onlyDesc = Boolean(column?.descOnly);
     setPageIndex(0);
     // An open definition belongs to the sorted column: it goes with the sort.
     const label = columns.find((c) => c.id === id)?.label;
@@ -678,9 +685,9 @@ export default function DataTable({
                       >
                         {c.label}
                       </button>
-                      {/* On touch only the sorted column explains itself, so
-                          every other header is all sort (user 2027-01-02). */}
-                      {touchTips && title && dir && (
+                      {/* On every column: reading a definition must not need a
+                          sort first (user 2027-01-02). */}
+                      {touchTips && title && (
                         <InfoButton
                           onOpen={() =>
                             setTip((t) =>
