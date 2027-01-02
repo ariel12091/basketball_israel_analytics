@@ -2604,6 +2604,9 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
    the stat groups sit side by side from 768 px. The season table is the only
    thing that may scroll sideways, inside its own wrapper. */
 .pp-page { max-width: 1200px; }
+/* The vendored wrapper rule (div.datatables) is #333, nearly invisible on
+   the dark page: titles and numbers take the theme's text colour. */
+.pp-page .datatables { color: var(--ibpl-text); }
 .pp-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 16px; margin: 4px 0 10px; }
 .pp-photo { flex: none; width: 64px; height: 64px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: var(--ibpl-surface); border: 1px solid var(--ibpl-border); color: var(--ibpl-text-dim); font-size: 2rem; }
 .pp-photo-img { width: 64px; height: 64px; object-fit: cover; }
