@@ -1,8 +1,7 @@
 "use client";
 // A lineup in the Lineups table: each player's headshot and surname (user
-// 2027-01-02). Wide screens put the surname under its face; phones show the
-// faces in one row with the surnames below (web.css .lineup-faces), so all
-// five fit beside the numbers. The server sends the headshots in the order of
+// 2027-01-02), each surname under its own face (web.css .lineup-faces). The
+// server sends the headshots in the order of
 // the names (server/playerNames.ts). Decorative like NameImage: the button
 // around them names the lineup for screen readers.
 import Image from "next/image";

@@ -2718,17 +2718,18 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
 /* On/Off on phones (user 2026-12-23): the possession minimums sit in the
    Filters sheet, and the team shows as its logo only (the name stays for
    screen readers and in the row's menu), so Net is on screen beside the
-   player. */
+   player. Lineups too (user 2027-01-02): room for a surname under each
+   face. */
 .drawer-steppers { display: flex; flex-wrap: wrap; gap: 12px 16px; }
 @media (max-width: 767.98px) {
-  :is(#onoff_dt, #euro_dt) td[data-column="Team"] .ibpl-name-with-img > span:last-child,
-  :is(#onoff_dt, #euro_dt) thead tr:last-child th:first-child > * {
+  :is(#onoff_dt, #euro_dt, #ld_table, #euro_ld_dt) td[data-column="Team"] .ibpl-name-with-img > span:last-child,
+  :is(#onoff_dt, #euro_dt, #ld_table, #euro_ld_dt) thead tr:last-child th:first-child > * {
     position: absolute; width: 1px; height: 1px; overflow: hidden;
     clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
   }
-  :is(#onoff_dt, #euro_dt) thead tr:last-child th:first-child { font-size: 0; }
-  :is(#onoff_dt, #euro_dt) table.dataTable tbody td[data-column="Team"] { width: 1%; padding-left: 4px !important; padding-right: 16px !important; }
-  :is(#onoff_dt, #euro_dt) table.dataTable tbody td[data-column="Team"]::after { right: 2px; }
+  :is(#onoff_dt, #euro_dt, #ld_table, #euro_ld_dt) thead tr:last-child th:first-child { font-size: 0; }
+  :is(#onoff_dt, #euro_dt, #ld_table, #euro_ld_dt) table.dataTable tbody td[data-column="Team"] { width: 1%; padding-left: 4px !important; padding-right: 16px !important; }
+  :is(#onoff_dt, #euro_dt, #ld_table, #euro_ld_dt) table.dataTable tbody td[data-column="Team"]::after { right: 2px; }
 }
 
 /* The shot-mix key set apart from the colour scale by a hairline (user
@@ -2763,9 +2764,9 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
   body .filter-chips .filter-chip { max-width: 100%; white-space: normal; }
 }
 
-/* Lineups: faces and surnames (LineupFaces, user 2027-01-02). The surname sits
-   under its face; on phones the faces share one row and the surnames wrap
-   below it, so five players fit beside the numbers. */
+/* Lineups: faces and surnames (LineupFaces, user 2027-01-02). Each surname sits
+   under its own face at every width. Phones use the table font's condensed
+   cut, so five columns fit beside the numbers. */
 .ibpl-lineup-link:has(.lineup-faces)::after { content: none; }
 .lineup-faces { display: flex; justify-content: center; gap: 4px; }
 .lineup-faces-player { flex: none; display: flex; flex-direction: column; align-items: center; gap: 3px; width: 72px; }
@@ -2779,11 +2780,11 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
 /* One word of ten letters or more: smaller, so it stays under its own face. */
 .lineup-faces-name.is-long { font-size: 0.6rem; line-height: 1.44; }
 @media (max-width: 767.98px) {
-  .lineup-faces { flex-wrap: wrap; justify-content: flex-start; gap: 0 4px; width: 176px; }
-  .lineup-faces-player { display: contents; }
-  .lineup-face { order: 1; width: 32px; height: 32px; }
-  /* Ends the faces' line, also for groups of two to four. */
-  .lineup-faces::before { content: ""; order: 2; flex: 0 0 100%; height: 4px; }
-  .lineup-faces-name { order: 3; margin-right: 5px; white-space: nowrap; }
-  .lineup-faces-name, .lineup-faces-name.is-long { font-size: 0.75rem; line-height: 1.3; }
+  :is(#ld_table, #euro_ld_dt) table.dataTable tbody td[data-column="Team"] { padding-right: 6px !important; }
+  :is(#ld_table, #euro_ld_dt) table.dataTable tbody td[data-column="Players"] { padding-left: 4px !important; padding-right: 4px !important; }
+  .lineup-faces { justify-content: flex-start; gap: 2px; }
+  .lineup-faces-player { width: 49px; }
+  .lineup-face { width: 36px; height: 36px; }
+  .lineup-faces-name { font-size: 0.7rem; font-stretch: 70%; letter-spacing: 0; }
+  .lineup-faces-name.is-long { font-size: 0.62rem; font-stretch: 62%; line-height: 1.35; }
 }
