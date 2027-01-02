@@ -47,7 +47,7 @@ function int(
   if (n < min || n > max) throw new ParamError(name, `Expected ${min}-${max}`);
   return n;
 }
-function ids(s: URLSearchParams, name: string): number[] {
+export function ids(s: URLSearchParams, name: string): number[] {
   const v = (s.get(name) ?? "").split(",").filter(Boolean);
   if (v.length > 50) throw new ParamError(name, "At most 50 IDs");
   if (v.some((x) => !/^\d+$/.test(x))) throw new ParamError(name, "Invalid ID");

@@ -163,8 +163,16 @@ vi.mock("./personKeys", () => ({
 }));
 vi.mock("./db", async (original) => ({
   ...(await original<typeof import("./db")>()),
+  // season_teams: 2027's 9 was 13 in 2026 (13 is another club by 2027's ids).
   withSnapshot: async (_d: unknown, fn: (q: unknown) => Promise<unknown>) =>
-    fn(async () => []),
+    fn(async (sql: string, params: unknown[] = []) =>
+      sql.includes("season_teams o") && (params[1] as number[]).includes(9)
+        ? [
+            { game_year: 2026, team_id: 13 },
+            { game_year: 2027, team_id: 9 },
+          ]
+        : [],
+    ),
 }));
 vi.mock("./playerNames", async (original) => ({
   ...(await original<typeof import("./playerNames")>()),
@@ -187,6 +195,29 @@ const page = async (slug: string, q: string) =>
   );
 
 describe("playerPageAnswer", () => {
+  it("opponents reach every season as that season's ids of the same clubs", async () => {
+    statsCalls.length = 0;
+    onoffCalls.length = 0;
+    const a = await page("5", "opponents=9,3&last_n=5&from=2027");
+    const sent = (calls: string[], season: number) =>
+      calls
+        .map((c) => new URLSearchParams(c))
+        .filter((c) => c.get("season") === String(season))
+        .map((c) => c.get("opponents"));
+    expect(sent(statsCalls, 2027)).toEqual(["9,3"]);
+    expect(sent(statsCalls, 2026)).toEqual(["13"]);
+    expect(sent(onoffCalls, 2026)).toEqual(["13", "13"]);
+    expect(a.seasons.map((s) => s.scoped)).toEqual([{ last_n: "5" }, {}]);
+  });
+  it("a season none of the opponents played in matches no team, never all", async () => {
+    statsCalls.length = 0;
+    await page("5", "opponents=33&from=2027");
+    expect(
+      new URLSearchParams(
+        statsCalls.find((c) => new URLSearchParams(c).get("season") === "2026"),
+      ).get("opponents"),
+    ).toBe("0");
+  });
   it("season-scoped keys only on the origin season", async () => {
     statsCalls.length = 0;
     const a = await page("5", "last_n=5&from=2027&view=Per Game");

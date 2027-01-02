@@ -84,7 +84,7 @@ export function profileGroups(
 }
 
 /** One chip per season-scoped filter applied to the season the link came
- * from; `date` formats an ISO date as the filter chips do (chipDate). */
+ * from (opponents apply to every season, so they have none); `date` formats an ISO date as the filter chips do (chipDate). */
 export function scopedLabels(
   scoped: Record<string, string>,
   date: (iso: string) => string,
@@ -97,8 +97,6 @@ export function scopedLabels(
   if (scoped.last_n) out.push(`Last ${scoped.last_n} games`);
   if (scoped.min_gn || scoped.max_gn)
     out.push(`GN ${scoped.min_gn || "…"}-${scoped.max_gn || "…"}`);
-  if (scoped.opponents)
-    out.push(`${scoped.opponents.split(",").filter(Boolean).length} opponents`);
   if (scoped.phase) out.push(`Phase ${scoped.phase}`);
   return out;
 }

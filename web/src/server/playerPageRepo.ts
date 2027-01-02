@@ -23,6 +23,8 @@ import { pageQuery, ParamError } from "./api";
 import { Deadline, withSnapshot } from "./db";
 import { onoffTable } from "../lib/pageState/onoff";
 import { onoffAnswer } from "./onoffApi";
+import { readClubSeasons } from "./clubSeasons";
+import { ids } from "./contextParams";
 import { readPersonSeasons } from "./personKeys";
 import { readPlayerNames } from "./playerNames";
 import { playerStatsAnswer } from "./playerStatsRepo";
@@ -88,13 +90,16 @@ const api = (path: string) => new URL(path, "http://page.local").searchParams;
 const notFound = () => new ParamError("person", "Unknown player", 404);
 
 /** The query one season is read with: the incoming query, season-scoped keys
- * only on the origin season (`from`), and the keys it applied. */
-export function seasonQuery(query: Query, season: number) {
+ * only on the origin season (`from`), and the keys it applied. Opponents
+ * apply to every season (user 2027-01-02), as that season's ids of the same
+ * clubs (`opponents`); the page's filter chip names them once. */
+export function seasonQuery(query: Query, season: number, opponents: number[]) {
   const origin = query.from === String(season);
   const out: Query = { ...query, season: String(season), from: "" };
   const scoped: Record<string, string> = {};
   for (const k of SEASON_SCOPED_KEYS) {
-    if (origin && query[k] && !PAGE_IGNORED.has(k)) scoped[k] = query[k];
+    if (k === "opponents") out[k] = opponents.join(",");
+    else if (origin && query[k] && !PAGE_IGNORED.has(k)) scoped[k] = query[k];
     else out[k] = "";
   }
   return { query: out, scoped };
@@ -162,8 +167,16 @@ async function build(
   const ref = parsePersonSlug(slug);
   if (!ref) throw notFound();
   const canonical = personSlug(ref);
-  const seasons = await withSnapshot(new Deadline(), (q) =>
-    readPersonSeasons(q, league, ref),
+  // Opponent ids are the origin season's; without `from` they name no season.
+  const asked = query.from
+    ? ids(new URLSearchParams({ opponents: query.opponents ?? "" }), "opponents")
+    : [];
+  const { seasons, opponents } = await withSnapshot(
+    new Deadline(),
+    async (q) => ({
+      seasons: await readPersonSeasons(q, league, ref),
+      opponents: await readClubSeasons(q, league, Number(query.from), asked),
+    }),
   );
   if (!seasons.length) throw notFound();
   const out: PlayerPageSeason[] = [];
@@ -174,7 +187,11 @@ async function build(
   // parallel): at most two reads in flight per page, whatever the career
   // length, so a long career queues behind no more than the pool size.
   for (const { season, identities } of seasons) {
-    const { query: sq, scoped } = seasonQuery(query, season);
+    const { query: sq, scoped } = seasonQuery(
+      query,
+      season,
+      opponents(season),
+    );
     const mineIds = new Set(identities);
     const answer = await playerStatsAnswer(
       league,

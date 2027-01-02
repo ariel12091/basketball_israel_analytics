@@ -64,6 +64,19 @@ test_that("season_teams covers every team in full_rosters", {
                info = paste(capture.output(print(uncovered)), collapse = "\n"))
 })
 
+test_that("a club keeps one id across seasons", {
+  # COALESCE(club_id, team_id) is the club. Colours are entered per season by
+  # hand, so a provider id handed to another club shows as a colour clash.
+  clash <- DBI::dbGetQuery(con, "
+    SELECT COALESCE(club_id, team_id) AS club,
+      string_agg(game_year || ' ' || team_name, ', ' ORDER BY game_year) AS seasons
+    FROM basketball_test.season_teams
+    GROUP BY 1
+    HAVING count(DISTINCT primary_color) > 1 OR count(*) > count(DISTINCT game_year)")
+  expect_equal(nrow(clash), 0,
+               info = paste(capture.output(print(clash)), collapse = "\n"))
+})
+
 test_that("every current-season team has a logo and two colours", {
   # Logos come from the schedule feed (scripts/team_identity.R, run by the
   # nightly catalogue sync); colours are entered by hand, so a new club
