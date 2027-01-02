@@ -38,6 +38,7 @@ export const PLAYER_LABELS: Record<string, string> = {
   blk: "BLK",
   dfl: "DFL",
   tov: "TOV",
+  ast_tov: "AST/TOV",
   fgm: "FGM",
   fga: "FGA",
   fg_pct: "FG%",
@@ -47,9 +48,11 @@ export const PLAYER_LABELS: Record<string, string> = {
   "3pm": "3PM",
   "3pa": "3PA",
   tp_pct: "3P%",
+  tpa_rate: "3PA rate",
   ftm: "FTM",
   fta: "FTA",
   ft_pct: "FT%",
+  ftr: "FTR",
   efg: "eFG%",
   ts: "TS%",
   usg_pct: "USG%",
@@ -61,12 +64,18 @@ export const PLAYER_LABELS: Record<string, string> = {
 };
 /** Header tooltips for the columns Shiny never had. */
 export const PLAYER_TIPS: Record<string, string> = {
+  ast_tov: "Assists per turnover",
+  tpa_rate: "Share of field-goal attempts that are threes: 3PA / FGA",
+  ftr: "Free-throw rate: free throws attempted per 100 field-goal attempts",
   pir: "Performance Index Rating, the box-score formula: points, rebounds, assists, steals, blocks and fouls drawn, minus missed shots, turnovers, shots blocked and fouls committed",
   value:
     "Points added above an average player in the same possessions: each play counts by how much it changed the expected score",
   lev_value:
     "True PIR with each play weighted by how much the game was on the line: close and late counts more, a blowout less",
 };
+/** Decimals a stat is shown with. */
+export const playerDecimals = (id: string) =>
+  id === "gp" ? 0 : id === "ast_tov" ? 2 : 1;
 const COUNTS = [
   "pts",
   "reb",
@@ -120,9 +129,11 @@ const VIEW_STATS: Record<Exclude<PlayerColumnView, "All">, string[]> = {
     "3pm",
     "3pa",
     "tp_pct",
+    "tpa_rate",
     "ftm",
     "fta",
     "ft_pct",
+    "ftr",
     "efg",
     "ts",
   ],
@@ -181,6 +192,13 @@ const n = (v: unknown) => (v == null || v === "" ? NaN : Number(v));
 const finite = (v: number) => (Number.isFinite(v) ? v : null);
 const pct = (a: number, b: number) =>
   b > 0 ? finite(rRound((a / b) * 100, 1)) : null;
+/** AST/TOV, 3PA rate and FTR (docs/shared_definitions.md, "Player shot and
+ * ball ratios"): from a row's whole counts, before any mode scales them. */
+const ratios = (r: Row): Row => ({
+  ast_tov: n(r.tov) > 0 ? finite(rRound(n(r.ast) / n(r.tov), 2)) : null,
+  tpa_rate: pct(n(r["3pa"]), n(r.fga)),
+  ftr: pct(n(r.fta), n(r.fga)),
+});
 export const playerKey = (r: Row | Identity) => `${r.team_id}:${r.player_id}`;
 export const playerPr = (label: string) =>
   `pr_${label.replace(/[^A-Za-z0-9]+/g, "_")}`;
@@ -300,7 +318,7 @@ export function playerPopulation(raw: Row[], lookup: Identity[]): Row[] {
     });
     totals.push(total);
   }
-  return [...rows, ...totals];
+  return [...rows, ...totals].map((r) => ({ ...r, ...ratios(r) }));
 }
 export function playerDisplay(
   population: Row[],
@@ -444,9 +462,18 @@ export const PLAYER_GROUPS: { title: string; stats: string[] }[] = [
   { title: "Scoring", stats: ["pts", "usg_pct", "ts", "efg"] },
   {
     title: "Shooting",
-    stats: ["fg_pct", "two_pct", "tp_pct", "ft_pct", "3pa", "fta"],
+    stats: [
+      "fg_pct",
+      "two_pct",
+      "tp_pct",
+      "ft_pct",
+      "3pa",
+      "tpa_rate",
+      "fta",
+      "ftr",
+    ],
   },
-  { title: "Playmaking", stats: ["ast", "tov"] },
+  { title: "Playmaking", stats: ["ast", "tov", "ast_tov"] },
   { title: "Rebounding", stats: ["reb", "oreb", "dreb"] },
   { title: "Defense", stats: ["stl", "blk", "dfl"] },
 ];

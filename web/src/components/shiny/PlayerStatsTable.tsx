@@ -5,6 +5,7 @@ import {
   PLAYER_LABELS,
   PLAYER_TIPS,
   PLAYER_SOFT_HEAT,
+  playerDecimals,
   playerPr,
   playerRk,
   playerViewColumns,
@@ -82,7 +83,7 @@ export default function PlayerStatsTable({
       title: PLAYER_TIPS[id],
       descFirst: false,
       render: (r) => {
-        const text = formatNumber(r[id], id === "gp" ? 0 : 1);
+        const text = formatNumber(r[id], playerDecimals(id));
         const rk = ranked && ranks ? r[playerRk(label)] : null;
         return {
           node:

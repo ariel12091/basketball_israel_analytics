@@ -199,6 +199,7 @@ All are computed from summed counts and shown as percentages to one decimal.
 | OREB% | `offensive rebounds / (missed or blocked shots + missed last personal-foul free throws)` |
 | TOV% | `turnovers / possessions` |
 | FTR | `all free throws / FGA`, technical and flagrant included on purpose |
+| Player shot and ball ratios (web Player Stats, since 2027-01-02; both leagues) | `AST/TOV = assists / turnovers`; `3PA rate = 100 x 3PA / FGA`; FTR as above. From the row's whole counts (a TOTAL row: the summed counts), so equal in every display mode; blank when the divisor is 0. Owner: `ratios()` in `playerPopulation()` (`web/src/rules/playerStatsTable.ts`) |
 | Usage | `(TS attempts + turnovers) x team possessions / ((team TS attempts + team turnovers) x possessions on floor)` |
 | Pace | `40 x possessions / minutes`, minutes as defined below (measured floor time) |
 | 3PT luck (On/Off) | Points per 100 from 3PM above the league rate on the 3PA actually taken (`300 x (3PM - league 3P% x 3PA) / possessions`), the team's own shooting minus the opponents', on minus off. League 3P% from each team's best-covered row. Tagged when the Net RTG Diff changes sign without it. Owner `onoff_3pt_luck()` / `onoff_league_3p()` (`helpers.R`); twin `threePtLuck()` / `league3p()` (`web/src/rules/onoff.ts`) |
