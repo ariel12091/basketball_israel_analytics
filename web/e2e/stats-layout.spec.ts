@@ -328,22 +328,25 @@ test.describe("on touch, every marker opens with a tap", () => {
     expect(overlaps, `i ${JSON.stringify(ib)} name ${JSON.stringify(lb)}`).toBe(
       false,
     );
-    // Only the sorted column has one: a tap anywhere else in the header row
-    // sorts, and the columns keep their width when the sort moves.
+    // Every column with a definition has one; a tap under it sorts, and the
+    // columns keep their width when the sort moves.
     await expect(
       page.locator(".ibpl-dt-scroll thead .ibpl-m-th-info"),
-    ).toHaveCount(1);
+    ).toHaveCount(
+      await page.locator(".ibpl-dt-scroll thead th.has-tip").count(),
+    );
     const offHead = page
       .locator(".ibpl-dt-scroll thead th.sub-head")
       .filter({ has: page.locator(".dt-sort", { hasText: /^Off$/ }) })
       .first();
     const box = (await offHead.boundingBox())!;
     expect(box.height).toBeGreaterThanOrEqual(44);
-    await offHead.tap({ position: { x: 8, y: box.height / 2 } });
-    await expect(offHead).toHaveClass(/sorting_(asc|desc)/);
+    await offHead.tap({ position: { x: 8, y: box.height - 12 } });
+    // Best first: the first tap shows the highest.
+    await expect(offHead).toHaveClass(/sorting_desc/);
     await expect(strip).not.toHaveClass(/ibpl-m-strip-open/);
     await expect(offHead.locator(".ibpl-m-th-info")).toHaveCount(1);
-    await expect(netHead.locator(".ibpl-m-th-info")).toHaveCount(0);
+    await expect(netHead.locator(".ibpl-m-th-info")).toHaveCount(1);
     expect((await offHead.boundingBox())!.width).toBeCloseTo(box.width, 0);
     await netHead.locator(".dt-sort").tap();
     // The header's i opens the definition; a second tap closes it, and so

@@ -168,6 +168,7 @@ export function columnsFor(
     {
       id: "result",
       label: "W/L",
+      descFirst: true,
       render: (row: Row) => {
         const v = String(row.result ?? "");
         return {

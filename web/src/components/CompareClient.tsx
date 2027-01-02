@@ -56,6 +56,7 @@ import {
   compareSummary,
   formatCompare,
   num,
+  metricLower,
 } from "@/rules/compare";
 import data from "@/data/compareUi.json";
 import {
@@ -366,7 +367,7 @@ function CompareTab({
           },
         ]
       : []),
-    numeric("metric_a", labels[0]),
+    { ...numeric("metric_a", labels[0]), descFirst: !metricLower(metric) },
     {
       id: "poss_a",
       label: "Total Poss A",
@@ -375,7 +376,7 @@ function CompareTab({
         text: String(Math.trunc(num(r.poss_a))),
       }),
     },
-    numeric("metric_b", labels[1]),
+    { ...numeric("metric_b", labels[1]), descFirst: !metricLower(metric) },
     {
       id: "poss_b",
       label: "Total Poss B",
@@ -408,6 +409,7 @@ function CompareTab({
       },
       {
         ...numeric(`metric_${side}`, labels[i]),
+        descFirst: !metricLower(q.team_metric),
         render: (r) => {
           const text = `${formatCompare(r[`metric_${side}`], (data.TEAM_PLAYER_PCT_COLS as string[]).includes(q.team_metric) ? "pct" : "num")}${r[`played_${side}`] ? "" : " (didn't play)"}`;
           return { node: text, text };

@@ -201,7 +201,7 @@ for (const preset of presets) {
       await page.locator(".paginate_button.previous").click();
     }
 
-    // A first click orders ascending (no orderSequence on this table).
+    // A first click shows the best first: on defence, the lowest.
     const metric = g.params.view === "four_factors" ? "def_efg_pct" : "def_ppp";
     const values = expected
       .map((r) => r[metric])

@@ -259,6 +259,7 @@ possessions) is NULL, not 0 or 50.
 | Min possessions (on/off) | Threshold on ON possessions |
 | Players on / any of / off | `A AND (at least or exactly k of B, C, D) AND NOT E`. "Any of" adds a clause; it never relaxes one |
 | Rank-change arrows (team tabs) | Today's rank against the rank on the **last league game day before the latest one**, under the same filters: the stored reader called again with that end date. Never a per-team cut (each team rolled back to before its own latest game), which compares a table that never existed |
+| Column sort, first tap (web) | Best values first: highest first, except where lower is better (points and rates allowed on defence, own turnovers, losses, a rank). Amounts with no good end (possessions, points, shots) start highest first, text A to Z. Owner: `lowerIsBetter()`, `web/src/rules/order.ts`; a second tap reverses it |
 | Blank | `""` for every single-select |
 
 Percentile ranks are computed on the full population before any local

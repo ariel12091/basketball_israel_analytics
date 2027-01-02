@@ -81,7 +81,6 @@ export default function PlayerStatsTable({
       id,
       label,
       title: PLAYER_TIPS[id],
-      descFirst: false,
       render: (r) => {
         const text = formatNumber(r[id], playerDecimals(id));
         const rk = ranked && ranks ? r[playerRk(label)] : null;

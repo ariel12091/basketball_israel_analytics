@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import ui from "@/data/shinyUi.json";
 import type { League, Row } from "@/rules/gameLogs";
+import { shareLowerIsBetter } from "@/rules/order";
 import {
   FF_METRIC_MAP,
   FF_RTG_MAP,
@@ -723,8 +724,7 @@ export function spColumns(ctx: Ctx): Column[] {
   const side = (s: "off" | "def"): Column[] =>
     SP_SUFFIX.map((m, i) => {
       const id = `${s === "off" ? "Off" : "Def"} ${SP_LABELS[i]} Diff`;
-      const jumper = m === "mid_share";
-      const reverse = !((s === "off") === !jumper);
+      const reverse = shareLowerIsBetter(s, m);
       return {
         id,
         // Every column but eFG% is a share of shots (user 2026-10-28: make
@@ -736,6 +736,7 @@ export function spColumns(ctx: Ctx): Column[] {
                 SP_LABELS[i] as keyof typeof layout.shotProfile.labels
               ],
         cls: i === 0 ? SEP : undefined,
+        descFirst: !reverse,
         title:
           m === "efg"
             ? ui.columnTooltips["eFG%"]
