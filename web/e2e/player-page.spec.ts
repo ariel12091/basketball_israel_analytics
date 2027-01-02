@@ -108,6 +108,17 @@ for (const width of ["phone", "desktop"])
           .soft(page.locator(text).first(), `${text} ${theme}`)
           .toHaveCSS("color", color, { timeout: 3000 });
     }
+    // Every column view's name fits its button (a merge dropped the phone
+    // styles on 2027-01-02 and the names ran into each other).
+    expect(
+      await page
+        .locator(".view-tabs-tab")
+        .evaluateAll((tabs) =>
+          tabs
+            .filter((t) => t.scrollWidth > t.clientWidth)
+            .map((t) => t.textContent),
+        ),
+    ).toEqual([]);
     const rows = page.locator(".pp-seasons tbody tr");
     await expect(rows).toHaveCount(SEASONS.length);
     await expect(rows.first()).toContainText("Last 5 games");
