@@ -80,6 +80,15 @@ it("the Summary table tags a flagged lineup's Net RTG, and never the TOTAL row",
         onLineup: () => {},
       }),
     );
+  // Each lineup shows its team's logo; the TOTAL row has none.
+  const logos = rows.map((r) => ({
+    ...r,
+    team_logo: "https://basket.co.il/pics/x.png",
+  }));
+  expect(html(logos).match(/ibpl-name-img-logo/g)).toHaveLength(rows.length);
+  expect(html(logos.map((r) => ({ ...r, is_total: 0 })))).not.toContain(
+    "ibpl-name-img-logo",
+  );
   expect(html(rows).match(/onoff-luck-tag/g)).toHaveLength(2);
   expect(html(rows.map((r) => ({ ...r, is_total: 0 })))).not.toContain(
     "onoff-luck-tag",

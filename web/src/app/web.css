@@ -2663,7 +2663,6 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
 
 /* Player search: an inline listbox under the input (no pop-up). */
 .ibpl-psearch { position: relative; max-width: 420px; margin: 0 0 10px; }
-.ibpl-psearch-label { display: block; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ibpl-text-muted); margin-bottom: 2px; }
 .ibpl-psearch-note { margin: 4px 0 0; font-size: 0.85rem; color: var(--ibpl-text-dim); }
 .ibpl-psearch-list { list-style: none; margin: 2px 0 0; padding: 4px 0; background: var(--ibpl-surface); border: 1px solid var(--ibpl-border); border-radius: 8px; max-height: 340px; overflow-y: auto; }
 .ibpl-psearch-list[hidden] { display: none; }
@@ -2726,19 +2725,75 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
 /* On/Off on phones (user 2026-12-23): the possession minimums sit in the
    Filters sheet, and the team shows as its logo only (the name stays for
    screen readers and in the row's menu), so Net is on screen beside the
-   player. */
+   player. Lineups too (user 2027-01-02): room for a surname under each
+   face. */
 .drawer-steppers { display: flex; flex-wrap: wrap; gap: 12px 16px; }
 @media (max-width: 767.98px) {
-  :is(#onoff_dt, #euro_dt) td[data-column="Team"] .ibpl-name-with-img > span:last-child,
-  :is(#onoff_dt, #euro_dt) thead tr:last-child th:first-child > * {
+  :is(#onoff_dt, #euro_dt, #ld_table, #euro_ld_dt) td[data-column="Team"] .ibpl-name-with-img > span:last-child,
+  :is(#onoff_dt, #euro_dt, #ld_table, #euro_ld_dt) thead tr:last-child th:first-child > * {
     position: absolute; width: 1px; height: 1px; overflow: hidden;
     clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
   }
-  :is(#onoff_dt, #euro_dt) thead tr:last-child th:first-child { font-size: 0; }
-  :is(#onoff_dt, #euro_dt) table.dataTable tbody td[data-column="Team"] { width: 1%; padding-left: 4px !important; padding-right: 16px !important; }
-  :is(#onoff_dt, #euro_dt) table.dataTable tbody td[data-column="Team"]::after { right: 2px; }
+  :is(#onoff_dt, #euro_dt, #ld_table, #euro_ld_dt) thead tr:last-child th:first-child { font-size: 0; }
+  :is(#onoff_dt, #euro_dt, #ld_table, #euro_ld_dt) table.dataTable tbody td[data-column="Team"] { width: 1%; padding-left: 4px !important; padding-right: 16px !important; }
+  :is(#onoff_dt, #euro_dt, #ld_table, #euro_ld_dt) table.dataTable tbody td[data-column="Team"]::after { right: 2px; }
 }
 
 /* The shot-mix key set apart from the colour scale by a hairline (user
    2026-12-24). */
 .table-legend .tl-shot { margin-left: 6px; padding-left: 14px; border-left: 1px solid var(--ibpl-border); border-radius: 0; }
+
+/* Rows that open something answer a tap anywhere (Games, Lineups; user
+   2026-12-27). The link or names in the row stay the visible cue. */
+.ibpl-row-opens { cursor: pointer; }
+/* Games on phones: the date is the link to Gameflow, in place of the View
+   column (user 2026-12-27). */
+.gl-date-link {
+  color: var(--ibpl-accent); font-weight: 600; white-space: nowrap;
+  text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px;
+  text-decoration-color: rgba(var(--ibpl-accent-rgb), 0.35);
+}
+.gl-date-link:hover, .gl-date-link:focus-visible { color: var(--ibpl-accent-hover, var(--ibpl-accent)); text-decoration-color: currentColor; }
+.gl-date-link::after { content: "\203A"; display: inline-block; margin-left: 5px; font-weight: 700; }
+@media (max-width: 767.98px) {
+  /* Lineups: On / Any of / Off does nothing before a team is picked. */
+  .ibpl-drawer-layout .lineup-bar .lineup-chips.is-empty { display: none; }
+  /* Player Stats: Ranks beside the column views, the modes below. */
+  .ps-views-row { column-gap: 10px; }
+  .ps-views-row .view-tabs { flex: 0 1 auto; }
+  .ps-views-row .ibpl-pill-switch { order: 2; flex: 1 0 100%; }
+  .ps-views-row .ibpl-pill-switch:last-child { order: 1; flex: 0 0 auto; margin: 0; }
+}
+
+/* A long filter chip (both starters filters) wraps instead of pushing the
+ * page wider than the phone. */
+@media (max-width: 767.98px) {
+  body .filter-chips .filter-chip { max-width: 100%; white-space: normal; }
+}
+
+/* Lineups: faces and surnames (LineupFaces, user 2027-01-02). Each surname sits
+   under its own face at every width. Phones use the table font's condensed
+   cut, so five columns fit beside the numbers. */
+.ibpl-lineup-link:has(.lineup-faces)::after { content: none; }
+.lineup-faces { display: flex; justify-content: center; gap: 4px; }
+.lineup-faces-player { flex: none; display: flex; flex-direction: column; align-items: center; gap: 3px; width: 72px; }
+.lineup-face {
+  flex: none; width: 40px; height: 40px; border-radius: 50%;
+  object-fit: cover; object-position: center top;
+  background: var(--ibpl-surface); box-shadow: 0 0 0 1px var(--ibpl-border);
+}
+.lineup-face-none { display: inline-flex; align-items: center; justify-content: center; color: var(--ibpl-text-muted); font-size: 0.75rem; }
+.lineup-faces-name { font-size: 0.72rem; line-height: 1.2; text-align: center; }
+/* One word of ten letters or more: smaller, so it stays under its own face. */
+.lineup-faces-name.is-long { font-size: 0.6rem; line-height: 1.44; }
+@media (max-width: 767.98px) {
+  :is(#ld_table, #euro_ld_dt) table.dataTable tbody td[data-column="Team"] { padding-right: 6px !important; }
+  :is(#ld_table, #euro_ld_dt) table.dataTable tbody td[data-column="Players"] { padding-left: 4px !important; padding-right: 4px !important; }
+  /* The label over a row scrolled sideways: one line, clear of the numbers. */
+  :is(#ld_table, #euro_ld_dt) .ibpl-row-name { font-stretch: 66%; }
+  .lineup-faces { justify-content: flex-start; gap: 2px; }
+  .lineup-faces-player { width: 49px; }
+  .lineup-face { width: 36px; height: 36px; }
+  .lineup-faces-name { font-size: 0.7rem; font-stretch: 70%; letter-spacing: 0; }
+  .lineup-faces-name.is-long { font-size: 0.62rem; font-stretch: 62%; line-height: 1.35; }
+}

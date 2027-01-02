@@ -56,6 +56,14 @@ for (const league of ["il", "euroleague", "eurocup"] as const)
       await expect(page.locator(".ibpl-row-detail")).toHaveCount(1);
       await link.click();
       await expect(page.locator(".ibpl-row-detail")).toHaveCount(0);
+      // So does a tap anywhere else on its row (user 2026-12-27).
+      const team = page
+        .locator("tr.ibpl-row-opens td[data-column='Team']")
+        .first();
+      await team.click();
+      await expect(page.locator(".ibpl-row-detail")).toHaveCount(1);
+      await team.click();
+      await expect(page.locator(".ibpl-row-detail")).toHaveCount(0);
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,

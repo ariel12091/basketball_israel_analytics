@@ -12,6 +12,7 @@ import { rate, zero } from "@/rules/lineups";
 import { rRound } from "@/rules/round";
 import ui from "@/data/shinyUi.json";
 import LuckNet from "./LuckNet";
+import LineupFaces from "./LineupFaces";
 import LineupNames, { lineupSurnames } from "./LineupNames";
 export default function LineupTable({
   rows,
@@ -42,7 +43,7 @@ export default function LineupTable({
               aria-label={String(r.Players)}
               onClick={() => onLineup(r)}
             >
-              <LineupNames value={r.Players} />
+              <LineupFaces names={r.Players} photos={r.player_photos} />
             </button>
           ),
         text: String(r.Players ?? ""),
@@ -181,8 +182,13 @@ export default function LineupTable({
           : undefined
       }
       rowProps={(r) => ({
-        className: r.is_total === 0 ? "ibpl-lineup-total" : "",
+        className: r.is_total === 0 ? "ibpl-lineup-total" : "ibpl-row-opens",
       })}
+      // A tap anywhere on the row opens its game log (user 2026-12-27); the
+      // names' button is the keyboard's way in.
+      onRowActivate={(r) => {
+        if (r.is_total !== 0) onLineup(r);
+      }}
       moreInfo
       detail={detail}
     />

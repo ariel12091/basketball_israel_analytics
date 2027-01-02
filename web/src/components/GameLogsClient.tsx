@@ -126,7 +126,6 @@ export default function GameLogsClient({
     query,
     set,
     teams,
-    datesAlways: !euro,
     teamKey,
     teamFocus: euro ? `${p}_teams` : `${p}_team`,
     seasonTypes: data?.meta.gameTypes,
@@ -167,10 +166,7 @@ export default function GameLogsClient({
     view === "four_factors" ? html.views.four_factors : html.views.summary
   ) as Block[];
   const viewKey = keyFromBlocks(viewBlocks);
-  // The Israeli tab always shows its date chip (Shiny); it is not a filter
-  // until the dates move off the season's bounds.
-  const activeCount =
-    activeChipCount(chips) - (!euro && !query.start && !query.end ? 1 : 0);
+  const activeCount = activeChipCount(chips);
   const drawerSections: DrawerSection[] = [
     {
       id: "teams",
@@ -277,6 +273,15 @@ export default function GameLogsClient({
               }
               active={activeCount > 0 || stats.length > 0}
               onClearAll={reset}
+              tools={
+                <>
+                  <ViewIntro
+                    blocks={viewBlocks}
+                    summary={layout.intro.gameLogs[view]}
+                  />
+                  <ToolsSlot />
+                </>
+              }
             />
           </div>
           {/* Gameflow takes over the table's area (user 2026-10-28: no modal
@@ -293,12 +298,7 @@ export default function GameLogsClient({
           )}
           <div hidden={!!gameflow}>
             <div className="table-top">
-              <ViewIntro
-                blocks={viewBlocks}
-                summary={layout.intro.gameLogs[view]}
-              />
               <TableLegend shots={viewKey.shots} rank={viewKey.rank} />
-              <ToolsSlot />
             </div>
             <OutputArea
               id={`${p}_table`}

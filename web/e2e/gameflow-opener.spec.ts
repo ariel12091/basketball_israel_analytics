@@ -38,12 +38,20 @@ for (const view of ["summary", "four_factors"] as const)
       }),
     );
     await page.goto(`/il/game-logs?season=2026&view=${view}`);
+    // The View column, or the date itself on a phone.
+    const phone = page.viewportSize()!.width < 768;
+    const column = `td[data-column="${phone ? "game_date" : "gameflow"}"]`;
     const missing = page.locator(
-      `tr[data-game-id="${rows[0].game_id}"][data-team-id="${rows[0].team_id}"] td[data-column="gameflow"]`,
+      `tr[data-game-id="${rows[0].game_id}"][data-team-id="${rows[0].team_id}"] ${column}`,
     );
-    await expect(missing).toHaveText("");
+    if (!phone) await expect(missing).toHaveText("");
     await expect(missing.locator("a")).toHaveCount(0);
-    await expect(page.locator('td[data-column="gameflow"] a')).toHaveCount(1);
+    await expect(page.locator(`${column} a`)).toHaveCount(1);
+    // Nor does a tap on its row open anything.
+    await missing.click();
+    await expect(
+      page.getByRole("region", { name: "Gameflow", exact: true }),
+    ).toHaveCount(0);
   });
 for (const league of ["il", "euroleague", "eurocup"] as const)
   for (const view of ["summary", "four_factors"] as const)
@@ -83,7 +91,11 @@ for (const league of ["il", "euroleague", "eurocup"] as const)
       await page.goto(
         `/${league}/game-logs?season=${league === "il" ? 2026 : 2025}&view=${view}`,
       );
-      const link = page.locator('td[data-column="gameflow"] a').first();
+      const link = page
+        .locator(
+          `td[data-column="${info.project.name === "phone" ? "game_date" : "gameflow"}"] a`,
+        )
+        .first();
       await expect(link).toHaveAttribute(
         "href",
         new RegExp(`^/${league}/gameflow\\?game_id=\\d+&team_id=\\d+$`),
@@ -111,6 +123,9 @@ for (const league of ["il", "euroleague", "eurocup"] as const)
         .getByRole("button", { name: "Close gameflow", exact: true })
         .click();
       await expect(panel).toHaveCount(0);
+      // A tap anywhere on the row opens it too (user 2026-12-27).
+      await page.locator('td[data-column="team_name"]').first().click();
+      await expect(panel.locator("svg.ibpl-ribbon").first()).toBeVisible();
       await page.goto(href!);
       await expect(page.locator("svg.ibpl-ribbon").first()).toBeVisible();
     });

@@ -1104,16 +1104,15 @@ export function activeChipCount(chips: ReactNode[]): number {
   return chips.length;
 }
 
-/** build_filter_chips() for the game context, in its order. `datesAlways`:
- * the Israeli "gl", "ld" and "tr" tabs chip a set date range even at the
- * season bounds; the others only when it differs. */
+/** build_filter_chips() for the game context, in its order. The dates get a
+ * chip only when they differ from the season's own (user 2026-12-27: a chip
+ * for the whole season says nothing). */
 export function contextChips({
   p,
   league,
   query,
   set,
   teams,
-  datesAlways,
   teamKey,
   teamFocus,
   datesFocus,
@@ -1124,7 +1123,6 @@ export function contextChips({
   query: Query;
   set: (patch: Patch) => void;
   teams: Choice[];
-  datesAlways: boolean;
   teamKey: "team" | "teams";
   teamFocus: string;
   datesFocus: string;
@@ -1137,7 +1135,7 @@ export function contextChips({
   const start = query.start || b.start,
     end = query.end || b.end;
   const chips: ReactNode[] = [];
-  if (datesAlways || start !== b.start || end !== b.end)
+  if (start !== b.start || end !== b.end)
     chips.push(
       <Chip
         key="dates"

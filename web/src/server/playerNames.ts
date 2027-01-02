@@ -122,7 +122,8 @@ export function namedPicker<T extends Row>(
  * `player_ids` with the same ", " separator as `refresh_sub_lineups`, ordered
  * shortest to tallest (`orderBySize`; a lineup with no heights keeps the ids'
  * order); the Hebrew list, in the same order, is set only when every player
- * has one. */
+ * has one. The Lineups table's rows also get `player_photos`, one headshot or
+ * null per name in that order. */
 export function applyPlayerNames<T extends Row>(
   rows: T[],
   names: PlayerNames,
@@ -164,7 +165,13 @@ export function applyPlayerNames<T extends Row>(
       (out as Record<string, unknown>).player_names = list;
       out.player_names_str = list.join(", ");
       // rankLineups copies the names into the table's Players column first.
-      if ("Players" in r) out.Players = out.player_names_str;
+      // Only that table shows faces, so only its rows carry the headshots.
+      if ("Players" in r) {
+        out.Players = out.player_names_str;
+        (out as Record<string, unknown>).player_photos = owned.map(
+          (n) => n?.photo ?? null,
+        );
+      }
       if (owned.every((n) => n?.he)) out.player_names_he_str = owned.map((n) => n!.he).join(", ");
     }
     return out as T;

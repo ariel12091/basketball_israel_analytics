@@ -165,9 +165,13 @@ for (const league of ["il", "euroleague", "eurocup"] as const)
     await expect(page.locator('th[data-column="base_min_pg"]')).toBeVisible();
     expect(requests.length).toBe(count);
     // Min GP is a stepper: typed values are kept on Enter.
+    // Phones keep it in the Filters sheet (user 2026-12-27).
+    const phone = page.viewportSize()!.width < 768;
+    if (phone) await page.locator(".chips-drawer-toggle").click();
     await page.locator("#ts_min_gp").fill("10");
     await page.locator("#ts_min_gp").press("Enter");
     await expect(page.locator("#ts_min_gp")).toHaveValue("10");
+    if (phone) await page.keyboard.press("Escape");
     const ids = () =>
       page
         .locator(".ibpl-dt-scroll thead th")
@@ -202,6 +206,7 @@ for (const league of ["il", "euroleague", "eurocup"] as const)
       .getByRole("checkbox", { name: "Clutch", exact: true })
       .check();
     await clearAll(page);
+    if (phone) await page.locator(".chips-drawer-toggle").click();
     await expect(page.locator("#ts_min_gp")).toHaveValue("1");
     await expect(page.locator('th[data-column="base_min_pg"]')).toHaveCount(0);
   });
