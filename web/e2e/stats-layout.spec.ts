@@ -340,8 +340,9 @@ test.describe("on touch, every marker opens with a tap", () => {
       .filter({ has: page.locator(".dt-sort", { hasText: /^Off$/ }) })
       .first();
     const box = (await offHead.boundingBox())!;
-    expect(box.height).toBeGreaterThanOrEqual(44);
-    await offHead.tap({ position: { x: 8, y: box.height - 12 } });
+    // Low, so the rows get the room (user 2027-01-02).
+    expect(box.height).toBeLessThanOrEqual(38);
+    await offHead.tap({ position: { x: 8, y: box.height - 9 } });
     // Best first: the first tap shows the highest.
     await expect(offHead).toHaveClass(/sorting_desc/);
     await expect(strip).not.toHaveClass(/ibpl-m-strip-open/);
