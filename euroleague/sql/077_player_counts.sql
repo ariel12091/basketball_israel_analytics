@@ -19,6 +19,10 @@ CREATE TABLE IF NOT EXISTS euroleague.player_play_tags (
 );
 ALTER TABLE euroleague.player_play_tags ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON euroleague.player_play_tags FROM PUBLIC;
+-- The policy every base table has (sql/security/enable_readonly_rls.sql); with
+-- no SELECT grant app_readonly still cannot read the table.
+DROP POLICY IF EXISTS app_readonly_select_all ON euroleague.player_play_tags;
+CREATE POLICY app_readonly_select_all ON euroleague.player_play_tags FOR SELECT TO app_readonly USING (true);
 
 -- One row per player and game. clutch_* = inside the standard window (5
 -- points, last 5:00, overtime whole).
@@ -36,6 +40,10 @@ CREATE TABLE IF NOT EXISTS euroleague.player_game_counts (
 );
 ALTER TABLE euroleague.player_game_counts ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON euroleague.player_game_counts FROM PUBLIC;
+-- The policy every base table has (sql/security/enable_readonly_rls.sql); with
+-- no SELECT grant app_readonly still cannot read the table.
+DROP POLICY IF EXISTS app_readonly_select_all ON euroleague.player_game_counts;
+CREATE POLICY app_readonly_select_all ON euroleague.player_game_counts FOR SELECT TO app_readonly USING (true);
 
 -- NULL = every game; an empty array = nothing.
 CREATE OR REPLACE FUNCTION euroleague.refresh_player_game_counts_for_games(p_game_ids bigint[])

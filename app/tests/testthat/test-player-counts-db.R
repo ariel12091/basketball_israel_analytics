@@ -26,7 +26,7 @@ test_that("every loaded Israeli game has counts whose +/- adds up to the plays' 
   expect_gt(nrow(d), 0)
   # 178 and 62452: the feed's lineups do not hold five players throughout
   d <- d[!d$game_id %in% c(178, 62452), ]
-  expect_identical(d$game_id[is.na(d$s) | d$s != 5 * d$m], numeric(0))
+  expect_length(d$game_id[is.na(d$s) | d$s != 5 * d$m], 0)
   expect_true(all(d$st <= 5))
 })
 
