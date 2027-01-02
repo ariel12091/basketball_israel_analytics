@@ -413,6 +413,10 @@ def assert_shadow_schema_compatible(connection: Any) -> None:
         # Migration 074: True PIR counts per player and game, written by
         # refresh_player_rating_actions_for_games.
         "player_rating_actions",
+        # Migration 077: steal and assist tags and per-game counts, written by
+        # refresh_player_game_counts_for_games.
+        "player_play_tags",
+        "player_game_counts",
         *TABLE_COLUMNS.keys(),
     }
     unknown = existing.difference(expected)

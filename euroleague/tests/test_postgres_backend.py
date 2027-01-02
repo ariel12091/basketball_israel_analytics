@@ -410,6 +410,9 @@ class LineupUnitWiringTest(unittest.TestCase):
         "sub_lineups_stats_mv",
         # Migration 067: written by roster_collector after each load.
         "player_season_profiles",
+        # Migration 077: Player Stats counts.
+        "player_play_tags",
+        "player_game_counts",
     }
 
     def test_schema_allowlist_accepts_the_unit_relations(self) -> None:
