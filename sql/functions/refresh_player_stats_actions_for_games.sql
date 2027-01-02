@@ -19,6 +19,11 @@ BEGIN
   FROM basketball_test.compute_player_stats_actions_by_game(p_game_ids);
 
   GET DIAGNOSTICS inserted_count = ROW_COUNT;
+
+  -- The per-game counts read these rows, and the season table refreshed next
+  -- reads the counts.
+  PERFORM basketball_test.refresh_player_game_counts_for_games(p_game_ids);
+
   RETURN inserted_count;
 END;
 $$;

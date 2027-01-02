@@ -44,7 +44,11 @@ RETURNS TABLE (
   pts int, reb int, oreb int, dreb int, ast int, stl int, blk int, dfl int, tov int,
   fgm int, fga int, "3pm" int, "3pa" int, ftm int, fta int,
   fg_pct numeric, tp_pct numeric, ft_pct numeric, efg numeric, ts numeric, usg_pct numeric,
-  pir numeric, value numeric, lev_value numeric
+  pir numeric, value numeric, lev_value numeric,
+  -- whole counts (2027-01-02); the last four are always NULL here: they
+  -- describe a whole game
+  ts_att int, pf int, fd int, tov_live int, fgm_ast int,
+  starts int, dbl_dbl int, dunks int, plus_minus int
 )
 LANGUAGE plpgsql
 STABLE
@@ -268,8 +272,12 @@ BEGIN
        + COUNT(DISTINCT a.personal_ft_trip_id))::int AS ts_poss_count,
       SUM(a.pf)::int AS pf, SUM(a.fd)::int AS fd, SUM(a.blka)::int AS blka,
       SUM(a.used_poss)::int AS used_poss,
-      SUM(a.val_raw) AS val_raw, SUM(a.lev_raw) AS lev_raw
+      SUM(a.val_raw) AS val_raw, SUM(a.lev_raw) AS lev_raw,
+      (COUNT(*) FILTER (WHERE a.turnovers > 0 AND pt.tov_live))::int AS tov_live,
+      (COUNT(*) FILTER (WHERE a.fgm > 0 AND pt.fgm_ast))::int AS fgm_ast
     FROM acts a
+    LEFT JOIN basketball_test.player_play_tags pt
+      ON pt.game_id = a.game_id AND pt.action_id = a.action_id
     WHERE a.action_player_id IS NOT NULL AND a.action_player_id > 0
       AND a.event_ok
     GROUP BY a.action_player_id, a.team_id
@@ -317,7 +325,8 @@ BEGIN
                       / ((tut.team_ts_poss_count + tut.team_tov) * pu.poss_on_floor), 1) END AS usg_pct,
       ((s.oreb + s.dreb) + s.pts + s.ast + s.stl + s.blk + s.fd - (s.fga - s.fgm) - (s.fta - s.ftm) - s.tov - s.blka - s.pf)::numeric AS pir,
       ROUND(rf.value::numeric, 1) AS value,
-      ROUND(rf.lev_value::numeric, 1) AS lev_value
+      ROUND(rf.lev_value::numeric, 1) AS lev_value,
+      s.ts_poss_count AS ts_att, s.pf, s.fd, s.tov_live, s.fgm_ast
     FROM stats s
     CROSS JOIN rating_const rc
     LEFT JOIN team_usage_totals tut ON tut.team_id = s.team_id
@@ -334,7 +343,9 @@ BEGIN
     fr.pts, fr.reb, fr.oreb, fr.dreb, fr.ast, fr.stl, fr.blk, fr.dfl, fr.tov,
     fr.fgm, fr.fga, fr."3pm", fr."3pa", fr.ftm, fr.fta,
     fr.fg_pct, fr.tp_pct, fr.ft_pct, fr.efg, fr.ts, fr.usg_pct,
-    fr.pir, fr.value, fr.lev_value
+    fr.pir, fr.value, fr.lev_value,
+    fr.ts_att, fr.pf, fr.fd, fr.tov_live, fr.fgm_ast,
+    NULL::int, NULL::int, NULL::int, NULL::int
   FROM final_rows fr
   WHERE fr.player_name IS NOT NULL AND fr.player_name <> ''
     AND fr.team_name IS NOT NULL AND fr.team_name <> ''

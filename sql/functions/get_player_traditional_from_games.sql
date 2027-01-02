@@ -29,7 +29,10 @@ RETURNS TABLE (
   pts int, reb int, oreb int, dreb int, ast int, stl int, blk int, dfl int, tov int,
   fgm int, fga int, "3pm" int, "3pa" int, ftm int, fta int,
   fg_pct numeric, tp_pct numeric, ft_pct numeric, efg numeric, ts numeric, usg_pct numeric,
-  pir numeric, value numeric, lev_value numeric
+  pir numeric, value numeric, lev_value numeric,
+  -- whole counts (2027-01-02); the last four are NULL inside a clutch window
+  ts_att int, pf int, fd int, tov_live int, fgm_ast int,
+  starts int, dbl_dbl int, dunks int, plus_minus int
 )
 LANGUAGE plpgsql
 STABLE
@@ -136,16 +139,20 @@ BEGIN
        OR (v_opp_rank_side = 'bottom' AND gr.opp_rank >= gr.max_rank - p_opp_rank_n + 1)
   ),
   facts AS (
-    SELECT f.*
+    SELECT f.*, pc.is_starter, pc.plus_minus, pc.dunks, pc.tov_live, pc.fgm_ast
     FROM basketball_test.player_traditional_by_game f
     JOIN games_filtered g
       ON g.game_year = f.game_year AND g.game_id = f.game_id AND g.team_id = f.team_id
+    LEFT JOIN basketball_test.player_game_counts pc
+      ON pc.game_id = f.game_id AND pc.team_id = f.team_id AND pc.player_id = f.player_id
     WHERE v_no_clutch
     UNION ALL
-    SELECT f.*
+    SELECT f.*, NULL::boolean, NULL::int4, NULL::int4, pc.clutch_tov_live, pc.clutch_fgm_ast
     FROM basketball_test.default_clutch_player_totals_by_game f
     JOIN games_filtered g
       ON g.game_year = f.game_year AND g.game_id = f.game_id AND g.team_id = f.team_id
+    LEFT JOIN basketball_test.player_game_counts pc
+      ON pc.game_id = f.game_id AND pc.team_id = f.team_id AND pc.player_id = f.player_id
     WHERE v_standard_clutch
   ),
   team_game AS (
@@ -180,7 +187,11 @@ BEGIN
            SUM(f.player_ts_poss_count)::numeric AS player_ts_poss_count,
            SUM(f.pf)::int4 AS pf, SUM(f.fd)::int4 AS fd, SUM(f.blka)::int4 AS blka,
            SUM(f.used_poss)::int4 AS used_poss,
-           SUM(f.val_raw) AS val_raw, SUM(f.lev_raw) AS lev_raw
+           SUM(f.val_raw) AS val_raw, SUM(f.lev_raw) AS lev_raw,
+           COALESCE(SUM(f.tov_live), 0)::int4 AS tov_live, COALESCE(SUM(f.fgm_ast), 0)::int4 AS fgm_ast,
+           CASE WHEN v_no_clutch THEN COUNT(*) FILTER (WHERE f.is_starter) END::int4 AS starts,
+           CASE WHEN v_no_clutch THEN COUNT(*) FILTER (WHERE ((f.pts >= 10)::int + (f.reb >= 10)::int + (f.ast >= 10)::int + (f.stl >= 10)::int + (f.blk >= 10)::int) >= 2) END::int4 AS dbl_dbl,
+           SUM(f.dunks)::int4 AS dunks, SUM(f.plus_minus)::int4 AS plus_minus
     FROM facts f
     GROUP BY f.game_year, f.team_id, f.player_id
     HAVING bool_or(f.has_actor_stats)
@@ -216,7 +227,9 @@ BEGIN
                     / ((t.team_ts_poss_count + t.team_tov) * p.poss_on_floor), 1) END,
     (p.pts + p.reb + p.ast + p.stl + p.blk + p.fd - (p.fga - p.fgm) - (p.fta - p.ftm) - p.tov - p.blka - p.pf)::numeric,
     ROUND(rf.value::numeric, 1),
-    ROUND(rf.lev_value::numeric, 1)
+    ROUND(rf.lev_value::numeric, 1),
+    p.player_ts_poss_count::int4, p.pf, p.fd, p.tov_live, p.fgm_ast,
+    p.starts, p.dbl_dbl, p.dunks, p.plus_minus
   FROM player_totals p
   JOIN team_totals t ON t.game_year = p.game_year AND t.team_id = p.team_id
   CROSS JOIN rating_const rc
