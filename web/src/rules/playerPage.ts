@@ -8,6 +8,7 @@ import { formatNumber } from "./format";
 import {
   PLAYER_GROUPS,
   PLAYER_LABELS,
+  playerDecimals,
   playerPr,
   playerRk,
 } from "./playerStatsTable";
@@ -69,7 +70,7 @@ export function profileGroups(
         return {
           key,
           label,
-          value: formatNumber(row[key], key === "gp" ? 0 : 1),
+          value: formatNumber(row[key], playerDecimals(key)),
           pr: p,
           rank: pr(row[playerRk(label)]),
           of: rankCounts[label] ?? 0,

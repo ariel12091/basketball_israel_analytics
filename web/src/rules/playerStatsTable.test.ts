@@ -112,6 +112,51 @@ describe("Player Stats Tab 5 rules", () => {
       playerDisplay(pop, lookup, { mode: "Totals", teams: [1] }).rows,
     ).toHaveLength(1);
   });
+  it("AST/TOV, 3PA rate and FTR come from whole counts in every mode, TOTAL from summed counts", () => {
+    const pop = playerPopulation(
+      [
+        row({ ast: 7, tov: 3, fga: 16, "3pa": 6, fta: 2 }),
+        row({
+          team_id: 2,
+          player_id: 8,
+          team_name: "B",
+          ast: 1,
+          tov: 3,
+          fga: 4,
+          "3pa": 4,
+          fta: 8,
+        }),
+      ],
+      lookup,
+    );
+    for (const mode of PLAYER_MODES) {
+      const rows = playerDisplay(pop, lookup, {
+        mode,
+        showIneligible: true,
+      }).rows;
+      expect(rows.find((r) => r.team_name === "A")).toMatchObject({
+        ast_tov: 2.33,
+        tpa_rate: 37.5,
+        ftr: 12.5,
+      });
+      expect(rows.find((r) => r.team_name === "TOTAL")).toMatchObject({
+        ast_tov: 1.33,
+        tpa_rate: 50,
+        ftr: 50,
+      });
+    }
+  });
+  it("a ratio with nothing to divide by is blank and unranked", () => {
+    const pop = playerPopulation(
+      [row({ tov: 0, fga: 0, fgm: 0, "3pa": 0, "3pm": 0 })],
+      [],
+    );
+    const r = playerDisplay(pop, [], { mode: "Totals" }).rows[0];
+    for (const id of ["ast_tov", "tpa_rate", "ftr"]) {
+      expect(r[id]).toBeNull();
+      expect(r[playerRk(PLAYER_LABELS[id])]).toBeNull();
+    }
+  });
   it("positionRank ties share the better position", () => {
     expect(positionRank([10, 20, 20, 5, null], false)).toEqual([
       3,
@@ -381,9 +426,11 @@ describe("player column views", () => {
     "3pm",
     "3pa",
     "tp_pct",
+    "tpa_rate",
     "ftm",
     "fta",
     "ft_pct",
+    "ftr",
     "efg",
     "ts",
   ];
@@ -406,7 +453,7 @@ describe("player column views", () => {
   });
   it("All is every column, DFL Israeli only", () => {
     const il = playerViewColumns("All", "Per Game", "il");
-    expect(il).toHaveLength(32);
+    expect(il).toHaveLength(35);
     expect(il).toContain("dfl");
     expect(playerViewColumns("All", "Per Game", "euroleague")).not.toContain(
       "dfl",
@@ -514,9 +561,12 @@ describe("PLAYER_GROUPS", () => {
       "tp_pct",
       "ft_pct",
       "3pa",
+      "tpa_rate",
       "fta",
+      "ftr",
       "ast",
       "tov",
+      "ast_tov",
       "reb",
       "oreb",
       "dreb",

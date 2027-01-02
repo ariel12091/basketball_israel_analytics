@@ -9,7 +9,7 @@ import { formatNumber } from "@/rules/format";
 import { formatCompare, gridGapText } from "@/rules/compare";
 import { homeFixed, homeOrdinal } from "@/rules/home";
 import { FF_METRIC_MAP, FF_RTG_MAP, SP_LABELS, SP_SUFFIX, SUMMARY_SHOT_MAP } from "@/rules/onoff";
-import { PLAYER_LABELS } from "@/rules/playerStatsTable";
+import { PLAYER_LABELS, playerDecimals } from "@/rules/playerStatsTable";
 import { rRound } from "@/rules/round";
 import { clock, pmLabel, ratingLabel } from "@/rules/gameflow";
 import { netLabel } from "@/rules/gameflowRatings";
@@ -272,7 +272,7 @@ function build(tool: ToolName, league: League, view: string | null): Record<stri
         ["name_he", "Player (Hebrew)", text, "chat"],
         ...Object.entries(PLAYER_LABELS)
           .filter(([id]) => league === "il" || id !== "dfl")
-          .map(([id, l]) => [id, l, fixed(id === "gp" ? 0 : 1)] as [string, string, Fmt]),
+          .map(([id, l]) => [id, l, fixed(playerDecimals(id))] as [string, string, Fmt]),
       ]);
     case "game_logs": {
       const v = view === "four_factors" ? "four_factors" : "summary";

@@ -20,6 +20,7 @@ import {
 } from "@/rules/playerPage";
 import {
   PLAYER_LABELS,
+  playerDecimals,
   PLAYER_SOFT_HEAT,
   playerPr,
   playerRk,
@@ -363,7 +364,7 @@ export function PlayerSeasons({
                       }
                       style={bg ? heatStyle(bg) : undefined}
                     >
-                      {r ? formatNumber(r[c], c === "gp" ? 0 : 1) : ""}
+                      {r ? formatNumber(r[c], playerDecimals(c)) : ""}
                       {typeof rk === "number" && (
                         <span className="ps-rank">
                           <span className="visually-hidden">, rank </span>
