@@ -1022,11 +1022,16 @@ body .ibpl-ribbon-inline-panel .ibpl-ribbon.is-compact .ibpl-ribbon-lane:focus-v
   --ibpl-font-body: var(--font-dm-sans), var(--font-inter), -apple-system, BlinkMacSystemFont, sans-serif;
   --ibpl-font-mono: var(--font-mono), var(--font-inter), monospace;
 }
-/* Touch header "i" (user 2026-11-15: a tap on a header should sort). mobile.css
-   gives it a 44px hit box that sat over short names ("Net"), so a tap on the
-   name opened the definition. Here it is a 22px box right after the name,
-   overlapping nothing: the name is all sort, the "i" all definition. */
-body.ibpl-touch-tips table.dataTable thead th > .ibpl-m-th-info { width: 22px; height: 22px; margin: 0 0 0 2px; }
+/* Touch headers sort wherever they are tapped (user 2026-11-15, 2027-01-02:
+   the "i" sat beside every name and caught the thumb). Only the column the
+   table is sorted by carries the "i", in the left padding, at the other end
+   from the arrow. The padding is there on every column, so nothing moves
+   when the sort does. */
+body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead th.sub-head { height: var(--ibpl-m-tap); }
+body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead tr:last-child th.sub-head.has-tip { padding-left: 20px !important; padding-right: 20px !important; }
+body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead th.has-tip::before,
+body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead th.has-tip::after { right: 5px; }
+body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead th > .ibpl-m-th-info { position: absolute; top: 0; bottom: 0; left: 0; width: 20px; height: auto; margin: 0; }
 /* PREVIEW PROTOTYPE (react/logos): a logo or headshot before a name in a
    table's name column (NameImage.tsx). Fixed 22px box so rows never shift;
    logos keep their shape, headshots are cropped to a circle from the top
@@ -2479,19 +2484,18 @@ html[data-nav-hidden] .ibpl-topbar { top: -57px; }
      steppers. */
   .ibpl-drawer-layout .chips-row { margin-top: 4px; }
   .ibpl-drawer-layout .chips-row .filter-chips { padding-top: 4px; padding-bottom: 4px; }
-  /* Header labels on one line with their (i) beside them: wrapped, the
-     narrow columns stacked three lines and the (i) under them (94 px). The
+  /* Header labels on one line: wrapped, the narrow columns stacked three
+     lines (94 px). The
      table scrolls sideways a little further instead. On/Off's usage
      columns lose Shiny's 58 px cap, which forced the wrap. */
   .ibpl-drawer-layout table.dataTable thead tr:last-child th { white-space: nowrap; }
   body.ibpl-collapsed-nav .ibpl-drawer-layout table.dataTable thead th.onoff-usage-col { width: auto; max-width: none; }
   /* Except On/Off's two Poss labels, which take two lines ("On-court" /
-     "Poss", never split at the hyphen) with the (i) at the cell's right
-     edge: one line made them 108 px wide (user 2026-12-23). */
+     "Poss", never split at the hyphen): one line made them 108 px wide
+     (user 2026-12-23). */
   .ibpl-drawer-layout table.dataTable thead tr:last-child th:is([data-column="ON Poss"], [data-column="OFF Poss"]) { white-space: normal; }
   body.ibpl-collapsed-nav .ibpl-drawer-layout table.dataTable thead th:is([data-column="ON Poss"], [data-column="OFF Poss"]) { min-width: 0 !important; padding-left: 6px !important; padding-right: 26px !important; }
   .ibpl-drawer-layout table.dataTable thead th:is([data-column="ON Poss"], [data-column="OFF Poss"]) > .dt-sort { min-width: 54px; }
-  body.ibpl-touch-tips .ibpl-drawer-layout table.dataTable thead th:is([data-column="ON Poss"], [data-column="OFF Poss"]) > .ibpl-m-th-info { position: absolute; top: 50%; right: 3px; margin: 0; transform: translateY(-50%); }
 }
 /* The chips row's icon buttons (On/Off's "?" and CSV): at the right end
    of the chips' line, apart from the chips (user 2026-12-23). */

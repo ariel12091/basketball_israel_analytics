@@ -425,6 +425,9 @@ export default function DataTable({
     const first = Boolean(columns.find((c) => c.id === id)?.descFirst);
     const onlyDesc = Boolean(columns.find((c) => c.id === id)?.descOnly);
     setPageIndex(0);
+    // An open definition belongs to the sorted column: it goes with the sort.
+    const label = columns.find((c) => c.id === id)?.label;
+    setTip((t) => (t?.label === label ? t : null));
     setSorting((current) => {
       const at = current.findIndex((o) => o.id === id);
       if (shift) {
@@ -557,7 +560,7 @@ export default function DataTable({
                   const th = (
                     <th
                       key={c.id}
-                      className={`sub-head${c.cls ? ` ${c.cls}` : ""} dt-center sorting${dir === "desc" ? " sorting_desc" : dir === "asc" ? " sorting_asc" : ""}`}
+                      className={`sub-head${c.cls ? ` ${c.cls}` : ""} dt-center sorting${dir === "desc" ? " sorting_desc" : dir === "asc" ? " sorting_asc" : ""}${touchTips && title ? " has-tip" : ""}`}
                       scope="col"
                       aria-sort={
                         dir === "desc"
@@ -638,7 +641,9 @@ export default function DataTable({
                       >
                         {c.label}
                       </button>
-                      {touchTips && title && (
+                      {/* On touch only the sorted column explains itself, so
+                          every other header is all sort (user 2027-01-02). */}
+                      {touchTips && title && dir && (
                         <InfoButton
                           onOpen={() =>
                             setTip((t) =>
