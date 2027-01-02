@@ -871,10 +871,9 @@ a.ibpl-gameflow-back { text-decoration: none; }
    cancels the padding and the controls stay in line with the other rows. */
 .cmp-grid-group {
   grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; gap: 8px; align-items: center;
-  margin: 2px -6px 0; padding: 8px 5px 8px 3px;
+  margin: 2px -6px 0; padding: 8px 5px;
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid var(--ibpl-border);
-  border-left: 3px solid var(--ibpl-text-muted);
   border-radius: 6px;
 }
 .cmp-grid-group-head { grid-column: 1 / -1; }
@@ -1171,7 +1170,7 @@ td .ribbon-link:focus-visible {
   border-color: var(--ibpl-accent);
   background: rgba(var(--ibpl-accent-rgb), 0.18);
 }
-.hub-story-line { border-radius: 0 6px 6px 0; transition: background-color 120ms ease, color 120ms ease; }
+.hub-story-line { border-left: 0; border-radius: 6px; transition: background-color 120ms ease, color 120ms ease; }
 .hub-lineup-players .lineup-names-sep { color: var(--ibpl-accent); opacity: 0.6; }
 .ibpl-lineup-games-head h4 .lineup-names-sep { color: rgba(var(--ibpl-accent-rgb), 0.55); }
 
@@ -1485,7 +1484,6 @@ button.cmp-back-btn:hover > span[aria-hidden],
 }
 /* The page's team in amber, the opponent in grey, as on the chart. */
 .ibpl-ribbon-shared-lineups .gf-side-head[data-side="opp"]::before { background: var(--ibpl-text-dim); }
-.ibpl-ribbon-shared-lineups .ibpl-ribbon-detail-list[data-side="opp"] .ibpl-ribbon-shared-lineup { --gf-card-edge: var(--ibpl-text-dim); }
 .ibpl-ribbon-shared-lineups .ibpl-ribbon-detail-list { gap: 6px; }
 .ibpl-react-gameflow .ibpl-ribbon-shared-lineups .ibpl-ribbon-shared-lineup,
 .ibpl-react-gameflow-panel .ibpl-ribbon-shared-lineups .ibpl-ribbon-shared-lineup {
@@ -1495,7 +1493,6 @@ button.cmp-back-btn:hover > span[aria-hidden],
   width: 100%;
   padding: 8px 10px;
   border: 1px solid var(--ibpl-border);
-  border-left: 3px solid var(--gf-card-edge, var(--ibpl-accent));
   border-radius: 8px;
   background: var(--ibpl-surface);
   color: var(--ibpl-text-body);
@@ -1673,7 +1670,6 @@ html[data-theme="light"] .ibpl-react-gameflow, html[data-theme="light"] .ibpl-re
 .gf-run-why .gf-run-tip-line.is-cause {
   padding: 8px 10px;
   border: 1px solid var(--ibpl-border);
-  border-left: 3px solid var(--ibpl-text-dim);
   border-radius: 8px;
   background: var(--ibpl-surface);
   color: var(--ibpl-text-muted);
@@ -2018,7 +2014,6 @@ tr.ibpl-empty-row .ibpl-empty-state { position: sticky; left: 8px; margin-left: 
   margin: 12px 0;
   padding: 14px 16px;
   border: 1px solid rgba(var(--ibpl-neg-rgb), 0.45);
-  border-left: 3px solid var(--ibpl-neg);
   border-radius: 10px;
   background: rgba(var(--ibpl-neg-rgb), 0.08);
   color: var(--ibpl-text-body);
