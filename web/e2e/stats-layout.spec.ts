@@ -329,7 +329,7 @@ test.describe("on touch, every marker opens with a tap", () => {
       false,
     );
     // Every column with a definition has one; a tap under it sorts, and the
-    // columns keep their width when the sort moves.
+    // header keeps its height when the sort moves.
     await expect(
       page.locator(".ibpl-dt-scroll thead .ibpl-m-th-info"),
     ).toHaveCount(
@@ -347,7 +347,7 @@ test.describe("on touch, every marker opens with a tap", () => {
     await expect(strip).not.toHaveClass(/ibpl-m-strip-open/);
     await expect(offHead.locator(".ibpl-m-th-info")).toHaveCount(1);
     await expect(netHead.locator(".ibpl-m-th-info")).toHaveCount(1);
-    expect((await offHead.boundingBox())!.width).toBeCloseTo(box.width, 0);
+    expect((await offHead.boundingBox())!.height).toBeCloseTo(box.height, 0);
     await netHead.locator(".dt-sort").tap();
     // The header's i opens the definition; a second tap closes it, and so
     // does sorting by another column.

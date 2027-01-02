@@ -208,8 +208,8 @@ for (const preset of presets) {
       .filter((v): v is number => typeof v === "number");
     // Click the label: on touch widths the header's "i" button explains instead.
     await page
-      .locator(`.ibpl-dt-scroll thead th[data-column="${metric}"]`)
-      .click({ position: { x: 6, y: 6 } });
+      .locator(`.ibpl-dt-scroll thead th[data-column="${metric}"] .dt-sort`)
+      .click();
     await expect(
       page.locator(`.ibpl-dt-scroll td[data-column="${metric}"]`).first(),
     ).toHaveText(
