@@ -289,6 +289,7 @@ export default function DataTable({
   csvColumns,
   tableClass = "",
   nameColumns = ["team_name"],
+  startColumn,
   nameJoin = " · ",
   rowProps,
   exportRef,
@@ -319,6 +320,9 @@ export default function DataTable({
   tableClass?: string;
   /** Columns whose text becomes the phone name label (mobile.js isName). */
   nameColumns?: string[];
+  /** Opens the table scrolled to this column when it would start off screen
+   * (phones); a change scrolls again, back to the start when unset. */
+  startColumn?: string;
   /** What separates the names in that label (Game Logs: " vs "). */
   nameJoin?: string;
   rowProps?: (row: Row) => HTMLAttributes<HTMLTableRowElement> & {
@@ -471,6 +475,25 @@ export default function DataTable({
   useLayoutEffect(() => {
     if (scrolled) placeRowNames();
   }, [scrolled, sorting, pageIndex]);
+  const startIndex = columns.findIndex((c) => c.id === startColumn);
+  const lastStart = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el || lastStart.current === startColumn) return;
+    lastStart.current = startColumn;
+    const cell = el.querySelectorAll("tbody tr:first-child > td")[startIndex];
+    if (!cell) {
+      el.scrollLeft = 0;
+      return;
+    }
+    const left =
+      cell.getBoundingClientRect().left -
+      el.getBoundingClientRect().left -
+      el.clientLeft +
+      el.scrollLeft;
+    el.scrollLeft =
+      left + cell.getBoundingClientRect().width > el.clientWidth ? left : 0;
+  }, [startColumn, startIndex]);
   // mobile.js puts the player before the team in the label.
   const names = nameColumns
     .map((id) => columns.find((c) => c.id === id))

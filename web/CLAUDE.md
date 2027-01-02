@@ -112,6 +112,8 @@ Spec: `docs/superpowers/specs/2026-11-17-player-stats-views-design.md`.
   Poss/G broke this once). Add a column to Main only with the user.
 - Columns menu: one stored order and hidden list for all views, each view
   listing only its own columns. Clear all keeps `cols` (user), resets mode.
+- A theme opens scrolled to its first stat where that would start off screen
+  (`DataTable`'s `startColumn`); Main and All start at the left.
 - Players below the ranking baseline are hidden in every mode (user
   2027-01-02; `hideUnranked`, set by `playerStatsPageOptions()`), with a count
   and Show/Hide above the table (`show_ineligible`). A `players` link always
