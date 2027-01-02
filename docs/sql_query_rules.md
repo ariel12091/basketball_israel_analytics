@@ -55,6 +55,12 @@ Filter to the target games or season in the first step, then build. Building
 every season and filtering last costs the whole history on every call:
 `player_display_names_v` (0.3 s per web read). A refresh for N games must cost in proportion to N games.
 
+A per-game read inside a `LATERAL` is not scoped by itself: the planner may
+flatten it into one join on `game_id` and read every game. The EuroLeague rating
+credits did (2027-01-02): 17 s for 10 games early in the list, 163 s for the
+newest. The answer was not a fence (`OFFSET 0`) but rule 2: the walk already held
+the row being searched for, so it now returns its id.
+
 ### 6. A wrong estimate is the bug
 
 Read `EXPLAIN (ANALYZE, BUFFERS)` for estimate against actual rows. The signs:
@@ -180,6 +186,10 @@ play-by-play.
 
 ## Open items found by these rules (2026-12-22)
 
+- `euroleague.wpa_actions_v` (found 2027-01-02): it works out which play each
+  play belongs to once for its rows and again for the blocks, then joins the two
+  on (game, play) (rule 2), on every read (rule 1); about 0.35 s per game. The
+  fix is to store each play's link when the game loads.
 - `player_display_names_v`: rule 5, parked by choice (2026-12-22). One
   season's read builds every season's names first (about 24,000 player-games):
   290-344 ms, growing about 0.1 s per stored season. The web caches it per
