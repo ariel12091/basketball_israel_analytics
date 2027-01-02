@@ -79,7 +79,12 @@ describe("cellText equals the page column text", () => {
       const html = renderToStaticMarkup(
         createElement(LineupTable, { rows: [r], view, onLineup: () => {} }),
       );
-      expectSame("lineups", "il", view, r, cells(html));
+      // The cell draws faces and surnames; the button's label has the names.
+      expect(html).toContain(`aria-label="${sample.Players}"`);
+      expectSame("lineups", "il", view, r, {
+        ...cells(html),
+        Players: String(sample.Players),
+      });
     });
 
   for (const view of ["summary", "four_factors", "shot_profile", "traditional"] as const)

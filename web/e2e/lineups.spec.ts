@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { loadLineup, pageAnswer, presets } from "../test/lineupGoldens";
 import { lineupAutoMin } from "../src/rules/lineups";
 import { loadGolden } from "../test/onoffGoldens";
-import { lineupDotted } from "../src/components/shiny/LineupNames";
+import { lineupSurnameList } from "../src/components/shiny/LineupNames";
 
 for (const league of ["il", "euroleague", "eurocup"] as const)
   test(`Lineups ${league} On/Off player pivot retains season`, async ({
@@ -113,7 +113,9 @@ for (const file of presets)
           Object.fromEntries(
             [...tr.querySelectorAll("td[data-column]")].map((td) => [
               td.getAttribute("data-column")!,
-              td.textContent?.trim(),
+              // The cell shows surnames under faces; its button has the names.
+              td.querySelector(".ibpl-lineup-link")?.getAttribute("aria-label") ??
+                td.textContent?.trim(),
             ]),
           ),
         ),
@@ -128,11 +130,13 @@ for (const file of presets)
             `${g.id} row ${i} ${k}`,
           ).toBeLessThanOrEqual(k === "num_starters" ? 0.501 : 0.051);
         else if (want != null)
-          // The page puts dots between a lineup's names.
-          expect(v).toContain(
-            k === "Players" ? lineupDotted(want) : String(want),
-          );
+          expect(v).toContain(String(want));
       }
+    const shown = rows.findIndex((r) => r.is_total !== 0);
+    if (shown >= 0)
+      await expect(
+        table.locator("tbody tr").nth(shown).locator(".lineup-faces-name"),
+      ).toHaveText(lineupSurnameList(rows[shown].Players));
     if (rows.length) {
       await table.locator('th[data-column="off_ppp"]').click();
       await expect(table.locator("tbody tr").first()).toContainText("TOTAL");

@@ -2762,3 +2762,28 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
 @media (max-width: 767.98px) {
   body .filter-chips .filter-chip { max-width: 100%; white-space: normal; }
 }
+
+/* Lineups: faces and surnames (LineupFaces, user 2027-01-02). The surname sits
+   under its face; on phones the faces share one row and the surnames wrap
+   below it, so five players fit beside the numbers. */
+.ibpl-lineup-link:has(.lineup-faces)::after { content: none; }
+.lineup-faces { display: flex; justify-content: center; gap: 4px; }
+.lineup-faces-player { flex: none; display: flex; flex-direction: column; align-items: center; gap: 3px; width: 72px; }
+.lineup-face {
+  flex: none; width: 40px; height: 40px; border-radius: 50%;
+  object-fit: cover; object-position: center top;
+  background: var(--ibpl-surface); box-shadow: 0 0 0 1px var(--ibpl-border);
+}
+.lineup-face-none { display: inline-flex; align-items: center; justify-content: center; color: var(--ibpl-text-muted); font-size: 0.75rem; }
+.lineup-faces-name { font-size: 0.72rem; line-height: 1.2; text-align: center; }
+/* One word of ten letters or more: smaller, so it stays under its own face. */
+.lineup-faces-name.is-long { font-size: 0.6rem; line-height: 1.44; }
+@media (max-width: 767.98px) {
+  .lineup-faces { flex-wrap: wrap; justify-content: flex-start; gap: 0 4px; width: 176px; }
+  .lineup-faces-player { display: contents; }
+  .lineup-face { order: 1; width: 32px; height: 32px; }
+  /* Ends the faces' line, also for groups of two to four. */
+  .lineup-faces::before { content: ""; order: 2; flex: 0 0 100%; height: 4px; }
+  .lineup-faces-name { order: 3; margin-right: 5px; white-space: nowrap; }
+  .lineup-faces-name, .lineup-faces-name.is-long { font-size: 0.75rem; line-height: 1.3; }
+}
