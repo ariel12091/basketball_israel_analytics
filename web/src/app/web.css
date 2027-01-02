@@ -1027,7 +1027,7 @@ body .ibpl-ribbon-inline-panel .ibpl-ribbon.is-compact .ibpl-ribbon-lane:focus-v
    table is sorted by carries the "i", in the left padding, at the other end
    from the arrow. The padding is there on every column, so nothing moves
    when the sort does. */
-body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead th.sub-head { height: var(--ibpl-m-tap); }
+body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead th.sub-head { box-sizing: border-box; height: var(--ibpl-m-tap); padding-top: 4px; padding-bottom: 4px; }
 body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead tr:last-child th.sub-head.has-tip { padding-left: 20px !important; padding-right: 20px !important; }
 body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead th.has-tip::before,
 body.ibpl-touch-tips .ibpl-dt-scroll table.dataTable thead th.has-tip::after { right: 5px; }

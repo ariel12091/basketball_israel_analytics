@@ -261,6 +261,26 @@ test("possession columns are on screen without scrolling sideways", async ({
   }
 });
 
+test("the first nudge sideways leaves each row room for its label", async ({
+  page,
+}) => {
+  await stub(page);
+  const scroller = page.locator(".ibpl-dt-scroll");
+  await expect(scroller.locator("tbody tr").first()).toBeVisible();
+  // One scroll event only: the label is measured as soon as it is drawn.
+  await scroller.evaluate((el) => (el.scrollLeft = 20));
+  await expect(page.locator(".ibpl-row-name").first()).toBeVisible();
+  const short = await page.evaluate(
+    () =>
+      [...document.querySelectorAll(".ibpl-row-name")].filter(
+        (label) =>
+          parseFloat(getComputedStyle(label.parentElement!).paddingTop) <
+          (label as HTMLElement).offsetHeight,
+      ).length,
+  );
+  expect(short).toBe(0);
+});
+
 test.describe("on touch, every marker opens with a tap", () => {
   test.use({ hasTouch: true, isMobile: true });
   test("a header tap sorts, its i explains; tag and shot cell open by tap", async ({

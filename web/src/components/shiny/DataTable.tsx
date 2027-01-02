@@ -16,6 +16,7 @@ import {
   Fragment,
   useContext,
   useEffect,
+  useLayoutEffect,
   useId,
   useMemo,
   useRef,
@@ -446,12 +447,9 @@ export default function DataTable({
     });
   };
   // mobile.js: once the rows scroll sideways, each row shows its names above.
-  const onScroll = () => {
+  const placeRowNames = () => {
     const el = scroller.current;
     if (!el) return;
-    const now = el.scrollLeft > 0;
-    if (now !== scrolled) setScrolled(now);
-    if (!now) return;
     const bounds = el.getBoundingClientRect();
     el.querySelectorAll<HTMLElement>(".ibpl-row-name").forEach((label) => {
       const td = label.parentElement as HTMLElement;
@@ -463,6 +461,16 @@ export default function DataTable({
       );
     });
   };
+  const onScroll = () => {
+    const now = (scroller.current?.scrollLeft ?? 0) > 0;
+    if (now !== scrolled) setScrolled(now);
+    else if (now) placeRowNames();
+  };
+  // The labels have no height until the first scroll has drawn them, and a
+  // sort or a new page brings rows that were never measured.
+  useLayoutEffect(() => {
+    if (scrolled) placeRowNames();
+  }, [scrolled, sorting, pageIndex]);
   // mobile.js puts the player before the team in the label.
   const names = nameColumns
     .map((id) => columns.find((c) => c.id === id))
