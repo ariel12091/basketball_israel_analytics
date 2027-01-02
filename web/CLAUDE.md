@@ -100,8 +100,9 @@ credits a free throw to the lineup that drew the foul too since migration 062
 The user reads this table for league leaders and team rotations; looking
 up one player belongs on the player page (below), not here (user).
 Spec: `docs/superpowers/specs/2026-11-17-player-stats-views-design.md`.
-- `ViewTabs` pick the column set: Main (default), Shooting, All. URL key
-  `cols` (`main|shooting|all`), kept out of the API path, so a switch never
+- `ViewTabs` pick the column set: Main (default), Shooting, Playmaking,
+  Rebounds & defense, Impact, All (themes: user 2027-01-02; a new stat gets a
+  theme, a unit test checks it). URL key `cols` (the view's first word), kept out of the API path, so a switch never
   refetches. The mode (Totals / Per game / Per 60 poss / Per 30 min) is a
   `PillSwitch` beside the tabs; its URL key stays `view` with the old
   values, so old links still work.
@@ -111,6 +112,12 @@ Spec: `docs/superpowers/specs/2026-11-17-player-stats-views-design.md`.
   Poss/G broke this once). Add a column to Main only with the user.
 - Columns menu: one stored order and hidden list for all views, each view
   listing only its own columns. Clear all keeps `cols` (user), resets mode.
+- A theme opens scrolled to its first stat where that would start off screen
+  (`DataTable`'s `startColumn`); Main and All start at the left.
+- Players below the ranking baseline are hidden in every mode (user
+  2027-01-02; `hideUnranked`, set by `playerStatsPageOptions()`), with a count
+  and Show/Hide above the table (`show_ineligible`). A `players` link always
+  shows its players. The player page and the Shiny goldens do not set it.
 - Counting columns carry `ibpl-heat-soft` (lighter tint, web.css); rates
   keep full heat.
 - Stat filters apply after the mode conversion: in Per 60, FGA >= 15 means

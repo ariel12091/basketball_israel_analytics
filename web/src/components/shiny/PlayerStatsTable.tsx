@@ -44,6 +44,15 @@ function subscribe(notify: () => void) {
     window.removeEventListener("ibpl-player-columns", notify);
   };
 }
+/** The columns every view starts with. */
+const SHARED = new Set([
+  "team_name",
+  "Player",
+  "gp",
+  "minutes",
+  "base_poss_pg",
+  "base_min_pg",
+]);
 export default function PlayerStatsTable({
   rows,
   league,
@@ -157,6 +166,12 @@ export default function PlayerStatsTable({
   // shared by every view (a column hidden in Main stays hidden in All).
   const inView = new Set(playerViewColumns(columnView, mode, league)),
     visible = ordered.filter((c) => inView.has(c.id));
+  // A theme opens on its own stats: on a phone the columns every view shares
+  // fill the screen, so a switch would look like nothing happened.
+  const startColumn =
+    columnView === "Main" || columnView === "All"
+      ? undefined
+      : visible.find((c) => !SHARED.has(c.id) && !hidden.includes(c.id))?.id;
   const move = (from: string, to: string) => {
     const ids = ordered.map((c) => c.id),
       a = ids.indexOf(from),
@@ -195,6 +210,7 @@ export default function PlayerStatsTable({
         pageLength={50}
         csvName={`${league === "il" ? "israeli_league" : "euroleague"}_player_stats`}
         nameColumns={["Player", "team_name"]}
+        startColumn={startColumn}
         moreInfo
         rowProps={(r) => ({
           className: `${r.is_multi_team_total === true ? "ibpl-player-total " : ""}${r.rate_eligible === false ? "ibpl-player-ineligible" : ""}`,

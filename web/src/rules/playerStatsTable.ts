@@ -29,9 +29,9 @@ export const PLAYER_MODES = [
 export type PlayerMode = (typeof PLAYER_MODES)[number];
 export const PLAYER_LABELS: Record<string, string> = {
   gp: "GP",
-  starts: "GS",
   poss_on_floor: "Poss On Floor",
   minutes: "Min",
+  starts: "GS",
   pts: "PTS",
   dbl_dbl: "DD",
   reb: "REB",
@@ -47,7 +47,6 @@ export const PLAYER_LABELS: Record<string, string> = {
   ctov: "cTOV%",
   ast_tov: "AST/TOV",
   pf: "PF",
-  fd: "Fouls drawn",
   fgm: "FGM",
   fga: "FGA",
   fg_pct: "FG%",
@@ -64,6 +63,7 @@ export const PLAYER_LABELS: Record<string, string> = {
   fta: "FTA",
   ft_pct: "FT%",
   ftr: "FTR",
+  fd: "Fouls drawn",
   efg: "eFG%",
   ts: "TS%",
   usg_pct: "USG%",
@@ -142,9 +142,16 @@ const COUNTS: string[] = [
   "value",
   "lev_value",
 ];
-/** The table's column views (design 2026-11-17): Main for leaders and
- * rotations, Shooting for the made/attempted detail, All for everything. */
-export const PLAYER_COLUMN_VIEWS = ["Main", "Shooting", "All"] as const;
+/** The table's column views: Main for leaders and rotations, one view per
+ * theme (user 2027-01-02), All for everything. */
+export const PLAYER_COLUMN_VIEWS = [
+  "Main",
+  "Shooting",
+  "Playmaking",
+  "Rebounds & defense",
+  "Impact",
+  "All",
+] as const;
 export type PlayerColumnView = (typeof PLAYER_COLUMN_VIEWS)[number];
 const VIEW_STATS: Record<Exclude<PlayerColumnView, "All">, string[]> = {
   Main: [
@@ -164,9 +171,12 @@ const VIEW_STATS: Record<Exclude<PlayerColumnView, "All">, string[]> = {
     "lev_value",
   ],
   Shooting: [
+    "pts",
     "fgm",
     "fga",
     "fg_pct",
+    "fgm_ast_pct",
+    "dunks",
     "2pm",
     "2pa",
     "two_pct",
@@ -178,17 +188,34 @@ const VIEW_STATS: Record<Exclude<PlayerColumnView, "All">, string[]> = {
     "fta",
     "ft_pct",
     "ftr",
+    "fd",
     "efg",
     "ts",
   ],
+  Playmaking: [
+    "ast",
+    "tov",
+    "tov_live",
+    "tov_dead",
+    "ctov",
+    "ast_tov",
+    "usg_pct",
+    "load",
+  ],
+  "Rebounds & defense": ["reb", "oreb", "dreb", "stl", "blk", "dfl", "pf"],
+  Impact: ["starts", "dbl_dbl", "plus_minus", "pir", "value", "lev_value"],
 };
 /** `cols` URL value -> view; anything unknown is Main. */
 export function parsePlayerColumnView(
   cols: string | null | undefined,
 ): PlayerColumnView {
-  return cols === "shooting" ? "Shooting" : cols === "all" ? "All" : "Main";
+  return (
+    PLAYER_COLUMN_VIEWS.find((v) => playerColumnViewParam(v) === cols) ?? "Main"
+  );
 }
-export const playerColumnViewParam = (v: PlayerColumnView) => v.toLowerCase();
+/** A view's `cols` URL value: its first word. */
+export const playerColumnViewParam = (v: PlayerColumnView) =>
+  v.split(" ")[0].toLowerCase();
 /** The mode's base column (Poss/G, Min/G), shown right after Min. */
 const baseColumn = (mode: PlayerMode) =>
   mode === "Per 60 Possessions"
@@ -212,7 +239,9 @@ export function playerViewColumns(
       "gp",
       "minutes",
       ...(base ? [base] : []),
-      ...VIEW_STATS[view],
+      ...VIEW_STATS[view].filter(
+        (id) => !PLAYER_IL_ONLY.has(id) || league === "il",
+      ),
     ];
   const ids = ["team_name", "Player"];
   for (const id of Object.keys(PLAYER_LABELS)) {
@@ -383,6 +412,9 @@ export function playerDisplay(
     players?: string[];
     minGp?: number;
     showIneligible?: boolean;
+    /** The Player Stats page: rows too thin to be ranked count as ineligible
+     * in every mode (user 2027-01-02), not only under the rate minimum. */
+    hideUnranked?: boolean;
     filters?: StatFilter[];
     /** Narrows the shown rows after ranking; ranks stay league-wide. */
     teams?: number[];
@@ -403,16 +435,23 @@ export function playerDisplay(
   const poss = pop
     .map((r) => n(r.poss_on_floor))
     .filter((v) => Number.isFinite(v) && v > 0);
-  const threshold = playerRateThreshold(poss);
   const rate =
     options.mode === "Per 60 Possessions" || options.mode === "Per 30 Minutes";
+  const baseline = adaptiveBaseline(
+    population.map((r) => finite(n(r.poss_on_floor))),
+  );
+  const rateThreshold = playerRateThreshold(poss);
+  const threshold = options.hideUnranked
+    ? Math.max(baseline, rate ? rateThreshold : 0)
+    : rateThreshold;
+  const gated = rate || options.hideUnranked === true;
   let rows: Row[] = population.map((r) => ({
     ...r,
     total_poss: r.poss_on_floor,
     ".poss_rank_base": r.poss_on_floor,
     base_poss_pg: n(r.gp) > 0 ? finite(n(r.poss_on_floor) / n(r.gp)) : null,
     base_min_pg: n(r.gp) > 0 ? finite(n(r.minutes) / n(r.gp)) : null,
-    rate_eligible: !rate || n(r.poss_on_floor) >= threshold,
+    rate_eligible: !gated || n(r.poss_on_floor) >= threshold,
   }));
   if (options.mode === "Per Game") rows = perGame(rows);
   else if (rate)
@@ -427,9 +466,6 @@ export function playerDisplay(
           out[c] = divisor > 0 ? finite((n(r[c]) / divisor) * factor) : null;
       return out;
     });
-  const baseline = adaptiveBaseline(
-    rows.map((r) => finite(n(r[".poss_rank_base"]))),
-  );
   const rankCounts: Record<string, number> = {};
   let rankedPlayers = 0;
   for (const [c, label] of Object.entries(PLAYER_LABELS)) {
@@ -464,9 +500,12 @@ export function playerDisplay(
           : selected.includes(playerKey(r)))) &&
       (n(r.gp) || 0) >= (options.minGp ?? 1),
   );
-  const ineligible = rate ? rows.filter((r) => !r.rate_eligible).length : 0;
-  if (rate && !options.showIneligible)
-    rows = rows.filter((r) => r.rate_eligible);
+  const ineligible = rows.filter((r) => !r.rate_eligible).length;
+  // The page always shows players asked for by name.
+  const showIneligible =
+    options.showIneligible ||
+    (options.hideUnranked === true && selected.length > 0);
+  if (!showIneligible) rows = rows.filter((r) => r.rate_eligible);
   rows = applyStatFilters(rows, options.filters ?? []);
   const key = (r: Row, i: number) =>
     r[".identity_id"] == null ? `.row${i + 1}` : String(r[".identity_id"]);
@@ -498,7 +537,7 @@ export function playerDisplay(
     rankCounts,
     /** Ranked players (non-TOTAL rows with a PTS position): the hint's N. */
     rankedPlayers,
-    removed: options.showIneligible ? 0 : ineligible,
+    removed: showIneligible ? 0 : ineligible,
     maxGp: Math.max(1, ...teamRows.map((r) => n(r.gp)).filter(Number.isFinite)),
   };
 }

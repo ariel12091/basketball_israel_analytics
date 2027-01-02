@@ -108,6 +108,7 @@ for (const league of ["il", "euroleague", "eurocup"] as const)
     const selected = key;
     const narrowed = playerDisplay(answer.rows, answer.identities, {
       mode: "Per Game",
+      hideUnranked: true,
       players: [selected],
     }).rows;
     await expect(page.locator(".dataTables_info")).toHaveText(
@@ -129,6 +130,7 @@ for (const league of ["il", "euroleague", "eurocup"] as const)
     ).toBeVisible();
     const filtered = playerDisplay(answer.rows, answer.identities, {
       mode: "Per Game",
+      hideUnranked: true,
       filters: [{ col: "pts", op: "ge", value: 10 }],
     }).rows;
     await expect(page.locator(".dataTables_info")).toHaveText(
@@ -136,7 +138,7 @@ for (const league of ["il", "euroleague", "eurocup"] as const)
     );
     await page.getByRole("button", { name: "Remove PTS filter" }).click();
     await expect(page.locator(".dataTables_info")).toContainText(
-      `of ${playerDisplay(answer.rows, answer.identities, { mode: "Per Game" }).rows.length} entries`,
+      `of ${playerDisplay(answer.rows, answer.identities, { mode: "Per Game", hideUnranked: true }).rows.length} entries`,
     );
   });
 for (const league of ["il", "euroleague", "eurocup"] as const)
