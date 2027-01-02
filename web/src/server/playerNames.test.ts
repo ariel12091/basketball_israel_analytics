@@ -51,8 +51,8 @@ describe("Player display name owner (D27)", () => {
 
   it("lists a lineup's names shortest to tallest, the Hebrew list in the same order", () => {
     const sized = new Map([
-      ["1:10", { en: "Tall", he: "גבוה", height: 2.1, position: "C" }],
-      ["1:11", { en: "Short", he: "נמוך", height: 1.85, position: "PG" }],
+      ["1:10", { en: "Tall", he: "גבוה", height: 2.1, position: "C", photo: "tall.jpg" }],
+      ["1:11", { en: "Short", he: "נמוך", height: 1.85, position: "PG", photo: "short.jpg" }],
       ["1:12", { en: "Middle", he: "בינוני", height: 2.0, position: "F" }],
     ]);
     const [r] = applyPlayerNames(
@@ -71,6 +71,13 @@ describe("Player display name owner (D27)", () => {
     expect(r.player_names).toEqual(["Short", "Middle", "Tall", "Roster Ninety"]);
     expect(r.player_names_str).toBe("Short, Middle, Tall, Roster Ninety");
     expect(r.Players).toBe("Short, Middle, Tall, Roster Ninety");
+    // The headshots follow the names, with null where there is none.
+    expect((r as Record<string, unknown>).player_photos).toEqual([
+      "short.jpg",
+      null,
+      "tall.jpg",
+      null,
+    ]);
     // 99 has no owner name, so there is no full Hebrew list.
     expect(r.player_names_he_str).toBeUndefined();
     const [he] = applyPlayerNames(

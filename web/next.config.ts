@@ -28,8 +28,8 @@ const config: NextConfig = {
   // (its headshots are ~500 KB PNGs, never sent as they are). basket.co.il
   // sends no-cache, so keep each resized copy a month instead of
   // re-transforming every few hours (Hobby's transformation quota): about 280
-  // Israeli and 1,500 EuroLeague/EuroCup images a season, each at most at two
-  // densities, and only the ones a table shows.
+  // Israeli and 1,500 EuroLeague/EuroCup images a season, each at most at
+  // three widths (32, 48, 96), and only the ones a table shows.
   images: {
     remotePatterns: [
       { protocol: "https", hostname: "basket.co.il", pathname: "/pics/**" },

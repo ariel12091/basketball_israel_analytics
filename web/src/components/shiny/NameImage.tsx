@@ -53,7 +53,8 @@ export function nameCellImage(
   column: string,
   row: Row,
 ): { src: string | null; kind: "logo" | "photo" } | null {
-  const total = Boolean(row.is_total || row.is_multi_team_total);
+  // Lineups mark their TOTAL row with 0 and every lineup with 1.
+  const total = row.is_total === 0 || Boolean(row.is_multi_team_total);
   const src = (v: unknown) => (!total && typeof v === "string" && v ? v : null);
   if (column in TEAM_COLUMNS)
     return { src: src(row[TEAM_COLUMNS[column]]), kind: "logo" };
