@@ -82,7 +82,8 @@ export default function PlayerStatsTable({
       id,
       label,
       title: PLAYER_TIPS[id],
-      descFirst: false,
+      // Best first, by the list that colours the column.
+      descFirst: !PLAYER_LOWER_IS_BETTER.has(id),
       render: (r) => {
         const text = playerText(id, r[id]);
         const rk = ranked && ranks ? r[playerRk(label)] : null;

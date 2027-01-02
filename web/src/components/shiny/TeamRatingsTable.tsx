@@ -13,6 +13,7 @@ import { useStoredList } from "@/lib/storedList";
 import type { Row, League } from "@/rules/gameLogs";
 import { rankRamp, type TeamView } from "@/rules/teamRatings";
 import { SP_SUFFIX, SP_LABELS } from "@/rules/onoff";
+import { shareLowerIsBetter } from "@/rules/order";
 import { rRound } from "@/rules/round";
 import ui from "@/data/shinyUi.json";
 const TRAD_LABELS: Record<string, string> = {
@@ -260,7 +261,7 @@ export default function TeamRatingsTable({
       // How much data stands behind the row, right after the team.
       plain("off_poss", "Off Poss");
       plain("def_poss", "Def Poss");
-      for (const s of ["off", "def"]) {
+      for (const s of ["off", "def"] as const) {
         if (view === "shot_profile")
           SP_SUFFIX.forEach((m, i) =>
             metric(
@@ -271,7 +272,7 @@ export default function TeamRatingsTable({
                 : layout.shotProfile.labels[
                     SP_LABELS[i] as keyof typeof layout.shotProfile.labels
                   ],
-              false,
+              shareLowerIsBetter(s, m),
               i === 0,
             ),
           );

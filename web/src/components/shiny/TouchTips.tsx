@@ -1,7 +1,7 @@
 "use client";
 // mobile.js "touch tooltips" as components. Where there is no hover (phone
-// widths, touch pointers -- see ./layoutClasses), the sorted column's header
-// carries an "i" button that opens its definition in a strip above the table,
+// widths, touch pointers -- see ./layoutClasses), a column header with a
+// definition carries an "i" button that opens its definition in a strip above the table,
 // and a filter label with a definition opens a strip under itself when tapped.
 // mobile.css draws both, scoped to body.ibpl-touch-tips; elsewhere the native
 // title and app.css's [data-tooltip] bubble explain on hover.
