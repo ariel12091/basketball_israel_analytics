@@ -13,8 +13,15 @@
 -- throw minus its expected value, an and-one's basket -2b (a plain make), and
 -- a counted foul before the bonus c_bonus toward the team that drew it. A trip
 -- sums to its free throws' face values; d, wpa and lev are unchanged.
-CREATE OR REPLACE FUNCTION basketball_test.player_rating_plays(p_league text, p_game_id integer)
- RETURNS TABLE(seq integer, action_id bigint, team_id integer, player_id integer, kind text, val double precision, lev double precision, wpa double precision)
+-- source_action_id = the credited player's own action row: the play for its
+-- actor, the steal, block, foul drawn or assist for a partner or passer (the
+-- row that made them one). player_rating_credits() files the credit there, so
+-- nobody searches the plays for it again.
+DROP FUNCTION IF EXISTS basketball_test.player_rating_plays(text, integer);
+
+CREATE FUNCTION basketball_test.player_rating_plays(p_league text, p_game_id integer)
+ RETURNS TABLE(seq integer, action_id bigint, team_id integer, player_id integer, kind text, val double precision, lev double precision, wpa double precision,
+               source_action_id bigint)
  LANGUAGE sql
  STABLE
  SET plan_cache_mode TO 'force_custom_plan'
@@ -60,7 +67,7 @@ AS $function$
   -- The partner of a play: the first steal of a turnover, block of a shot,
   -- player fouled of a foul.
   partner AS (
-    SELECT DISTINCT ON (a.pid, a.type) a.pid, a.type, a.player, r.tid
+    SELECT DISTINCT ON (a.pid, a.type) a.pid, a.type, a.player, r.tid, a.id
       FROM act a
       JOIN roster r ON r.player = a.player
      WHERE a.type IN ('steal', 'block', 'foul-drawn') AND a.player IS NOT NULL
@@ -69,7 +76,7 @@ AS $function$
   -- The passer of a made shot: the first assist on it, by a teammate other
   -- than the scorer (checked in eff).
   assister AS (
-    SELECT DISTINCT ON (a.pid) a.pid, a.player
+    SELECT DISTINCT ON (a.pid) a.pid, a.player, a.id
       FROM act a
      WHERE a.type = 'assist' AND a.player IS NOT NULL AND a.pid IS NOT NULL
      ORDER BY a.pid, a.id
@@ -148,11 +155,15 @@ AS $function$
            -- shot, not the foul (credit only: the ball above reads pd alone)
            CASE p.type WHEN 'turnover' THEN ps.player WHEN 'shot' THEN pb.player
                        WHEN 'foul' THEN coalesce(pd.player, pd1.player) END AS partner,
+           -- the partner's own row
+           CASE p.type WHEN 'turnover' THEN ps.id WHEN 'shot' THEN pb.id
+                       WHEN 'foul' THEN coalesce(pd.id, pd1.id) END AS partner_row,
            -- a turnover with a steal: the ball after it is worth the steal value
            -- more to the team that stole it, until the next play
            (p.type = 'turnover' AND ps.player IS NOT NULL) AS stolen,
            -- The passer's share of an assisted made shot; the scorer keeps the rest.
            CASE WHEN rp.tid = ra.tid AND pa.player <> p.player THEN pa.player END AS assister,
+           pa.id AS assister_row,
            CASE WHEN rp.tid = ra.tid AND pa.player <> p.player THEN 1.0::double precision / 3 ELSE 0 END AS assist_share,
            CASE p.type WHEN 'turnover' THEN 'steal' WHEN 'shot' THEN 'block' WHEN 'foul' THEN 'foul drawn' END AS partner_kind,
            CASE p.type
@@ -313,21 +324,25 @@ AS $function$
   credits AS (
     -- the play's own side (an assisted made shot: the scorer's part)
     SELECT s.seq, s.id, s.actor_side AS side, s.player,
-           s.kind, s.actor_side * s.d * (1 - s.assist_share) AS wpa, s.actor_side * s.dp * (1 - s.assist_share) AS val, s.lev
+           s.kind, s.actor_side * s.d * (1 - s.assist_share) AS wpa, s.actor_side * s.dp * (1 - s.assist_share) AS val, s.lev,
+           s.id AS source_id
       FROM swing s WHERE s.player IS NOT NULL
     UNION ALL
     -- the passer of an assisted made shot
-    SELECT s.seq, s.id, s.actor_side, s.assister, 'assist', s.actor_side * s.d * s.assist_share, s.actor_side * s.dp * s.assist_share, s.lev
+    SELECT s.seq, s.id, s.actor_side, s.assister, 'assist', s.actor_side * s.d * s.assist_share, s.actor_side * s.dp * s.assist_share, s.lev,
+           s.assister_row
       FROM swing s WHERE s.assister IS NOT NULL
     UNION ALL
     -- the partner
-    SELECT s.seq, s.id, -s.actor_side, s.partner, s.partner_kind, -s.actor_side * s.d, -s.actor_side * s.dp, s.lev
+    SELECT s.seq, s.id, -s.actor_side, s.partner, s.partner_kind, -s.actor_side * s.d, -s.actor_side * s.dp, s.lev,
+           s.partner_row
       FROM swing s WHERE s.partner IS NOT NULL
   )
   SELECT c.seq, c.id, CASE WHEN c.side = 1 THEN g.home_id ELSE g.away_id END,
-         c.player, c.kind, c.val, c.lev, c.wpa
+         c.player, c.kind, c.val, c.lev, c.wpa, c.source_id
     FROM credits c CROSS JOIN game g
    ORDER BY c.seq, c.player
 $function$;
 
 REVOKE ALL ON FUNCTION basketball_test.player_rating_plays(text, integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION basketball_test.player_rating_plays(text, integer) TO service_role;

@@ -278,6 +278,39 @@ for (lg in c("il", "euro")) {
   })
 }
 
+# player_rating_credits() files each credit on the row the walk names
+# (source_action_id) instead of searching for it: that row must be the credited
+# player's own action, of the kind the credit is for.
+own_type <- c(assist = "assist", steal = "steal", block = "block", "foul drawn" = "foul-drawn")
+for (lg in c("il", "euro")) {
+  test_that(sprintf("each credit names the credited player's own row (%s)", lg), {
+    acts <- if (lg == "il") {
+      "SELECT DISTINCT id, type, player_id AS player FROM basketball_test.df_pts_poss_lineups_longer_mv WHERE game_id = $1"
+    } else "SELECT id, type, player FROM euroleague.wpa_actions_v WHERE game_id = $1"
+    n <- 0
+    for (g in rating_games(lg)) {
+      r <- q("SELECT action_id, player_id, kind, source_action_id FROM basketball_test.player_rating_plays($1::text, $2::int4)", list(lg, g))
+      a <- q(acts, list(g))
+      a <- a[match(r$source_action_id, a$id), ]
+      partner <- r$kind %in% names(own_type)
+      expect_equal(a$player, r$player_id, info = sprintf("game %s", g))
+      expect_equal(a$type[partner], unname(own_type[r$kind[partner]]), info = sprintf("game %s", g))
+      expect_equal(r$source_action_id[!partner], r$action_id[!partner], info = sprintf("game %s", g))
+      n <- n + sum(partner)
+    }
+    expect_gt(n, 0)
+  })
+}
+
+# The newest games are the last in the list. Until 2027-01-02 this call read
+# every earlier EuroLeague game first and took over a minute; the connection's
+# 30 s limit fails it if that comes back.
+test_that("EuroLeague credits of the newest games do not read the whole history", {
+  g <- rating_games("euro")[1:2]
+  n <- q(sprintf("SELECT count(*) AS n FROM euroleague.player_rating_credits('{%s}'::bigint[])", paste(g, collapse = ",")))$n
+  expect_gt(n, 0)
+})
+
 # A player fouled is paired with the foul at his own clock when one is within 3
 # events (two fouls seconds apart used to send both players to the first).
 test_that("a EuroLeague foul drawn goes with the foul at its own clock", {
