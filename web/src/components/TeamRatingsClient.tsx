@@ -294,6 +294,19 @@ export default function TeamRatingsClient({
                 />
               )
             }
+            tools={
+              <>
+                <ViewIntro
+                  blocks={frag.views[view] as Block[]}
+                  summary={
+                    layout.intro.teamRatings[
+                      view as keyof typeof layout.intro.teamRatings
+                    ]
+                  }
+                />
+                <ToolsSlot />
+              </>
+            }
             controls={
               // The Traditional view's own switches stay on the page.
               <div className="tr-trad-controls">
@@ -334,19 +347,10 @@ export default function TeamRatingsClient({
             }
           />
           <div className="table-top">
-            <ViewIntro
-              blocks={frag.views[view] as Block[]}
-              summary={
-                layout.intro.teamRatings[
-                  view as keyof typeof layout.intro.teamRatings
-                ]
-              }
-            />
             <TableLegend shots={viewKey.shots} rank={viewKey.rank} />
             {view === "summary" && (
               <TableTags league={league} kinds={["shooting"]} />
             )}
-            <ToolsSlot />
           </div>
           <OutputArea
             id={euro ? "euroteam_table" : "tr_table"}

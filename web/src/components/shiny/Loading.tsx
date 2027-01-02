@@ -1,7 +1,7 @@
 // What stands in for content on its way (user 2026-12-21: no visible
-// "Loading" text). LoadingOutline takes the shape of the page, table or chart
-// it replaces; LoadingBall is the small mark for one piece of a page. The
-// words are there for screen readers only.
+// "Loading" text): an outline in the shape of the page, table or chart it
+// replaces, one style everywhere (user 2027-01-02). The words are there for
+// screen readers only.
 import type { ComponentType, CSSProperties } from "react";
 
 export type OutlineShape =
@@ -168,19 +168,6 @@ export function LoadingOutline({
       <div aria-hidden="true">
         <Shape />
       </div>
-    </div>
-  );
-}
-
-export function LoadingBall({ label = "Loading…" }: { label?: string }) {
-  return (
-    <div className="ibpl-ball" role="status">
-      <span className="ibpl-sr-only">{label}</span>
-      <svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true">
-        <circle cx="16" cy="16" r="15" />
-        <path d="M16 1v30M1 16h30M5.5 5.5c6 6 6 15 0 21M26.5 5.5c-6 6-6 15 0 21" />
-      </svg>
-      <span className="ibpl-ball-shadow" aria-hidden="true"></span>
     </div>
   );
 }
