@@ -6,11 +6,12 @@
 -- Since 2026-12-22 it adds up basketball_test.player_traditional_by_game
 -- (scripts/apply_player_trad_stats_sum.R proved the rows identical); before
 -- that it re-read every play of the season.
--- The return type grew the player rating's columns (pir, value, lev_value) on 2026-12-25.
+-- The return type grew the player rating's columns (pir, value, lev_value) on
+-- 2026-12-25 and nine whole counts (ts_att ... plus_minus) on 2027-01-02.
 DROP FUNCTION IF EXISTS basketball_test.compute_player_traditional_stats(int4[]);
 
 CREATE OR REPLACE FUNCTION basketball_test.compute_player_traditional_stats(p_game_years int4[])
-RETURNS TABLE (game_year integer, team_id integer, player_id integer, team_name text, firstname text, lastname text, player_name text, gp integer, poss_on_floor integer, minutes numeric(10,1), pts integer, reb integer, oreb integer, dreb integer, ast integer, stl integer, blk integer, dfl integer, tov integer, fgm integer, fga integer, "3pm" integer, "3pa" integer, ftm integer, fta integer, fg_pct numeric, tp_pct numeric, ft_pct numeric, efg numeric, ts numeric, usg_pct numeric, pir numeric, value numeric, lev_value numeric)
+RETURNS TABLE (game_year integer, team_id integer, player_id integer, team_name text, firstname text, lastname text, player_name text, gp integer, poss_on_floor integer, minutes numeric(10,1), pts integer, reb integer, oreb integer, dreb integer, ast integer, stl integer, blk integer, dfl integer, tov integer, fgm integer, fga integer, "3pm" integer, "3pa" integer, ftm integer, fta integer, fg_pct numeric, tp_pct numeric, ft_pct numeric, efg numeric, ts numeric, usg_pct numeric, pir numeric, value numeric, lev_value numeric, ts_att integer, pf integer, fd integer, tov_live integer, fgm_ast integer, starts integer, dbl_dbl integer, dunks integer, plus_minus integer)
 LANGUAGE plpgsql
 STABLE
 SET plan_cache_mode = force_custom_plan
@@ -27,8 +28,10 @@ BEGIN
            -- from the season's seconds.
            -- The season starts at its first regular-season game: the
            -- pre-season Winner Cup is left out (season_starts).
-           SELECT f.*
+           SELECT f.*, pc.is_starter, pc.plus_minus, pc.dunks, pc.tov_live, pc.fgm_ast
              FROM basketball_test.player_traditional_by_game f
+             LEFT JOIN basketball_test.player_game_counts pc
+               ON pc.game_id = f.game_id AND pc.team_id = f.team_id AND pc.player_id = f.player_id
              JOIN basketball_test.schedule s ON s.game_id = f.game_id
              JOIN basketball_test.season_starts ss
                ON ss.game_year = s.game_year AND s.game_date >= ss.start_date
@@ -57,7 +60,13 @@ BEGIN
               sum(f.blka) AS blka,
               sum(f.used_poss)::integer AS used_poss,
               sum(f.val_raw) AS val_raw,
-              sum(f.lev_raw) AS lev_raw
+              sum(f.lev_raw) AS lev_raw,
+              coalesce(sum(f.tov_live), 0) AS tov_live,
+              coalesce(sum(f.fgm_ast), 0) AS fgm_ast,
+              count(*) FILTER (WHERE f.is_starter) AS starts,
+              count(*) FILTER (WHERE ((f.pts >= 10)::int + (f.reb >= 10)::int + (f.ast >= 10)::int + (f.stl >= 10)::int + (f.blk >= 10)::int) >= 2) AS dbl_dbl,
+              sum(f.dunks) AS dunks,
+              sum(f.plus_minus) AS plus_minus
              FROM facts f
             GROUP BY f.game_year, f.team_id, f.player_id
            HAVING bool_or(f.has_actor_stats)
@@ -166,7 +175,16 @@ BEGIN
           END AS usg_pct,
       (bt.pts + bt.oreb + bt.dreb + bt.ast + bt.stl + bt.blk + bt.fd - (bt.fga - bt.fgm) - (bt.fta - bt.ftm) - bt.tov - bt.blka - bt.pf)::numeric AS pir,
       round(rf.value::numeric, 1) AS value,
-      round(rf.lev_value::numeric, 1) AS lev_value
+      round(rf.lev_value::numeric, 1) AS lev_value,
+      bt.ts_poss_count::integer AS ts_att,
+      bt.pf::integer AS pf,
+      bt.fd::integer AS fd,
+      bt.tov_live::integer AS tov_live,
+      bt.fgm_ast::integer AS fgm_ast,
+      bt.starts::integer AS starts,
+      bt.dbl_dbl::integer AS dbl_dbl,
+      bt.dunks::integer AS dunks,
+      bt.plus_minus::integer AS plus_minus
      FROM box_totals bt
        LEFT JOIN team_usage_totals tut ON tut.game_year = bt.game_year AND tut.team_id = bt.team_id
        LEFT JOIN usage_totals ut ON ut.game_year = bt.game_year AND ut.team_id = bt.team_id AND ut.player_id = bt.player_id

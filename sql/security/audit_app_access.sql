@@ -105,6 +105,8 @@ israeli_app_relations(relation_name) AS (
     ('player_onoff_totals_by_game'),
     ('player_traditional_by_game'),
     ('player_stats_actions_by_game'),
+    ('player_play_tags'),
+    ('player_game_counts'),
     ('player_traditional_stats_mv'),
     ('default_clutch_player_totals_by_game'),
     ('sub_lineups'),

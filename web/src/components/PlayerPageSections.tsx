@@ -3,7 +3,6 @@
 // position is the answer's own (server/playerPageRepo.ts), picked and
 // labelled by rules/playerPage.ts. PlayerPageClient owns the state.
 import type { League, Row } from "@/rules/gameLogs";
-import { formatNumber } from "@/rules/format";
 import { luckTag } from "@/rules/luck";
 import { ordinal } from "@/rules/playerPerson";
 import {
@@ -20,7 +19,8 @@ import {
 } from "@/rules/playerPage";
 import {
   PLAYER_LABELS,
-  playerDecimals,
+  PLAYER_LOWER_IS_BETTER,
+  playerText,
   PLAYER_SOFT_HEAT,
   playerPr,
   playerRk,
@@ -349,7 +349,10 @@ export function PlayerSeasons({
                     rk = ranked && r ? r[playerRk(label)] : null,
                     bg =
                       ranked && r
-                        ? heat(r[playerPr(label)], c === "tov")
+                        ? heat(
+                            r[playerPr(label)],
+                            PLAYER_LOWER_IS_BETTER.has(c),
+                          )
                         : undefined;
                   return (
                     <td
@@ -364,7 +367,7 @@ export function PlayerSeasons({
                       }
                       style={bg ? heatStyle(bg) : undefined}
                     >
-                      {r ? formatNumber(r[c], playerDecimals(c)) : ""}
+                      {r ? playerText(c, r[c]) : ""}
                       {typeof rk === "number" && (
                         <span className="ps-rank">
                           <span className="visually-hidden">, rank </span>

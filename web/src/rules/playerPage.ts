@@ -8,7 +8,9 @@ import { formatNumber } from "./format";
 import {
   PLAYER_GROUPS,
   PLAYER_LABELS,
-  playerDecimals,
+  PLAYER_IL_ONLY,
+  PLAYER_LOWER_IS_BETTER,
+  playerText,
   playerPr,
   playerRk,
 } from "./playerStatsTable";
@@ -62,15 +64,15 @@ export function profileGroups(
   return PLAYER_GROUPS.map((g) => ({
     title: g.title,
     stats: g.stats
-      .filter((k) => k !== "dfl" || league === "il")
+      .filter((k) => !PLAYER_IL_ONLY.has(k) || league === "il")
       .map((key) => {
         const label = PLAYER_LABELS[key];
         const p = pr(row[playerPr(label)]),
-          reverse = key === "tov";
+          reverse = PLAYER_LOWER_IS_BETTER.has(key);
         return {
           key,
           label,
-          value: formatNumber(row[key], playerDecimals(key)),
+          value: playerText(key, row[key]),
           pr: p,
           rank: pr(row[playerRk(label)]),
           of: rankCounts[label] ?? 0,

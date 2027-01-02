@@ -5,7 +5,8 @@ import {
   PLAYER_LABELS,
   PLAYER_TIPS,
   PLAYER_SOFT_HEAT,
-  playerDecimals,
+  PLAYER_LOWER_IS_BETTER,
+  playerText,
   playerPr,
   playerRk,
   playerViewColumns,
@@ -15,7 +16,7 @@ import {
 import Link from "next/link";
 import { ordinal } from "@/rules/playerPerson";
 import { playerPagePath, type Query } from "@/lib/tabQuery";
-import DataTable, { formatNumber, heat, type Column } from "./DataTable";
+import DataTable, { heat, type Column } from "./DataTable";
 import ColumnsMenu from "./ColumnsMenu";
 import { useStoredList } from "@/lib/storedList";
 const EMPTY: string[] = [];
@@ -83,7 +84,7 @@ export default function PlayerStatsTable({
       title: PLAYER_TIPS[id],
       descFirst: false,
       render: (r) => {
-        const text = formatNumber(r[id], playerDecimals(id));
+        const text = playerText(id, r[id]);
         const rk = ranked && ranks ? r[playerRk(label)] : null;
         return {
           node:
@@ -105,7 +106,7 @@ export default function PlayerStatsTable({
             ["team_name", "Player"].includes(id)
               ? "rgba(var(--ibpl-accent-rgb), 0.18)"
               : ranked
-                ? heat(r[playerPr(label)], id === "tov")
+                ? heat(r[playerPr(label)], PLAYER_LOWER_IS_BETTER.has(id))
                 : undefined,
         };
       },

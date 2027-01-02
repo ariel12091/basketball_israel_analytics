@@ -1,12 +1,14 @@
 // Faithful Tab 5 pipeline: app/R/server_tab5_traditional.R and helpers.R.
 // Rank the full context population before narrowing the displayed players.
 import { percentRank, type League, type Row } from "./gameLogs";
+import { formatNumber } from "./format";
 import { adaptiveBaseline } from "./onoff";
 import {
   addUsagePct,
   cleanTsRows,
   normalizeTsRows,
   perGame,
+  PLAYER_PLAY_COUNTS,
   tsAttempts,
 } from "./playerStats";
 import { rRound } from "./round";
@@ -27,9 +29,11 @@ export const PLAYER_MODES = [
 export type PlayerMode = (typeof PLAYER_MODES)[number];
 export const PLAYER_LABELS: Record<string, string> = {
   gp: "GP",
+  starts: "GS",
   poss_on_floor: "Poss On Floor",
   minutes: "Min",
   pts: "PTS",
+  dbl_dbl: "DD",
   reb: "REB",
   oreb: "OREB",
   dreb: "DREB",
@@ -38,10 +42,17 @@ export const PLAYER_LABELS: Record<string, string> = {
   blk: "BLK",
   dfl: "DFL",
   tov: "TOV",
+  tov_live: "Live TOV",
+  tov_dead: "Dead TOV",
+  ctov: "cTOV%",
   ast_tov: "AST/TOV",
+  pf: "PF",
+  fd: "Fouls drawn",
   fgm: "FGM",
   fga: "FGA",
   fg_pct: "FG%",
+  fgm_ast_pct: "Assisted FG%",
+  dunks: "Dunks",
   "2pm": "2PM",
   "2pa": "2PA",
   two_pct: "2P%",
@@ -56,6 +67,8 @@ export const PLAYER_LABELS: Record<string, string> = {
   efg: "eFG%",
   ts: "TS%",
   usg_pct: "USG%",
+  load: "Load",
+  plus_minus: "+/-",
   // The player rating (docs/shared_definitions.md, "Player rating"; names by
   // the user 2026-12-25): the readers' pir, value and lev_value.
   pir: "PIR",
@@ -64,7 +77,20 @@ export const PLAYER_LABELS: Record<string, string> = {
 };
 /** Header tooltips for the columns Shiny never had. */
 export const PLAYER_TIPS: Record<string, string> = {
+  starts: "Games started",
+  dbl_dbl:
+    "Double doubles: games with 10 or more in at least two of points, rebounds, assists, steals and blocks",
+  tov_live: "Live-ball turnovers: the other team stole the ball",
+  tov_dead:
+    "Dead-ball turnovers: every turnover without a steal, such as a travel or a ball out of bounds",
+  ctov: "Turnovers as a share of the player's true-shooting attempts, turnovers and assists",
   ast_tov: "Assists per turnover",
+  pf: "Fouls committed",
+  fd: "Fouls drawn",
+  fgm_ast_pct: "Share of the player's made baskets that a teammate assisted",
+  dunks: "Made dunks, alley-oops included",
+  load: "Offensive load: true-shooting attempts, turnovers and assists per 100 possessions on the floor",
+  plus_minus: "Points scored minus points allowed while on the floor",
   tpa_rate: "Share of field-goal attempts that are threes: 3PA / FGA",
   ftr: "Free-throw rate: free throws attempted per 100 field-goal attempts",
   pir: "Performance Index Rating, the box-score formula: points, rebounds, assists, steals, blocks and fouls drawn, minus missed shots, turnovers, shots blocked and fouls committed",
@@ -73,10 +99,27 @@ export const PLAYER_TIPS: Record<string, string> = {
   lev_value:
     "True PIR with each play weighted by how much the game was on the line: close and late counts more, a blowout less",
 };
+/** Counts of games: whole in every display mode. */
+const WHOLE: ReadonlySet<string> = new Set(["gp", "starts", "dbl_dbl"]);
 /** Decimals a stat is shown with. */
 export const playerDecimals = (id: string) =>
-  id === "gp" ? 0 : id === "ast_tov" ? 2 : 1;
-const COUNTS = [
+  WHOLE.has(id) ? 0 : id === "ast_tov" ? 2 : 1;
+/** A stat as the table and the player page write it: +/- carries its sign. */
+export function playerText(id: string, v: unknown): string {
+  const s = formatNumber(v, playerDecimals(id));
+  return id === "plus_minus" && Number(v) > 0 ? `+${s}` : s;
+}
+/** The Israeli feed alone records these. */
+export const PLAYER_IL_ONLY: ReadonlySet<string> = new Set(["dfl", "dunks"]);
+/** Stats where a low value is the good end. */
+export const PLAYER_LOWER_IS_BETTER: ReadonlySet<string> = new Set([
+  "tov",
+  "tov_live",
+  "tov_dead",
+  "ctov",
+  "pf",
+]);
+const COUNTS: string[] = [
   "pts",
   "reb",
   "oreb",
@@ -94,6 +137,7 @@ const COUNTS = [
   "3pa",
   "ftm",
   "fta",
+  ...PLAYER_PLAY_COUNTS,
   "pir",
   "value",
   "lev_value",
@@ -153,7 +197,7 @@ const baseColumn = (mode: PlayerMode) =>
       ? "base_min_pg"
       : null;
 /** Ordered column ids of one view. All is the full table: every label in
- * PLAYER_LABELS order (DFL Israeli only), with the rate mode's Poss/G or
+ * PLAYER_LABELS order (DFL and dunks Israeli only), with the rate mode's Poss/G or
  * Min/G right after Min. */
 export function playerViewColumns(
   view: PlayerColumnView,
@@ -172,7 +216,7 @@ export function playerViewColumns(
     ];
   const ids = ["team_name", "Player"];
   for (const id of Object.keys(PLAYER_LABELS)) {
-    if (id === "dfl" && league !== "il") continue;
+    if (PLAYER_IL_ONLY.has(id) && league !== "il") continue;
     ids.push(id);
     // After Min in every view: the table draws Main and Shooting in All's
     // order, so the base column must sit where those views put it.
@@ -184,6 +228,9 @@ export function playerViewColumns(
 export const PLAYER_SOFT_HEAT: ReadonlySet<string> = new Set(COUNTS);
 const SUMS = [
   "gp",
+  "starts",
+  "dbl_dbl",
+  "fgm_ast",
   "poss_on_floor",
   "minutes",
   ...COUNTS.filter((c) => c !== "2pm" && c !== "2pa"),
@@ -192,9 +239,17 @@ const n = (v: unknown) => (v == null || v === "" ? NaN : Number(v));
 const finite = (v: number) => (Number.isFinite(v) ? v : null);
 const pct = (a: number, b: number) =>
   b > 0 ? finite(rRound((a / b) * 100, 1)) : null;
-/** AST/TOV, 3PA rate and FTR (docs/shared_definitions.md, "Player shot and
- * ball ratios"): from a row's whole counts, before any mode scales them. */
+/** True-shooting attempts, turnovers and assists: the plays a player ended or
+ * set up. */
+const plays = (r: Row) => n(r.ts_att) + n(r.tov) + n(r.ast);
+/** The ratios of docs/shared_definitions.md ("Player shot and ball ratios",
+ * "Player counts from plays"): from a row's whole counts, before any mode
+ * scales them. */
 const ratios = (r: Row): Row => ({
+  tov_dead: finite(n(r.tov) - n(r.tov_live)),
+  ctov: pct(n(r.tov), plays(r)),
+  load: pct(plays(r), n(r.poss_on_floor)),
+  fgm_ast_pct: pct(n(r.fgm_ast), n(r.fgm)),
   ast_tov: n(r.tov) > 0 ? finite(rRound(n(r.ast) / n(r.tov), 2)) : null,
   tpa_rate: pct(n(r["3pa"]), n(r.fga)),
   ftr: pct(n(r.fta), n(r.fga)),
@@ -383,8 +438,7 @@ export function playerDisplay(
       n(r[".poss_rank_base"]) >= baseline ? finite(n(r[c])) : null,
     );
     const pr = percentRank(masked);
-    // Colour polarity: only turnovers are better when lower.
-    const rk = positionRank(masked, c === "tov");
+    const rk = positionRank(masked, PLAYER_LOWER_IS_BETTER.has(c));
     rows.forEach((r, i) => {
       r[playerPr(label)] = pr[i];
       r[playerRk(label)] = rk[i];

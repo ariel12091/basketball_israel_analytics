@@ -91,7 +91,18 @@ export function addUsagePct(rows: Row[]): Row[] {
     usg_pct: fin(usg[i]) ? rRound(usg[i], 1) : null,
   }));
 }
+/** Counts the web added (docs/shared_definitions.md, "Player counts from
+ * plays"). */
+export const PLAYER_PLAY_COUNTS = [
+  "tov_live",
+  "tov_dead",
+  "pf",
+  "fd",
+  "dunks",
+  "plus_minus",
+];
 const COUNT_COLS = [
+  ...PLAYER_PLAY_COUNTS,
   "pts",
   "reb",
   "oreb",
