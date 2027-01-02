@@ -103,7 +103,7 @@ for (const width of ["phone", "desktop"])
       await page.evaluate((t) => {
         document.documentElement.dataset.theme = t;
       }, theme);
-      for (const text of [".pp-title", ".pp-stat-value", ".pp-oo-value"])
+      for (const text of [".pp-title", ".pp-stat-value", ".pp-oo-value", ".ps-rank"])
         await expect
           .soft(page.locator(text).first(), `${text} ${theme}`)
           .toHaveCSS("color", color, { timeout: 3000 });
