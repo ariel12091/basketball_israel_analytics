@@ -75,7 +75,7 @@ const KEYS: Record<string, { description: string; schema: Schema }> = {
   display: str("Team Ratings Traditional: totals or per game.", { enum: ["per_game", "totals"] }),
   players: str("Player Stats: players to show, as team_id:player_id pairs, comma separated."),
   min_gp: int("Player Stats: the fewest games played; capped at the most anyone played."),
-  show_ineligible: bool("Player Stats: show players under the games minimum in gray instead of hiding them."),
+  show_ineligible: bool("Player Stats: show players with too few possessions to be ranked instead of hiding them (players asked for by id always show)."),
   from: int("Player page: the season the link came from. Dates, last N, game numbers, opponents and phase apply to that season only; every other season is answered whole."),
   min_all: int("On/Off: the fewest possessions on and off the floor (with auto=false; otherwise auto sets it)."),
   min_on: int("On/Off: the fewest possessions on the floor (with auto=false; otherwise auto sets it)."),

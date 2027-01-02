@@ -44,6 +44,7 @@ export function playerStatsPageOptions(query: Query, rows: Row[]) {
     teams,
     minGp: Math.min(maxGp, Math.max(1, Math.trunc(Number(query.min_gp) || 1))),
     showIneligible: query.show_ineligible === "true",
+    hideUnranked: true,
     filters: parseStats(query.stats ?? ""),
   };
 }

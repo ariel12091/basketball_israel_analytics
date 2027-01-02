@@ -160,7 +160,7 @@ export default function PlayerStatsClient({
       placeholder="All teams"
     />
   );
-  // Phones keep the minimum and the eligibility switch in the Filters sheet,
+  // Phones keep the minimum in the Filters sheet,
   // so the table starts near the top (user 2026-12-27), as on On/Off.
   const phone = usePhone();
   const minimums = (
@@ -175,14 +175,6 @@ export default function PlayerStatsClient({
         value={minGp}
         onChange={(v) => set({ min_gp: String(v) })}
       />
-      <label className="checkbox">
-        <input
-          type="checkbox"
-          checked={query.show_ineligible === "true"}
-          onChange={(e) => set({ show_ineligible: String(e.target.checked) })}
-        />{" "}
-        Show non-eligible players in rate modes
-      </label>
     </>
   );
   const sections = playerFilterSections({
@@ -316,17 +308,22 @@ export default function PlayerStatsClient({
             <MenuSlot />
             <TableLegend shots={viewKey.shots} rank={viewKey.rank} />
           </div>
-          {result.ineligible > 0 && (
-            <div
-              className={`alert ${query.show_ineligible === "true" ? "alert-info" : "alert-warning"} py-2 mb-2`}
-              role="status"
-            >
-              {query.show_ineligible === "true"
-                ? `${result.ineligible} non-eligible players shown in gray in ${mode}`
-                : `${result.removed} players hidden in ${mode}`}{" "}
-              (below {Math.trunc(result.threshold).toLocaleString("en-US")}{" "}
-              total possessions).
-            </div>
+          {result.ineligible > 0 && !query.players && (
+            <p className="ps-rank-hint" role="status">
+              {result.ineligible.toLocaleString("en-US")}{" "}
+              {result.ineligible === 1 ? "player" : "players"} under{" "}
+              {Math.ceil(result.threshold).toLocaleString("en-US")} possessions{" "}
+              {result.removed ? "hidden" : "shown in gray"}{" "}
+              <button
+                type="button"
+                className="ibpl-link-btn"
+                onClick={() =>
+                  set({ show_ineligible: result.removed ? "true" : null })
+                }
+              >
+                {result.removed ? "Show" : "Hide"}
+              </button>
+            </p>
           )}
           {ranks && data && (
             <p className="ps-rank-hint" role="note">

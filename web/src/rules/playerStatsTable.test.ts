@@ -11,6 +11,7 @@ import {
   parsePlayerColumnView,
   playerColumnViewParam,
   PLAYER_COLUMN_VIEWS,
+  playerKey,
   PLAYER_GROUPS,
   PLAYER_LABELS,
   PLAYER_TIPS,
@@ -447,6 +448,36 @@ describe("Player Stats Tab 5 rules", () => {
     expect(narrowed[0][playerPr("PTS")]).toBe(0.5);
     expect(narrowed[0][playerPr("PTS")]).toBe(
       full.find((r) => r.player_id === 10)?.[playerPr("PTS")],
+    );
+  });
+  it("hideUnranked: unranked rows are hidden in every mode, unless shown or asked for by name", () => {
+    const population = Array.from({ length: 20 }, (_, i) =>
+      row({
+        player_id: i + 1,
+        poss_on_floor: i < 5 ? 40 : 400 + i,
+        pts: 50 - i,
+      }),
+    );
+    for (const mode of PLAYER_MODES) {
+      const o = { mode, hideUnranked: true };
+      const d = playerDisplay(population, [], o);
+      expect(d.threshold, mode).toBe(100);
+      expect([d.ineligible, d.removed, d.rows.length], mode).toEqual([
+        5, 5, 15,
+      ]);
+      for (const r of d.rows) expect(r[playerRk("PTS")], mode).not.toBeNull();
+      expect(
+        playerDisplay(population, [], { ...o, showIneligible: true }).rows,
+      ).toHaveLength(20);
+      expect(
+        playerDisplay(population, [], {
+          ...o,
+          players: [playerKey(population[0])],
+        }).rows,
+      ).toHaveLength(1);
+    }
+    expect(playerDisplay(population, [], { mode: "Totals" }).rows).toHaveLength(
+      20,
     );
   });
   it("trims the bottom 15% only for a rate population of at least 120, excluding totals", () => {

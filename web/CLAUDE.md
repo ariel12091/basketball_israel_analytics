@@ -112,6 +112,10 @@ Spec: `docs/superpowers/specs/2026-11-17-player-stats-views-design.md`.
   Poss/G broke this once). Add a column to Main only with the user.
 - Columns menu: one stored order and hidden list for all views, each view
   listing only its own columns. Clear all keeps `cols` (user), resets mode.
+- Players below the ranking baseline are hidden in every mode (user
+  2027-01-02; `hideUnranked`, set by `playerStatsPageOptions()`), with a count
+  and Show/Hide above the table (`show_ineligible`). A `players` link always
+  shows its players. The player page and the Shiny goldens do not set it.
 - Counting columns carry `ibpl-heat-soft` (lighter tint, web.css); rates
   keep full heat.
 - Stat filters apply after the mode conversion: in Per 60, FGA >= 15 means

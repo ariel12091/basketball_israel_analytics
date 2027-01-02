@@ -412,6 +412,9 @@ export function playerDisplay(
     players?: string[];
     minGp?: number;
     showIneligible?: boolean;
+    /** The Player Stats page: rows too thin to be ranked count as ineligible
+     * in every mode (user 2027-01-02), not only under the rate minimum. */
+    hideUnranked?: boolean;
     filters?: StatFilter[];
     /** Narrows the shown rows after ranking; ranks stay league-wide. */
     teams?: number[];
@@ -432,16 +435,23 @@ export function playerDisplay(
   const poss = pop
     .map((r) => n(r.poss_on_floor))
     .filter((v) => Number.isFinite(v) && v > 0);
-  const threshold = playerRateThreshold(poss);
   const rate =
     options.mode === "Per 60 Possessions" || options.mode === "Per 30 Minutes";
+  const baseline = adaptiveBaseline(
+    population.map((r) => finite(n(r.poss_on_floor))),
+  );
+  const rateThreshold = playerRateThreshold(poss);
+  const threshold = options.hideUnranked
+    ? Math.max(baseline, rate ? rateThreshold : 0)
+    : rateThreshold;
+  const gated = rate || options.hideUnranked === true;
   let rows: Row[] = population.map((r) => ({
     ...r,
     total_poss: r.poss_on_floor,
     ".poss_rank_base": r.poss_on_floor,
     base_poss_pg: n(r.gp) > 0 ? finite(n(r.poss_on_floor) / n(r.gp)) : null,
     base_min_pg: n(r.gp) > 0 ? finite(n(r.minutes) / n(r.gp)) : null,
-    rate_eligible: !rate || n(r.poss_on_floor) >= threshold,
+    rate_eligible: !gated || n(r.poss_on_floor) >= threshold,
   }));
   if (options.mode === "Per Game") rows = perGame(rows);
   else if (rate)
@@ -456,9 +466,6 @@ export function playerDisplay(
           out[c] = divisor > 0 ? finite((n(r[c]) / divisor) * factor) : null;
       return out;
     });
-  const baseline = adaptiveBaseline(
-    rows.map((r) => finite(n(r[".poss_rank_base"]))),
-  );
   const rankCounts: Record<string, number> = {};
   let rankedPlayers = 0;
   for (const [c, label] of Object.entries(PLAYER_LABELS)) {
@@ -493,9 +500,12 @@ export function playerDisplay(
           : selected.includes(playerKey(r)))) &&
       (n(r.gp) || 0) >= (options.minGp ?? 1),
   );
-  const ineligible = rate ? rows.filter((r) => !r.rate_eligible).length : 0;
-  if (rate && !options.showIneligible)
-    rows = rows.filter((r) => r.rate_eligible);
+  const ineligible = rows.filter((r) => !r.rate_eligible).length;
+  // The page always shows players asked for by name.
+  const showIneligible =
+    options.showIneligible ||
+    (options.hideUnranked === true && selected.length > 0);
+  if (!showIneligible) rows = rows.filter((r) => r.rate_eligible);
   rows = applyStatFilters(rows, options.filters ?? []);
   const key = (r: Row, i: number) =>
     r[".identity_id"] == null ? `.row${i + 1}` : String(r[".identity_id"]);
@@ -527,7 +537,7 @@ export function playerDisplay(
     rankCounts,
     /** Ranked players (non-TOTAL rows with a PTS position): the hint's N. */
     rankedPlayers,
-    removed: options.showIneligible ? 0 : ineligible,
+    removed: showIneligible ? 0 : ineligible,
     maxGp: Math.max(1, ...teamRows.map((r) => n(r.gp)).filter(Number.isFinite)),
   };
 }
