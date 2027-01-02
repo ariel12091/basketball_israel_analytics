@@ -2,7 +2,7 @@
 import { TopPlayerLine, WpaRanking } from "./GameflowWpa";
 import { wpaText, wpaWhy } from "../../rules/gameflowWpa";
 import ViewTabs from "./ViewTabs";
-import { LoadingOutline } from "./Loading";
+import { LoadingBall, LoadingOutline } from "./Loading";
 import Image from "next/image";
 import {
   Fragment,
@@ -1866,7 +1866,7 @@ export function GameflowSurface({
         </button>
       </div>
     ) : (
-      <LoadingOutline label="Loading win % added…" />
+      <LoadingBall label="Loading win % added…" />
     )
   ) : (
     <GameflowView data={data} compact={narrow} viewTabs={hasWpa} />

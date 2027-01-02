@@ -2691,9 +2691,10 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
 .gl-not-loaded > td { color: var(--ibpl-text-muted); font-style: italic; white-space: nowrap; }
 
 /* ---- Loading marks (Loading.tsx, user 2026-12-21) ------------------------- */
-/* No visible "Loading" text: an outline in the shape of what is coming. It
-   fades in after a moment, so a quick answer shows none. */
-.ibpl-outline { animation: ibpl-wait-in 160ms ease-out 120ms backwards; }
+/* No visible "Loading" text: outlines in the shape of what is coming, and a
+   small bouncing ball where only one piece of the page is on its way. Both
+   fade in after a moment, so a quick answer shows neither. */
+.ibpl-outline, .ibpl-ball { animation: ibpl-wait-in 160ms ease-out 120ms backwards; }
 @keyframes ibpl-wait-in { from { opacity: 0; } }
 .ibpl-outline { padding: 8px 0; }
 .ibpl-outline-block { display: block; min-width: 0; height: 12px; border-radius: 6px; background: var(--ibpl-surface-hover); animation: ibpl-outline-pulse 1.5s ease-in-out infinite; }
@@ -2720,11 +2721,17 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
 .recalculating:has(> .ibpl-outline) { opacity: 1 !important; }
 .ibpl-loading-bar:has(+ .ibpl-output > .ibpl-outline) { visibility: hidden; }
 
-/* Several reads at once (Compare's sides) share one outline. */
-:is(.ibpl-outline ~ .ibpl-outline, .ibpl-outline:has(~ .ibpl-compare-side-status > .ibpl-outline)) { padding: 0; }
-:is(.ibpl-outline ~ .ibpl-outline, .ibpl-outline:has(~ .ibpl-compare-side-status > .ibpl-outline)) > :not(.ibpl-sr-only) { display: none; }
+.ibpl-ball { display: flex; flex-direction: column; align-items: center; padding: 26px 0 10px; }
+.ibpl-ball svg { fill: var(--ibpl-accent); animation: ibpl-ball-bounce 0.48s cubic-bezier(0.3, 0, 0.7, 0.4) infinite alternate; }
+.ibpl-ball svg path { fill: none; stroke: var(--ibpl-bg); stroke-width: 1.8; }
+.ibpl-ball-shadow { width: 20px; height: 3px; margin-top: 3px; border-radius: 50%; background: var(--ibpl-text-faint); animation: ibpl-ball-shadow 0.48s cubic-bezier(0.3, 0, 0.7, 0.4) infinite alternate; }
+@keyframes ibpl-ball-bounce { from { transform: translateY(-20px); } to { transform: translateY(0); } }
+@keyframes ibpl-ball-shadow { from { transform: scaleX(0.45); opacity: 0.5; } }
+/* Several reads at once (Compare's sides) share one ball. */
+.ibpl-ball ~ .ibpl-ball, .ibpl-ball:has(~ .ibpl-compare-side-status > .ibpl-ball) { padding: 0; }
+:is(.ibpl-ball ~ .ibpl-ball, .ibpl-ball:has(~ .ibpl-compare-side-status > .ibpl-ball)) > :not(.ibpl-sr-only) { display: none; }
 @media (prefers-reduced-motion: reduce) {
-  .ibpl-outline, .ibpl-outline-block { animation: none; }
+  .ibpl-outline, .ibpl-outline-block, .ibpl-ball, .ibpl-ball svg, .ibpl-ball-shadow { animation: none; }
 }
 
 /* On/Off on phones (user 2026-12-23): the possession minimums sit in the

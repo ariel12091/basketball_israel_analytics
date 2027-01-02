@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { League } from "@/rules/gameLogs";
 import { comparePath } from "@/lib/compareQuery";
 import { noteVersion, withVersion } from "@/lib/dataVersion";
-import { LoadingOutline } from "./Loading";
+import { LoadingBall } from "./Loading";
 import type { ComparePayload } from "@/server/compareRepo";
 export type CompareSeed = Record<string, ComparePayload>;
 /** The league every Compare read on the page is for (CompareClient). */
@@ -54,6 +54,6 @@ export function CompareStatus({
       </button>
     </div>
   ) : query.isFetching ? (
-    <LoadingOutline shape="lines" label={`Loading ${label}…`} />
+    <LoadingBall label={`Loading ${label}…`} />
   ) : null;
 }

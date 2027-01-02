@@ -11,7 +11,7 @@ import { rRound } from "@/rules/round";
 import DataTable, { formatNumber, shotCell, type Column } from "./DataTable";
 import { useTabData } from "./TabKit";
 import LineupNames from "./LineupNames";
-import { LoadingOutline } from "./Loading";
+import { LoadingBall } from "./Loading";
 export default function LineupGameLog({
   league,
   url,
@@ -160,7 +160,7 @@ export default function LineupGameLog({
         </button>
       </header>
       {loading ? (
-        <LoadingOutline shape="lines" label="Loading game log…" />
+        <LoadingBall label="Loading game log…" />
       ) : error ? (
         <div role="alert">
           {error}{" "}
