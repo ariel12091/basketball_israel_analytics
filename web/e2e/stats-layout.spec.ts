@@ -343,6 +343,7 @@ test.describe("on touch, every marker opens with a tap", () => {
     const box = (await offHead.boundingBox())!;
     // Low, so the rows get the room (user 2027-01-02).
     expect(box.height).toBeLessThanOrEqual(38);
+    // Touch browsers move this tap to the group label above if that takes taps.
     await offHead.tap({ position: { x: box.width / 2, y: 5 } });
     // Best first: the first tap shows the highest.
     await expect(offHead).toHaveClass(/sorting_desc/);
