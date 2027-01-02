@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { loadLineup, pageAnswer, presets } from "../test/lineupGoldens";
 import { lineupAutoMin } from "../src/rules/lineups";
 import { loadGolden } from "../test/onoffGoldens";
+import { lineupDotted } from "../src/components/shiny/LineupNames";
 
 for (const league of ["il", "euroleague", "eurocup"] as const)
   test(`Lineups ${league} On/Off player pivot retains season`, async ({
@@ -51,9 +52,13 @@ for (const league of ["il", "euroleague", "eurocup"] as const)
 /** Sets the possession stepper by typing the value, as a user would. */
 async function fixedStep(page: Page, id: string, value: number) {
   const input = page.locator(`#${id}`);
+  // Phones keep the stepper in the Filters sheet (user 2026-12-27).
+  const phone = page.viewportSize()!.width < 768;
+  if (phone) await openFilters(page);
   await input.fill(String(value));
   await input.press("Enter");
   await expect(input).toHaveValue(String(value));
+  if (phone) await page.keyboard.press("Escape");
 }
 /** Opens the filters panel (the Filters button at the toolbar's right end). */
 async function openFilters(page: Page) {
@@ -90,9 +95,12 @@ for (const file of presets)
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(`/${g.league}/lineups?${new URLSearchParams(g.query)}`);
     const id = g.league === "il" ? "ld_minposs" : "euro_ld_minposs";
+    const phone = page.viewportSize()!.width < 768;
+    if (phone) await openFilters(page);
     await expect(page.locator(`#${id}`)).toHaveValue(
       String(lineupAutoMin(local) ?? 20),
     );
+    if (phone) await page.keyboard.press("Escape");
     await fixedStep(page, id, 20);
     const table = page.locator(".ibpl-dt-scroll table");
     await expect(page.locator(".dataTables_info")).toHaveText(
@@ -119,7 +127,11 @@ for (const file of presets)
             Math.abs(parseFloat(v?.replaceAll(",", "") ?? "") - want),
             `${g.id} row ${i} ${k}`,
           ).toBeLessThanOrEqual(k === "num_starters" ? 0.501 : 0.051);
-        else if (want != null) expect(v).toContain(String(want));
+        else if (want != null)
+          // The page puts dots between a lineup's names.
+          expect(v).toContain(
+            k === "Players" ? lineupDotted(want) : String(want),
+          );
       }
     if (rows.length) {
       await table.locator('th[data-column="off_ppp"]').click();
@@ -206,15 +218,17 @@ for (const league of ["il", "euroleague", "eurocup"] as const)
     );
     await page.getByRole("button", { name: "Clear", exact: true }).click();
     await expect(page).not.toHaveURL(/players_on=|players_any=|players_off=/);
-    // The stepper sits in the toolbar, which the open panel can cover on a
-    // phone; clearing players re-arms the auto minimum, so let it settle.
+    // The stepper sits in the toolbar, or in the Filters sheet on a phone;
+    // clearing players re-arms the auto minimum, so let it settle.
     await page.keyboard.press("Escape");
+    if (info.project.name === "phone") await openFilters(page);
     const stepper = page.locator(`#${prefix}_minposs`);
     await expect(async () => {
       const target = Number(await stepper.inputValue());
       await page.getByRole("button", { name: "Increase Min Poss" }).click();
       await expect(stepper).toHaveValue(String(target + 10), { timeout: 1500 });
     }).toPass();
+    await page.keyboard.press("Escape");
     // Group size sits in the bar above the table, outside the panel.
     await page.getByRole("radio", { name: "2", exact: true }).click();
     await expect(page).toHaveURL(/size=2/);

@@ -505,7 +505,6 @@ function CompareTab({
     },
     set,
     teams,
-    datesAlways: false,
     teamKey: "teams",
     teamFocus: "cmp_a_teams",
     // No season Game type chips: Compare's Game type is set per side

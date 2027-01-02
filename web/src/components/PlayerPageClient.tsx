@@ -114,7 +114,6 @@ export default function PlayerPageClient({
     query: fq,
     set: setFilter,
     teams,
-    datesAlways: false,
     teamKey: "teams",
     teamFocus: "ts_teams",
     datesFocus: "ts_dates",

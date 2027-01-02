@@ -4,8 +4,10 @@
 // (ascending first), heat from styleInterval(CUTS, ...) on pr_* columns,
 // formatRound / formatCurrency, make_shot_render_gl() cells (min 10 FGA), and
 // csv_export_button("game_logs_*" / "euroleague_game_logs_*").
-import { useMemo } from "react";
+import { useMemo, type MouseEvent } from "react";
 import ui from "@/data/shinyUi.json";
+import { usePhone } from "./useShinyBody";
+import { chipDate } from "./TabKit";
 import type { League, Row } from "@/rules/gameLogs";
 import DataTable, {
   formatNumber,
@@ -42,6 +44,9 @@ export function columnsFor(
   view: View,
   shotAverages: Record<string, Record<string, number>> | null,
   onGameflow?: (row: Row) => void,
+  /** The table on screen: `phone` makes the date the link to Gameflow
+   * instead of a View column; `type: false` leaves the game type out. */
+  show: { phone?: boolean; type?: boolean } = {},
 ): Column[] {
   const euro = league !== "il";
   const reverse = HEAT_REVERSE[view];
@@ -99,38 +104,59 @@ export function columnsFor(
           layout: true,
         },
       );
+  const link = (row: Row) => ({
+    href: `/${league}/gameflow?game_id=${row.game_id}&team_id=${row.team_id}`,
+    title: "View gameflow",
+    "data-game-id": String(row.game_id ?? ""),
+    "data-team-id": String(row.team_id ?? ""),
+    onClick: (e: MouseEvent) => {
+      if (onGameflow && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        onGameflow(row);
+      }
+    },
+  });
+  const plainDate = value("game_date")!;
   const lead: Column[] = [
     col(euro ? "round_number" : "gn", euro ? "Rd" : "GN"),
-    col(euro ? "phase_label" : "game_type_label", euro ? "Phase" : "Game Type"),
-    col("game_date", "Date", { sortValue: dateKey }),
+    ...(show.type === false
+      ? []
+      : [
+          col(
+            euro ? "phase_label" : "game_type_label",
+            euro ? "Phase" : "Game Type",
+          ),
+        ]),
+    col("game_date", "Date", {
+      sortValue: dateKey,
+      ...(show.phone && {
+        render: (row: Row) => {
+          const cell = plainDate(row),
+            day = chipDate(String(row.game_date ?? ""));
+          return {
+            ...cell,
+            node:
+              row.has_scores === false ? (
+                day
+              ) : (
+                <a className="gl-date-link" {...link(row)}>
+                  {day}
+                </a>
+              ),
+          };
+        },
+      }),
+    }),
     {
       id: "gameflow",
       label: "Gameflow",
       sortValue: dateKey,
-      render: (row) => ({
+      render: (row: Row) => ({
         node:
           row.has_scores === false ? (
             ""
           ) : (
-            <a
-              href={`/${league}/gameflow?game_id=${row.game_id}&team_id=${row.team_id}`}
-              className="ribbon-link"
-              title="View gameflow"
-              data-game-id={String(row.game_id ?? "")}
-              data-team-id={String(row.team_id ?? "")}
-              onClick={(e) => {
-                if (
-                  onGameflow &&
-                  !e.ctrlKey &&
-                  !e.metaKey &&
-                  !e.altKey &&
-                  !e.shiftKey
-                ) {
-                  e.preventDefault();
-                  onGameflow(row);
-                }
-              }}
-            >
+            <a className="ribbon-link" {...link(row)}>
               View
             </a>
           ),
@@ -142,7 +168,7 @@ export function columnsFor(
     {
       id: "result",
       label: "W/L",
-      render: (row) => {
+      render: (row: Row) => {
         const v = String(row.result ?? "");
         return {
           node: (
@@ -161,7 +187,7 @@ export function columnsFor(
     },
     col(euro ? "score" : "score_display", "Score"),
     col("minutes", "Min"),
-  ];
+  ].filter((c) => !(show.phone && c.id === "gameflow"));
   const usage = [
     col("off_poss", "Off Poss", { cls: SEP }),
     col("def_poss", "Def Poss"),
@@ -204,8 +230,8 @@ export function columnsFor(
   ];
 }
 
-const FF_GROUPS: Group[] = [
-  { label: "", span: 9 },
+const ffGroups = (lead: number): Group[] => [
+  { label: "", span: lead },
   { label: "Usage", span: 2, cls: SEP },
   { label: "", span: 1 },
   { label: "Offense", span: 5, cls: SEP },
@@ -225,9 +251,23 @@ export default function GameLogsTable({
   shotAverages: Record<string, Record<string, number>> | null;
   onGameflow?: (row: Row) => void;
 }) {
-  const columns = useMemo(
+  const phone = usePhone();
+  // Every row a regular-season game: the type column says nothing (user
+  // 2026-12-27). It is back with the first cup or playoff game, and always
+  // in the CSV.
+  const type = rows.some(
+    (r) =>
+      !/^regular season$/i.test(
+        String((league === "il" ? r.game_type_label : r.phase_label) ?? ""),
+      ),
+  );
+  const all = useMemo(
     () => columnsFor(league, view, shotAverages, onGameflow),
     [league, view, shotAverages, onGameflow],
+  );
+  const columns = useMemo(
+    () => columnsFor(league, view, shotAverages, onGameflow, { phone, type }),
+    [league, view, shotAverages, onGameflow, phone, type],
   );
   const order = useMemo(
     () => [
@@ -240,10 +280,23 @@ export default function GameLogsTable({
     <DataTable
       columns={columns}
       rows={rows}
-      groups={view === "four_factors" ? FF_GROUPS : undefined}
+      groups={
+        view === "four_factors"
+          ? ffGroups(columns.findIndex((c) => c.id === "off_poss"))
+          : undefined
+      }
       defaultOrder={order}
       pageLength={50}
       csvName={`${league === "il" ? "game_logs" : "euroleague_game_logs"}_${view}`}
+      csvColumns={all}
+      // A tap anywhere on the row opens its Gameflow (user 2026-12-27); the
+      // link in it is the keyboard's way in.
+      onRowActivate={
+        onGameflow &&
+        ((row) => {
+          if (row.has_scores !== false) onGameflow(row);
+        })
+      }
       // Both teams float above a row scrolled sideways (user 2026-11-15).
       nameColumns={["team_name", "opp_team_name"]}
       nameJoin=" vs "
@@ -254,6 +307,9 @@ export default function GameLogsTable({
         // A game the ETL rolled back ("Game not loaded"): greyed; its Score
         // cell says "Not loaded: PBP error (Q2 09:58)", the full sentence is
         // on hover.
+        ...(onGameflow && row.has_scores !== false
+          ? { className: "ibpl-row-opens" }
+          : {}),
         ...(row.not_loaded
           ? {
               className: "gl-not-loaded",

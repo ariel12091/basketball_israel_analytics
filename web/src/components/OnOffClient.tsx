@@ -324,7 +324,6 @@ export default function OnOffClient({
     query,
     set,
     teams,
-    datesAlways: false,
     teamKey: "teams",
     teamFocus: euro ? "euro_teams" : "teams",
     seasonTypes: data?.meta.gameTypes,

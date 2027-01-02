@@ -8,6 +8,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readdirSync, readFileSync } from "node:fs";
 import { gameLogs, type Row, type GameLogParams } from "../src/rules/gameLogs";
+import { chipDate } from "../src/components/shiny/TabKit";
 
 const DIR = "test/goldens/game_logs";
 const presets = readdirSync(DIR)
@@ -170,6 +171,11 @@ for (const preset of presets) {
             expect(text, `row ${from + i} ${column}`).toMatch(
               /^(-|\d+% \| \d+%\d+%\d+%)$/,
             );
+            continue;
+          }
+          // Phones: the date is short, and the link to Gameflow.
+          if (column === "game_date" && page.viewportSize()!.width < 768) {
+            expect(text).toBe(chipDate(String(want[column])));
             continue;
           }
           if (column === "gameflow") {

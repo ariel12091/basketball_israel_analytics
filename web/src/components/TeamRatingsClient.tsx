@@ -152,7 +152,6 @@ export default function TeamRatingsClient({
     query,
     set,
     teams,
-    datesAlways: !euro,
     teamKey: "teams",
     teamFocus: `${p}_teams`,
     seasonTypes: data?.meta.gameTypes,
@@ -174,10 +173,7 @@ export default function TeamRatingsClient({
       stats: null,
     });
   const viewKey = keyFromBlocks(frag.views[view] as Block[]);
-  // The Israeli tab's date chip is always shown (Shiny); it is not a filter
-  // until the dates move off the season's bounds.
-  const activeCount =
-    activeChipCount(chips) - (!euro && !query.start && !query.end ? 1 : 0);
+  const activeCount = activeChipCount(chips);
   const drawerSections: DrawerSection[] = [
     {
       id: "dates",

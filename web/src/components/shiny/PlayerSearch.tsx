@@ -76,7 +76,7 @@ export default function PlayerSearch({
   const listId = `${id}-list`;
   return (
     <div className="ibpl-psearch">
-      <label className="ibpl-psearch-label" htmlFor={`${id}-input`}>
+      <label className="ibpl-sr-only" htmlFor={`${id}-input`}>
         Find a player
       </label>
       <input
@@ -89,7 +89,7 @@ export default function PlayerSearch({
         aria-expanded={found.length > 0}
         aria-controls={listId}
         aria-activedescendant={found.length ? `${id}-${active}` : undefined}
-        placeholder="Name, in English or Hebrew"
+        placeholder="Find a player, in English or Hebrew"
         value={text}
         onFocus={load}
         onChange={(e) => {

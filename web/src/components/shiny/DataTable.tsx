@@ -42,7 +42,7 @@ import { orderKey } from "@/rules/order";
 import { csvText } from "@/server/csv";
 import { InfoButton, Strip, TouchTipsContext } from "./TouchTips";
 import { NameImage, nameCellImage } from "./NameImage";
-import { InToolsSlot } from "./toolsSlot";
+import { InMenuSlot, InToolsSlot } from "./toolsSlot";
 
 export type Cell = {
   node: ReactNode;
@@ -285,6 +285,7 @@ export default function DataTable({
   paging = true,
   controls = true,
   csvName,
+  csvColumns,
   tableClass = "",
   nameColumns = ["team_name"],
   nameJoin = " · ",
@@ -311,6 +312,9 @@ export default function DataTable({
   controls?: boolean;
   /** dom "B...": the CSV button with this file-name slug. */
   csvName?: string;
+  /** The CSV's columns when the table shows fewer (a column that says the
+   * same on every row is left out of the table, not of the file). */
+  csvColumns?: Column[];
   tableClass?: string;
   /** Columns whose text becomes the phone name label (mobile.js isName). */
   nameColumns?: string[];
@@ -513,12 +517,14 @@ export default function DataTable({
               type="button"
               aria-label={csvLabel}
               title={csvLabel}
-              onClick={() => downloadCsv(csvName, columns, sortedRows)}
+              onClick={() =>
+                downloadCsv(csvName, csvColumns ?? columns, sortedRows)
+              }
             >
               <i className="bi bi-download" aria-hidden="true"></i>{" "}
               <span>{csvLabel.replace(/^Download /, "")}</span>
             </button>{" "}
-            {tools}
+            {tools && <InMenuSlot>{tools}</InMenuSlot>}
           </div>
         </InToolsSlot>
       )}
@@ -734,6 +740,9 @@ export default function DataTable({
                         ? (e) => {
                             if (
                               !(e.target instanceof Element) ||
+                              // A popover opened from a cell sits outside the
+                              // row, but React sends its clicks here too.
+                              !e.currentTarget.contains(e.target) ||
                               e.target.closest(
                                 'button, a, input, select, textarea, [role="button"]',
                               )

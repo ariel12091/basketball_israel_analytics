@@ -201,7 +201,6 @@ export default function TeamRatingsTable({
         },
       });
     };
-    if (view === "summary") cols.push({ id: "game_year", label: "Season" });
     cols.push({ id: "team_name", label: "Team" });
     if (view === "traditional") {
       plain("gp", "GP", 1);
@@ -366,6 +365,13 @@ export default function TeamRatingsTable({
         }
         pageLength={50}
         csvName={csv}
+        // The season is the same on every row: in the file, not the table
+        // (user 2026-12-27).
+        csvColumns={
+          view === "summary"
+            ? [{ id: "game_year", label: "Season" }, ...ordered]
+            : undefined
+        }
         csvLabel={
           view === "traditional"
             ? `Download ${side === "defense" ? "Opponent" : "Team"} CSV`
