@@ -94,6 +94,20 @@ for (const width of ["phone", "desktop"])
     await expect(page.locator(".pp-name")).toHaveText("Test Player");
     await expect(page.locator("#pp-profile-title")).toHaveText("26-27 profile");
     expect(await page.locator(".pp-bar").count()).toBeGreaterThan(0);
+    // Titles and numbers take the theme's text colour. They were dark grey
+    // on the dark page, from DataTables' wrapper rule (2027-01-02).
+    for (const [theme, color] of [
+      ["light", "rgb(31, 26, 20)"],
+      ["dark", "rgb(238, 236, 232)"],
+    ]) {
+      await page.evaluate((t) => {
+        document.documentElement.dataset.theme = t;
+      }, theme);
+      for (const text of [".pp-title", ".pp-stat-value", ".pp-oo-value", ".ps-rank"])
+        await expect
+          .soft(page.locator(text).first(), `${text} ${theme}`)
+          .toHaveCSS("color", color, { timeout: 3000 });
+    }
     const rows = page.locator(".pp-seasons tbody tr");
     await expect(rows).toHaveCount(SEASONS.length);
     await expect(rows.first()).toContainText("Last 5 games");
