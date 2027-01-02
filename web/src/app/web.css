@@ -2568,7 +2568,15 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
    row, the mode pill switch sits at its right end and wraps under the tabs
    when the row is too narrow (phones). */
 .ps-views-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; }
-.ps-views-row .view-tabs { flex: 1 1 280px; min-width: 0; }
+/* Six views: the row takes a line of its own where the switches beside it
+   would hide some of them. */
+.ps-views-row .view-tabs { flex: 1 1 min(640px, 100%); min-width: 0; }
+@media (max-width: 767.98px) {
+  /* All six in sight down to 360 px; the one two-word theme breaks onto two
+     lines. */
+  :is(.ps-views-row, .pp-section) .view-tabs-list { display: flex; }
+  :is(.ps-views-row, .pp-section) .view-tabs-tab { flex: 1 0 auto; max-width: 4.9rem; padding: 0 min(5px, 1.1vw); font-size: min(.78rem, 3.1vw); }
+}
 .ps-rank { display: block; font-size: 0.68rem; line-height: 1; color: inherit; } /* sits on a tint: dim grey was unreadable there */
 .ps-rank-hint { margin: 0 0 6px; font-size: 0.82rem; color: var(--ibpl-text-dim); }
 .ibpl-pill-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 8px; }
@@ -2767,11 +2775,11 @@ html[data-theme="light"] .ibpl-heat.ibpl-heat-soft {
 @media (max-width: 767.98px) {
   /* Lineups: On / Any of / Off does nothing before a team is picked. */
   .ibpl-drawer-layout .lineup-bar .lineup-chips.is-empty { display: none; }
-  /* Player Stats: Ranks beside the column views, the modes below. */
-  .ps-views-row { column-gap: 10px; }
-  .ps-views-row .view-tabs { flex: 0 1 auto; }
-  .ps-views-row .ibpl-pill-switch { order: 2; flex: 1 0 100%; }
-  .ps-views-row .ibpl-pill-switch:last-child { order: 1; flex: 0 0 auto; margin: 0; }
+  /* Player Stats: the six views on one line, the modes and Ranks on the next. */
+  .ps-views-row { column-gap: min(8px, 1.6vw); }
+  .ps-views-row .view-tabs { flex: 1 0 100%; }
+  .ps-views-row .ibpl-pill-switch { flex-wrap: nowrap; gap: min(4px, .8vw); }
+  .ps-views-row .ibpl-pill-switch .btn { padding-inline: min(7px, 1.5vw); font-size: min(.8rem, 3.2vw); white-space: nowrap; }
 }
 
 /* A long filter chip (both starters filters) wraps instead of pushing the
